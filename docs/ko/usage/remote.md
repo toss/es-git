@@ -91,6 +91,22 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
 });
 ```
 
+## Credential Helper
+
+`CredentialHelper` credential은 `credential.helper`에 설정된 [git credential helper](https://git-scm.com/docs/gitcredentials)에서
+`git` 명령줄과 같은 방식으로 사용자 이름과 비밀번호를 읽어요. `fetch()`와 `push()`는 저장소 설정(전역 설정 포함)을,
+`cloneRepository()`와 서브모듈은 전역 설정을 읽어요. helper에는 credential을 요청하기만 하고, 저장하거나 지우라고 알리지는 않아요.
+`username`은 선택이며, 지정하면 helper에 전달해요.
+
+```ts
+await remote.push(['refs/heads/main:refs/heads/other'], {
+  credential: { type: 'CredentialHelper' },
+});
+```
+
+URL에 사용자 이름이 없는 SSH 리모트는 먼저 사용자 이름만 요청해요. 이때 credential 콜백은 `allowedTypes`로 `['Username']`을 받고,
+`{ type: 'Username', username: 'git' }`으로 답할 수 있어요.
+
 ## 인증서 검증하기
 
 기본적으로 libgit2는 HTTPS 리모트의 TLS 인증서를 시스템 신뢰 저장소로, SSH 리모트의 호스트 키를 `known_hosts`로

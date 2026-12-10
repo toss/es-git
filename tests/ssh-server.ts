@@ -29,7 +29,10 @@ async function findSshd(): Promise<string | null> {
 }
 
 export interface SshServer {
-  /** `ssh://` URL of a repository path on the server. Nothing is served; the host key exchange is all it does. */
+  /**
+   * `ssh://` URL without a username of a repository path on the server. Nothing is served; the server only
+   * exchanges host keys and turns down every login.
+   */
   url: string;
   /** SHA-256 of the server's host key blob, as `ssh-keygen -l` prints it without the `SHA256:` prefix (base64). */
   fingerprint: string;
@@ -71,7 +74,7 @@ export async function createSshServer(): Promise<SshServer | null> {
   if (!(await waitForPort(port, child))) {
     return null;
   }
-  return { url: `ssh://git@127.0.0.1:${port}/repo.git`, fingerprint };
+  return { url: `ssh://127.0.0.1:${port}/repo.git`, fingerprint };
 }
 
 async function freePort(): Promise<number> {

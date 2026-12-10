@@ -7403,6 +7403,12 @@ export type Credential = {
  type: 'Plain';
  username?: string;
  password: string;
+} | {
+ type: 'CredentialHelper';
+ username?: string;
+} | {
+ type: 'Username';
+ username: string;
 };
 
 /** Arguments passed to a credential callback. */
@@ -7418,16 +7424,28 @@ export interface CredentialCallbackArgs {
    * Credential types the remote accepts. The returned credential must be one of these.
    *
    * SSH remotes without a username in the URL first ask for the username alone; this list is
-   * empty then, and only the `username` of the returned credential is used.
+   * `['Username']` then. Any returned credential with a `username` answers it.
    */
   allowedTypes: CredentialType[]
 }
 
+/**
+ * - `Default` : Default credential of the platform, such as NTLM or Negotiate (HTTP).
+ * - `SSHKeyFromAgent` : SSH key from the SSH agent.
+ * - `SSHKeyFromPath` : SSH key read from files.
+ * - `SSHKey` : SSH key given in memory.
+ * - `Plain` : Username and password (HTTP).
+ * - `CredentialHelper` : Username and password from the git credential helper configured in git
+ *   config (`credential.helper`).
+ * - `Username` : Username alone, which SSH remotes ask for first when the URL has none.
+ */
 export type CredentialType =  'Default'|
 'SSHKeyFromAgent'|
 'SSHKeyFromPath'|
 'SSHKey'|
-'Plain';
+'Plain'|
+'CredentialHelper'|
+'Username';
 
 export interface DeleteNoteOptions {
   /**

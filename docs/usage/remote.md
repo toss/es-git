@@ -90,6 +90,23 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
 });
 ```
 
+## Credential Helper
+
+A `CredentialHelper` credential reads the username and password from the
+[git credential helper](https://git-scm.com/docs/gitcredentials) set in `credential.helper`, the same way the `git`
+command line does. `fetch()` and `push()` read the repository's config (which includes the global config);
+`cloneRepository()` and submodules read the global config. The helper is only asked for credentials; es-git does
+not tell it to store or erase them. `username` is optional and is passed to the helper when given.
+
+```ts
+await remote.push(['refs/heads/main:refs/heads/other'], {
+  credential: { type: 'CredentialHelper' },
+});
+```
+
+SSH remotes whose URL has no username first ask for the username alone. A credential callback then receives
+`allowedTypes` of `['Username']` and can answer with `{ type: 'Username', username: 'git' }`.
+
 ## Verifying Certificates
 
 By default libgit2 verifies the TLS certificate of an HTTPS remote against the system's trust store, and the host key

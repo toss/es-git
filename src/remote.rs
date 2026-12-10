@@ -3,7 +3,7 @@ use crate::repository::Repository;
 use napi::bindgen_prelude::*;
 use napi::{JsValue, ValueType};
 use napi_derive::napi;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
 #[napi(string_enum)]
@@ -56,21 +56,33 @@ impl<'a> TryFrom<git2::Refspec<'a>> for Refspec {
 
 #[napi(string_enum)]
 #[derive(Copy, Clone, Debug)]
+/// - `Default` : Default credential of the platform, such as NTLM or Negotiate (HTTP).
+/// - `SSHKeyFromAgent` : SSH key from the SSH agent.
+/// - `SSHKeyFromPath` : SSH key read from files.
+/// - `SSHKey` : SSH key given in memory.
+/// - `Plain` : Username and password (HTTP).
+/// - `CredentialHelper` : Username and password from the git credential helper configured in git
+///   config (`credential.helper`).
+/// - `Username` : Username alone, which SSH remotes ask for first when the URL has none.
 pub enum CredentialType {
   Default,
   SSHKeyFromAgent,
   SSHKeyFromPath,
   SSHKey,
   Plain,
+  CredentialHelper,
+  Username,
 }
 
 impl CredentialType {
-  const ALL: [CredentialType; 5] = [
+  const ALL: [CredentialType; 7] = [
     CredentialType::Default,
     CredentialType::SSHKeyFromAgent,
     CredentialType::SSHKeyFromPath,
     CredentialType::SSHKey,
     CredentialType::Plain,
+    CredentialType::CredentialHelper,
+    CredentialType::Username,
   ];
 
   fn to_git2(self) -> git2::CredentialType {
@@ -78,7 +90,8 @@ impl CredentialType {
       CredentialType::Default => git2::CredentialType::DEFAULT,
       CredentialType::SSHKeyFromAgent | CredentialType::SSHKeyFromPath => git2::CredentialType::SSH_KEY,
       CredentialType::SSHKey => git2::CredentialType::SSH_MEMORY,
-      CredentialType::Plain => git2::CredentialType::USER_PASS_PLAINTEXT,
+      CredentialType::Plain | CredentialType::CredentialHelper => git2::CredentialType::USER_PASS_PLAINTEXT,
+      CredentialType::Username => git2::CredentialType::USERNAME,
     }
   }
 
@@ -104,10 +117,45 @@ pub struct Credential {
   pub password: Option<String>,
 }
 
+/// The authentication request a credential answers.
+pub(crate) struct CredentialRequest<'a> {
+  url: &'a str,
+  username_from_url: Option<&'a str>,
+  /// Git directory whose config a `CredentialHelper` credential reads; the global config without one.
+  repo_path: Option<&'a Path>,
+}
+
+impl CredentialRequest<'_> {
+  fn open_config(&self) -> std::result::Result<git2::Config, git2::Error> {
+    match self.repo_path {
+      Some(path) => git2::Repository::open(path)?.config(),
+      None => git2::Config::open_default(),
+    }
+  }
+}
+
 impl Credential {
-  pub(crate) fn to_git2_cred(&self) -> std::result::Result<git2::Cred, git2::Error> {
+  pub(crate) fn to_git2_cred(&self, request: &CredentialRequest<'_>) -> std::result::Result<git2::Cred, git2::Error> {
+    // The match below unwraps the required fields, and a panic there would abort the process.
+    if let Some((field_name, credential_type)) = self.missing_required_field() {
+      return Err(git2::Error::from_str(&required_credential_field_message(
+        field_name,
+        credential_type,
+      )));
+    }
     let fallback = "git".to_string();
     let cred = match self.r#type {
+      CredentialType::Username => git2::Cred::username(self.username.as_deref().unwrap_or("git")),
+      CredentialType::CredentialHelper => {
+        let config = request.open_config()?;
+        let username = self.username.as_deref().or(request.username_from_url);
+        git2::Cred::credential_helper(&config, request.url, username).map_err(|_| {
+          credential_error(format!(
+            "credential helper gave no username and password for {}",
+            without_userinfo(request.url)
+          ))
+        })
+      }
       CredentialType::Default => git2::Cred::default(),
       CredentialType::SSHKeyFromAgent => {
         git2::Cred::ssh_key_from_agent(self.username.to_owned().unwrap_or(fallback).as_ref())
@@ -150,7 +198,7 @@ pub struct CredentialCallbackArgs {
   /// Credential types the remote accepts. The returned credential must be one of these.
   ///
   /// SSH remotes without a username in the URL first ask for the username alone; this list is
-  /// empty then, and only the `username` of the returned credential is used.
+  /// `['Username']` then. Any returned credential with a `username` answers it.
   #[napi(ts_type = "CredentialType[]")]
   pub allowed_types: Vec<CredentialType>,
 }
@@ -199,10 +247,18 @@ impl FromNapiValue for CredentialOption {
 }
 
 impl CredentialOption {
-  pub(crate) fn install<'a>(&'a self, callbacks: &mut git2::RemoteCallbacks<'a>) {
+  /// Answer the credential requests of `callbacks`. `repo_path` is the git directory whose config a
+  /// `CredentialHelper` credential reads; `None` reads the global config.
+  pub(crate) fn install<'a>(&'a self, callbacks: &mut git2::RemoteCallbacks<'a>, repo_path: Option<&'a Path>) {
     match self {
       Self::Static(cred) => {
-        callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
+        callbacks.credentials(move |url, username_from_url, _allowed| {
+          cred.to_git2_cred(&CredentialRequest {
+            url,
+            username_from_url,
+            repo_path,
+          })
+        });
       }
       Self::Callback(callback) => {
         let mut attempts = 0;
@@ -214,7 +270,12 @@ impl CredentialOption {
               without_userinfo(url)
             )));
           }
-          request_credential(callback, url, username_from_url, allowed)
+          let request = CredentialRequest {
+            url,
+            username_from_url,
+            repo_path,
+          };
+          request_credential(callback, &request, allowed)
         });
       }
     }
@@ -227,10 +288,12 @@ impl CredentialOption {
 /// so blocking here leaves the JavaScript thread free to run the callback and settle its promise.
 fn request_credential(
   callback: &CredentialCallback,
-  url: &str,
-  username_from_url: Option<&str>,
+  request: &CredentialRequest<'_>,
   allowed: git2::CredentialType,
 ) -> std::result::Result<git2::Cred, git2::Error> {
+  let CredentialRequest {
+    url, username_from_url, ..
+  } = *request;
   let args = CredentialCallbackArgs {
     url: url.to_string(),
     username_from_url: username_from_url.map(str::to_string),
@@ -260,14 +323,7 @@ fn request_credential(
       without_userinfo(url)
     )));
   }
-  // `to_git2_cred()` unwraps the required fields, and a panic there would abort the process.
-  if let Some((field_name, credential_type)) = cred.missing_required_field() {
-    return Err(git2::Error::from_str(&required_credential_field_message(
-      field_name,
-      credential_type,
-    )));
-  }
-  cred.to_git2_cred()
+  cred.to_git2_cred(request)
 }
 
 impl Credential {
@@ -278,6 +334,7 @@ impl Credential {
       }
       CredentialType::SSHKey if self.private_key.is_none() => Some(("credential.privateKey", "SSHKey")),
       CredentialType::Plain if self.password.is_none() => Some(("credential.password", "Plain")),
+      CredentialType::Username if self.username.is_none() => Some(("credential.username", "Username")),
       _ => None,
     }
   }
@@ -866,11 +923,13 @@ pub(crate) fn restore_fetch_callback_failure(fetch: Option<&FetchOptions>, error
 }
 
 impl<'a> FetchOptions {
-  pub(crate) fn to_git2_fetch_options(&'a self) -> git2::FetchOptions<'a> {
+  /// `repo_path` is the git directory whose config a `CredentialHelper` credential reads; `None` reads
+  /// the global config.
+  pub(crate) fn to_git2_fetch_options(&'a self, repo_path: Option<&'a Path>) -> git2::FetchOptions<'a> {
     let mut fetch = git2::FetchOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
-      cred.install(&mut callbacks);
+      cred.install(&mut callbacks, repo_path);
     }
     if let Some(cbs) = &self.callbacks {
       callbacks.apply(cbs);
@@ -947,11 +1006,12 @@ impl<'a> PushOptions {
     }
   }
 
-  pub(crate) fn to_git2_push_options(&'a self) -> git2::PushOptions<'a> {
+  /// `repo_path` is the git directory whose config a `CredentialHelper` credential reads.
+  pub(crate) fn to_git2_push_options(&'a self, repo_path: &'a Path) -> git2::PushOptions<'a> {
     let mut push = git2::PushOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
-      cred.install(&mut callbacks);
+      cred.install(&mut callbacks, Some(repo_path));
     }
     if let Some(cbs) = &self.callbacks {
       callbacks.apply(cbs);
@@ -1002,6 +1062,7 @@ pub struct PruneOptions {
 
 pub struct FetchRemoteTask {
   remote: RwLock<Reference<Remote>>,
+  repo_path: PathBuf,
   refspecs: Vec<String>,
   options: Option<FetchRemoteOptions>,
 }
@@ -1019,7 +1080,7 @@ impl Task for FetchRemoteTask {
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
     let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
-    let mut fetch_options = fetch.map(FetchOptions::to_git2_fetch_options);
+    let mut fetch_options = fetch.map(|x| x.to_git2_fetch_options(Some(&self.repo_path)));
     let reflog_msg = match &self.options {
       Some(FetchRemoteOptions {
         reflog_msg: Some(reflog_msg),
@@ -1042,6 +1103,7 @@ impl Task for FetchRemoteTask {
 
 pub struct PushRemoteTask {
   remote: RwLock<Reference<Remote>>,
+  repo_path: PathBuf,
   refspecs: Vec<String>,
   options: Option<PushOptions>,
 }
@@ -1058,7 +1120,7 @@ impl Task for PushRemoteTask {
       .remote
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
-    let mut push_options = self.options.as_ref().map(|x| x.to_git2_push_options());
+    let mut push_options = self.options.as_ref().map(|x| x.to_git2_push_options(&self.repo_path));
     remote
       .inner
       .push(&self.refspecs, push_options.as_mut())
@@ -1077,6 +1139,7 @@ impl Task for PushRemoteTask {
 
 pub struct PruneRemoteTask {
   remote: RwLock<Reference<Remote>>,
+  repo_path: PathBuf,
   options: Option<PruneOptions>,
 }
 
@@ -1097,7 +1160,7 @@ impl Task for PruneRemoteTask {
         credential: Some(cred), ..
       }) => {
         let mut callbacks = git2::RemoteCallbacks::new();
-        cred.install(&mut callbacks);
+        cred.install(&mut callbacks, Some(&self.repo_path));
         Some(callbacks)
       }
       _ => None,
@@ -1304,19 +1367,21 @@ impl Remote {
   /// ```
   pub fn fetch(
     &self,
+    env: Env,
     self_ref: Reference<Remote>,
     refspecs: Vec<String>,
     options: Option<FetchRemoteOptions>,
     signal: Option<AbortSignal>,
-  ) -> AsyncTask<FetchRemoteTask> {
-    AsyncTask::with_optional_signal(
+  ) -> Result<AsyncTask<FetchRemoteTask>> {
+    Ok(AsyncTask::with_optional_signal(
       FetchRemoteTask {
+        repo_path: self.repo_path(env)?,
         remote: RwLock::new(self_ref),
         refspecs,
         options,
       },
       signal,
-    )
+    ))
   }
 
   #[napi]
@@ -1361,19 +1426,21 @@ impl Remote {
   /// ```
   pub fn push(
     &self,
+    env: Env,
     self_ref: Reference<Remote>,
     refspecs: Vec<String>,
     options: Option<PushOptions>,
     signal: Option<AbortSignal>,
-  ) -> AsyncTask<PushRemoteTask> {
-    AsyncTask::with_optional_signal(
+  ) -> Result<AsyncTask<PushRemoteTask>> {
+    Ok(AsyncTask::with_optional_signal(
       PushRemoteTask {
+        repo_path: self.repo_path(env)?,
         remote: RwLock::new(self_ref),
         refspecs,
         options,
       },
       signal,
-    )
+    ))
   }
 
   #[napi]
@@ -1391,17 +1458,23 @@ impl Remote {
   /// @param {AbortSignal} [signal] Abort signal.
   pub fn prune(
     &self,
+    env: Env,
     self_ref: Reference<Remote>,
     options: Option<PruneOptions>,
     signal: Option<AbortSignal>,
-  ) -> AsyncTask<PruneRemoteTask> {
-    AsyncTask::with_optional_signal(
+  ) -> Result<AsyncTask<PruneRemoteTask>> {
+    Ok(AsyncTask::with_optional_signal(
       PruneRemoteTask {
+        repo_path: self.repo_path(env)?,
         remote: RwLock::new(self_ref),
         options,
       },
       signal,
-    )
+    ))
+  }
+
+  fn repo_path(&self, env: Env) -> Result<PathBuf> {
+    Ok(self.inner.clone_owner(env)?.inner.path().to_path_buf())
   }
 
   #[napi]
