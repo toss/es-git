@@ -296,25 +296,31 @@ fn request_credential(
       without_userinfo(url)
     )));
   }
-  if let Some(field) = missing_required_field(&cred) {
-    return Err(credential_error(format!(
-      "credential callback returned a {:?} credential without {field}",
-      cred.r#type
+  // `to_git2_cred()` unwraps the required fields, and a panic there would abort the process.
+  if let Some((field_name, credential_type)) = cred.missing_required_field() {
+    return Err(git2::Error::from_str(&required_credential_field_message(
+      field_name,
+      credential_type,
     )));
   }
   cred.to_git2_cred()
 }
 
-/// The field a credential of its type cannot be built without, if it is missing.
-///
-/// `to_git2_cred()` unwraps these, and a panic there would abort the process.
-fn missing_required_field(cred: &Credential) -> Option<&'static str> {
-  match cred.r#type {
-    CredentialType::SSHKeyFromPath if cred.private_key_path.is_none() => Some("privateKeyPath"),
-    CredentialType::SSHKey if cred.private_key.is_none() => Some("privateKey"),
-    CredentialType::Plain if cred.password.is_none() => Some("password"),
-    _ => None,
+impl Credential {
+  fn missing_required_field(&self) -> Option<(&'static str, &'static str)> {
+    match self.r#type {
+      CredentialType::SSHKeyFromPath if self.private_key_path.is_none() => {
+        Some(("credential.privateKeyPath", "SSHKeyFromPath"))
+      }
+      CredentialType::SSHKey if self.private_key.is_none() => Some(("credential.privateKey", "SSHKey")),
+      CredentialType::Plain if self.password.is_none() => Some(("credential.password", "Plain")),
+      _ => None,
+    }
   }
+}
+
+fn required_credential_field_message(field_name: &str, credential_type: &str) -> String {
+  format!("{field_name} is required for {credential_type} credentials")
 }
 
 /// Call the user's credential function and send its answer back, waiting for it first if it is a

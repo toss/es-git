@@ -100,7 +100,7 @@ describe('credential callback', () => {
       cloneRepository(`${server.url}/repo.git`, await makeTmpDir('clone'), {
         fetch: { credential: () => ({ type: 'Plain' }) as any },
       })
-    ).rejects.toThrow(/credential callback returned a Plain credential without password/);
+    ).rejects.toThrow(/credential\.password is required for Plain credentials/);
   });
 
   it('aborts with the reason when the callback throws a non-error value', async () => {
