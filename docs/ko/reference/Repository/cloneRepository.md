@@ -67,6 +67,11 @@ function cloneRepository(
             <br>
             <ul class="param-ul">
               <li class="param-li">
+                <span class="param-name">certificateCheck</span><span class="param-type">(args: CertificateCheckArgs) =&gt; boolean | Promise&lt;boolean | null | undefined&gt; | null | undefined</span>
+                <br>
+                <p class="param-description">원격 저장소가 제시한 인증서(HTTPS)나 호스트 키(SSH)를 신뢰할지 정해요.  연결마다 한 번, 원격 저장소의 <code>host</code>와 <code>certificate</code>를 받아 호출돼요. <code>true</code>를 반환(또는 resolve)하면 받아들이고, <code>false</code>를 반환하면 거부하고 작업이 실패해요. <code>undefined</code>를 반환하면 libgit2의 기본 검증에 맡겨요. 예외를 던지거나 reject하면 그 이유로 작업이 실패해요.  이 콜백이 없으면 libgit2가 시스템 신뢰 저장소(HTTPS)나 <code>known_hosts</code>(SSH)로 검증해요. <code>true</code>를 반환하면 그 연결의 검증을 건너뛰므로, 고정해 둔 지문처럼 직접 확인한 인증서에만 반환하세요. 콜백은 libgit2의 검증 결과를 받지 않아요. 그 결과를 따르려면 <code>undefined</code>를 반환하세요.  작업은 <code>credential</code> 콜백과 같은 방식으로 이 콜백의 응답을 기다려요.</p>
+              </li>
+              <li class="param-li">
                 <span class="param-name">packProgress</span><span class="param-type">(stage: PackBuilderStage, current: number, total: number) =&gt; void</span>
                 <br>
                 <p class="param-description">팩 빌드 중 진행 정보를 전달하기 위해 호출되는 함수예요. 이 함수는 팩 빌드 작업과 인라인으로 호출되므로 성능에 영향을 줄 수 있어요.</p>

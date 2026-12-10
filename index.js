@@ -663,6 +663,7 @@ module.exports.RepositoryState = nativeBinding.RepositoryState
 module.exports.RevparseMode = nativeBinding.RevparseMode
 module.exports.revparseModeContains = nativeBinding.revparseModeContains
 module.exports.RevwalkSort = nativeBinding.RevwalkSort
+module.exports.SshHostKeyType = nativeBinding.SshHostKeyType
 module.exports.StatusShow = nativeBinding.StatusShow
 module.exports.SubmoduleIgnore = nativeBinding.SubmoduleIgnore
 module.exports.SubmoduleStatus = nativeBinding.SubmoduleStatus

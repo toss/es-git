@@ -6928,6 +6928,25 @@ export interface BranchRenameOptions {
 export type BranchType =  'Local'|
 'Remote';
 
+/**
+ * Certificate or host key the remote presented, passed to a certificate check callback.
+ *
+ * - `x509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
+ * - `hostkey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
+ *   transport provides them.
+ */
+export type Certificate =
+  | { type: 'x509', data: Uint8Array }
+  | { type: 'hostkey', hostkeyType?: SshHostKeyType, md5?: Uint8Array, sha1?: Uint8Array, sha256?: Uint8Array, hostkey?: Uint8Array }
+
+/** Arguments passed to a certificate check callback. */
+export interface CertificateCheckArgs {
+  /** Host name of the remote, without port or credentials. */
+  host: string
+  /** Certificate or host key the remote presented. */
+  certificate: Certificate
+}
+
 export interface CheckoutOptions {
   /**
    * Indicate that this checkout should perform a dry run by checking for
@@ -8842,6 +8861,22 @@ export interface RemoteCallbacks {
    */
   updateTips?: (refname: string, oldId: string, newId: string) => void
   /**
+   * Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.
+   *
+   * Called once per connection with the remote's `host` and `certificate`. Return (or resolve to)
+   * `true` to accept it, `false` to reject it and fail the operation, or `undefined` to leave the
+   * decision to libgit2's own verification. Throwing or rejecting fails the operation with that
+   * reason.
+   *
+   * Without this callback, libgit2 verifies the certificate against the system's trust store
+   * (HTTPS) or `known_hosts` (SSH). Returning `true` skips that verification for the connection,
+   * so return it only for a certificate you checked yourself, such as a pinned fingerprint.
+   * The callback is not told libgit2's own verdict; return `undefined` to keep it.
+   *
+   * The operation waits for the callback like it waits for a `credential` callback.
+   */
+  certificateCheck?: (args: CertificateCheckArgs) => boolean | null | undefined | Promise<boolean | null | undefined>
+  /**
    * Set a callback to get invoked for each updated reference on a push.
    *
    * The first argument to the callback is the name of the reference and the
@@ -9187,6 +9222,25 @@ export interface SignatureTimeOptions {
   /** Timezone offset, in minutes */
   offset?: number
 }
+
+/**
+ * Type of an SSH host key.
+ *
+ * - `rsa` : `ssh-rsa`.
+ * - `dss` : `ssh-dss`.
+ * - `ecdsa256` : `ecdsa-sha2-nistp256`.
+ * - `ecdsa384` : `ecdsa-sha2-nistp384`.
+ * - `ecdsa521` : `ecdsa-sha2-nistp521`.
+ * - `ed25519` : `ssh-ed25519`.
+ * - `unknown` : A type libgit2 does not know.
+ */
+export type SshHostKeyType =  'rsa'|
+'dss'|
+'ecdsa256'|
+'ecdsa384'|
+'ecdsa521'|
+'ed25519'|
+'unknown';
 
 /**
  * Options for applying a stash.

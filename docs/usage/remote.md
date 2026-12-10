@@ -89,3 +89,34 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
   credential: ({ url }) => ({ type: 'Plain', password: tokenFor(new URL(url).host) }),
 });
 ```
+
+## Verifying Certificates
+
+By default libgit2 verifies the TLS certificate of an HTTPS remote against the system's trust store, and the host key
+of an SSH remote against `known_hosts`. To decide yourself, pass `certificateCheck` in `callbacks`. It receives the
+`host` and the `certificate`: `{ type: 'x509', data }` with the DER encoded certificate for HTTPS, or
+`{ type: 'hostkey', hostkeyType, sha256, ... }` for SSH. Return `true` to accept, `false` to reject, or `undefined` to
+leave the decision to libgit2. Throwing or rejecting also fails the operation.
+
+```ts
+import { createHash } from 'node:crypto';
+
+const pinned = '<sha-256 fingerprint of the server certificate, in hex>';
+
+await remote.fetch([], {
+  fetch: {
+    callbacks: {
+      certificateCheck: ({ certificate }) => {
+        if (certificate.type !== 'x509') {
+          return undefined;
+        }
+        // Accept the pinned certificate even if it is self-signed; keep the default check for anything else.
+        return createHash('sha256').update(certificate.data).digest('hex') === pinned ? true : undefined;
+      },
+    },
+  },
+});
+```
+
+Returning `true` disables verification for that connection, including for an invalid or self-signed certificate,
+so return it only for a certificate you checked yourself.

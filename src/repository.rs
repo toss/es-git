@@ -1,6 +1,6 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
-use crate::remote::FetchOptions;
+use crate::remote::{restore_fetch_callback_failure, FetchOptions};
 use crate::util;
 use crate::worktree::Worktree;
 use napi::bindgen_prelude::*;
@@ -779,6 +779,7 @@ impl Task for CloneRepositoryTask {
     }
     let inner = builder
       .clone(&self.url, Path::new(&self.path))
+      .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e))
       .map_err(crate::Error::from)?;
     if recursive {
       update_submodules(&inner)?;

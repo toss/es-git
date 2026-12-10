@@ -1,7 +1,10 @@
-use napi::bindgen_prelude::JsValuesTupleIntoVec;
-use napi::threadsafe_function::ThreadsafeFunction;
-use napi::{Error, Status};
-use std::sync::Arc;
+use napi::bindgen_prelude::{
+  CallbackContext, Env, FromNapiValue, FunctionRef, JsValuesTupleIntoVec, PromiseRaw, ToNapiValue, TypeName, Unknown,
+};
+use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::{Error, JsValue, Status, ValueType};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
 
 pub type JsCallback<Args = ()> = Arc<ThreadsafeFunction<Args, (), Args, Status, false, true>>;
 
@@ -19,5 +22,215 @@ where
       return Err(Error::from_status(status));
     }
     Ok(())
+  }
+}
+
+/// The answer of an [`AwaitedCallback`], read from what the JavaScript function returned or its
+/// promise resolved to.
+pub trait AwaitedAnswer: Sized + Send + 'static {
+  /// Name of the callback in error messages, such as `credential callback`.
+  const CALLBACK_NAME: &'static str;
+
+  /// Read the answer on the JavaScript thread. The error is the message the git operation fails with,
+  /// so it must not quote values that may hold secrets.
+  fn from_js(value: Unknown) -> std::result::Result<Self, String>;
+}
+
+type Answer<T> = std::result::Result<T, String>;
+
+/// A request sent from a libgit2 worker thread to the JavaScript thread.
+pub struct AwaitedRequest<Args, T> {
+  args: Args,
+  sender: mpsc::Sender<Answer<T>>,
+}
+
+/// How often a worker thread waiting for an answer checks whether the callback was released.
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// A JavaScript function that a libgit2 worker thread calls and waits on, for callbacks whose answer
+/// decides how the git operation goes on. The function may answer with a value or a promise.
+///
+/// The threadsafe function wraps a no-op; the user's function is called by our own callback instead,
+/// so that whatever it throws (including non-`Error` values) is caught and turned into an answer.
+pub struct AwaitedCallback<Args: 'static, T: 'static> {
+  tsfn: Arc<ThreadsafeFunction<AwaitedRequest<Args, T>, (), (), Status, false, true>>,
+}
+
+impl<Args, T> Clone for AwaitedCallback<Args, T> {
+  fn clone(&self) -> Self {
+    Self {
+      tsfn: self.tsfn.clone(),
+    }
+  }
+}
+
+impl<Args, T> TypeName for AwaitedCallback<Args, T> {
+  fn type_name() -> &'static str {
+    "Function"
+  }
+
+  fn value_type() -> ValueType {
+    ValueType::Function
+  }
+}
+
+impl<Args, T> FromNapiValue for AwaitedCallback<Args, T>
+where
+  Args: ToNapiValue + JsValuesTupleIntoVec + Send + 'static,
+  T: AwaitedAnswer,
+{
+  unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<Self> {
+    let user_fn = unsafe { FunctionRef::<Args, Unknown>::from_napi_value(env, napi_val) }?;
+    let env = Env::from_raw(env);
+    let noop = env.create_function_from_closure::<(), (), _>(T::CALLBACK_NAME, |_| Ok(()))?;
+    let tsfn = noop
+      .build_threadsafe_function::<AwaitedRequest<Args, T>>()
+      .callee_handled::<false>()
+      .weak::<true>()
+      .build_callback(move |ctx| {
+        call_and_reply(&ctx.env, &user_fn, ctx.value);
+        Ok(())
+      })?;
+    Ok(Self { tsfn: Arc::new(tsfn) })
+  }
+}
+
+impl<Args: Send + 'static, T: AwaitedAnswer> AwaitedCallback<Args, T> {
+  /// Call the JavaScript function and block until it answers.
+  ///
+  /// Must run on a libuv worker thread executing the git operation, never on the JavaScript thread,
+  /// so that blocking here leaves the JavaScript thread free to run the function and settle its promise.
+  pub fn call_blocking(&self, args: Args) -> Answer<T> {
+    let name = T::CALLBACK_NAME;
+    let (sender, receiver) = mpsc::channel::<Answer<T>>();
+    let status = self
+      .tsfn
+      .call(AwaitedRequest { args, sender }, ThreadsafeFunctionCallMode::NonBlocking);
+    if status != Status::Ok {
+      return Err(format!("failed to call the {name}: {status}"));
+    }
+    loop {
+      match receiver.recv_timeout(POLL_INTERVAL) {
+        Ok(answer) => return answer,
+        Err(mpsc::RecvTimeoutError::Timeout) if self.tsfn.aborted() => {
+          return Err(format!("{name} was released before it answered"));
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+        Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("{name} did not answer")),
+      }
+    }
+  }
+}
+
+/// Call the user's function and send its answer back, waiting for it first if it is a promise.
+///
+/// Runs on the JavaScript thread. Never fails: every outcome, including a thrown value, is sent as an answer.
+fn call_and_reply<Args, T>(env: &Env, user_fn: &FunctionRef<Args, Unknown>, request: AwaitedRequest<Args, T>)
+where
+  Args: ToNapiValue + JsValuesTupleIntoVec,
+  T: AwaitedAnswer,
+{
+  let AwaitedRequest { args, sender } = request;
+  match call_catching::<Args, T>(env, user_fn, args) {
+    Ok(value) => reply(value, sender),
+    Err(answer) => send_answer(&sender, Err(answer)),
+  }
+  // Reading the returned value runs user code (getters) that may throw; the answer already carries
+  // the failure.
+  clear_pending_exception(env.raw());
+}
+
+fn call_catching<'env, Args, T>(
+  env: &'env Env,
+  user_fn: &FunctionRef<Args, Unknown>,
+  args: Args,
+) -> std::result::Result<Unknown<'env>, String>
+where
+  Args: ToNapiValue + JsValuesTupleIntoVec,
+  T: AwaitedAnswer,
+{
+  let name = T::CALLBACK_NAME;
+  let failed = |e: Error| format!("failed to call the {name}: {}", e.reason);
+  let func = user_fn.borrow_back(env).map_err(failed)?;
+  let raw_env = env.raw();
+  let raw_args = unsafe { Args::to_napi_value(raw_env, args) }.map_err(failed)?;
+  let mut this = std::ptr::null_mut();
+  let mut ret = std::ptr::null_mut();
+  let status = unsafe {
+    napi::sys::napi_get_undefined(raw_env, &mut this);
+    napi::sys::napi_call_function(raw_env, this, func.raw(), 1, [raw_args].as_ptr(), &mut ret)
+  };
+  if status == napi::sys::Status::napi_pending_exception {
+    let mut exception = std::ptr::null_mut();
+    unsafe { napi::sys::napi_get_and_clear_last_exception(raw_env, &mut exception) };
+    let thrown = unsafe { Unknown::from_napi_value(raw_env, exception) }.map_err(failed)?;
+    return Err(format!("{name} threw: {}", describe_js_value(thrown)));
+  }
+  if status != napi::sys::Status::napi_ok {
+    return Err(failed(Error::from_status(Status::from(status))));
+  }
+  unsafe { Unknown::from_napi_value(raw_env, ret) }.map_err(failed)
+}
+
+/// Turn the function's return value into an answer, waiting for it first if it is a promise.
+///
+/// Runs on the JavaScript thread.
+fn reply<T: AwaitedAnswer>(value: Unknown, sender: mpsc::Sender<Answer<T>>) {
+  let name = T::CALLBACK_NAME;
+  if !matches!(value.is_promise(), Ok(true)) {
+    send_answer(&sender, T::from_js(value));
+    return;
+  }
+  let promise = PromiseRaw::<Unknown>::new(value.value().env, value.raw());
+  let on_fulfilled = sender.clone();
+  let on_rejected = sender.clone();
+  let chained = promise
+    .then(move |ctx| {
+      send_answer(&on_fulfilled, T::from_js(ctx.value));
+      Ok(())
+    })
+    .and_then(|promise| {
+      promise.catch(move |ctx: CallbackContext<Unknown>| {
+        send_answer(
+          &on_rejected,
+          Err(format!("{name} rejected: {}", describe_js_value(ctx.value))),
+        );
+        Ok(())
+      })
+    });
+  if let Err(e) = chained {
+    send_answer(&sender, Err(format!("failed to wait for the {name}: {}", e.reason)));
+  }
+}
+
+fn send_answer<T>(sender: &mpsc::Sender<Answer<T>>, answer: Answer<T>) {
+  #[expect(
+    clippy::let_underscore_must_use,
+    reason = "sending fails only when the worker thread stopped waiting, and then nobody needs the answer"
+  )]
+  let _ = sender.send(answer);
+}
+
+fn describe_js_value(value: Unknown) -> String {
+  let raw_env = value.value().env;
+  // Coercion runs user code (`toString()`) and throws for values such as symbols.
+  value
+    .coerce_to_string()
+    .and_then(|x| x.into_utf8())
+    .and_then(|x| x.into_owned())
+    .unwrap_or_else(|_| {
+      clear_pending_exception(raw_env);
+      "unknown error".to_string()
+    })
+}
+
+/// Drop an exception left by a failed conversion, so it does not escape to the threadsafe function
+/// dispatcher, which treats it as fatal.
+fn clear_pending_exception(raw_env: napi::sys::napi_env) {
+  let mut pending = false;
+  unsafe { napi::sys::napi_is_exception_pending(raw_env, &mut pending) };
+  if pending {
+    let mut exception = std::ptr::null_mut();
+    unsafe { napi::sys::napi_get_and_clear_last_exception(raw_env, &mut exception) };
   }
 }

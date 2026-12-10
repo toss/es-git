@@ -1,12 +1,10 @@
-use crate::js::{JsCallback, JsCallbackExt};
+use crate::js::{AwaitedAnswer, AwaitedCallback, JsCallback, JsCallbackExt};
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
-use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi::{JsValue, ValueType};
 use napi_derive::napi;
 use std::path::Path;
-use std::sync::{mpsc, Arc, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
 
 #[napi(string_enum)]
 /// - `Fetch` : Fetch direction.
@@ -141,9 +139,6 @@ impl Credential {
 /// on its own, so a callback that keeps returning the same rejected credential would loop forever.
 const MAX_CREDENTIAL_ATTEMPTS: usize = 10;
 
-/// How often a worker thread waiting for a credential checks whether the callback was released.
-const CREDENTIAL_POLL_INTERVAL: Duration = Duration::from_millis(100);
-
 #[napi(object, object_from_js = false, use_nullable = true)]
 /// Arguments passed to a credential callback.
 pub struct CredentialCallbackArgs {
@@ -160,19 +155,20 @@ pub struct CredentialCallbackArgs {
   pub allowed_types: Vec<CredentialType>,
 }
 
-type CredentialAnswer = std::result::Result<Option<Credential>, String>;
+impl AwaitedAnswer for Option<Credential> {
+  const CALLBACK_NAME: &'static str = "credential callback";
 
-/// A request for a credential, sent from a libgit2 worker thread to the JavaScript thread.
-pub struct CredentialRequest {
-  args: CredentialCallbackArgs,
-  sender: mpsc::Sender<CredentialAnswer>,
+  fn from_js(value: Unknown) -> std::result::Result<Self, String> {
+    match value.get_type() {
+      Ok(ValueType::Null | ValueType::Undefined) => Ok(None),
+      _ => unsafe { Credential::from_napi_value(value.value().env, value.raw()) }
+        .map(Some)
+        .map_err(|e| invalid_credential_message(&e.reason)),
+    }
+  }
 }
 
-/// Calls the user's credential function on the JavaScript thread.
-///
-/// The threadsafe function wraps a no-op; the user's function is called by our own callback instead,
-/// so that whatever it throws (including non-`Error` values) is caught here and turned into an answer.
-pub type CredentialCallback = Arc<ThreadsafeFunction<CredentialRequest, (), (), Status, false, true>>;
+pub type CredentialCallback = AwaitedCallback<CredentialCallbackArgs, Option<Credential>>;
 
 /// Either a static `Credential` or a function returning one, accepted by `credential` options.
 pub enum CredentialOption {
@@ -194,18 +190,8 @@ impl FromNapiValue for CredentialOption {
   unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> Result<Self> {
     let value = unsafe { Unknown::from_napi_value(env, napi_val) }?;
     if value.get_type()? == ValueType::Function {
-      let user_fn = unsafe { FunctionRef::<CredentialCallbackArgs, Unknown>::from_napi_value(env, napi_val) }?;
-      let env = Env::from_raw(env);
-      let noop = env.create_function_from_closure::<(), (), _>("credential", |_| Ok(()))?;
-      let callback = noop
-        .build_threadsafe_function::<CredentialRequest>()
-        .callee_handled::<false>()
-        .weak::<true>()
-        .build_callback(move |ctx| {
-          call_credential_fn(&ctx.env, &user_fn, ctx.value);
-          Ok(())
-        })?;
-      return Ok(Self::Callback(Arc::new(callback)));
+      let callback = unsafe { CredentialCallback::from_napi_value(env, napi_val) }?;
+      return Ok(Self::Callback(callback));
     }
     let credential = unsafe { Credential::from_napi_value(env, napi_val) }?;
     Ok(Self::Static(credential))
@@ -250,29 +236,7 @@ fn request_credential(
     username_from_url: username_from_url.map(str::to_string),
     allowed_types: CredentialType::allowed_by(allowed),
   };
-  let (sender, receiver) = mpsc::channel::<CredentialAnswer>();
-  let status = callback.call(
-    CredentialRequest { args, sender },
-    ThreadsafeFunctionCallMode::NonBlocking,
-  );
-  if status != Status::Ok {
-    return Err(credential_error(format!(
-      "failed to call the credential callback: {status}"
-    )));
-  }
-  let answer = loop {
-    match receiver.recv_timeout(CREDENTIAL_POLL_INTERVAL) {
-      Ok(answer) => break answer,
-      Err(mpsc::RecvTimeoutError::Timeout) if callback.aborted() => {
-        return Err(credential_error("credential callback was released before it answered"));
-      }
-      Err(mpsc::RecvTimeoutError::Timeout) => continue,
-      Err(mpsc::RecvTimeoutError::Disconnected) => {
-        return Err(credential_error("credential callback did not answer"));
-      }
-    }
-  };
-  let cred = answer.map_err(credential_error)?.ok_or_else(|| {
+  let cred = callback.call_blocking(args).map_err(credential_error)?.ok_or_else(|| {
     credential_error(format!(
       "credential callback returned no credential for {}",
       without_userinfo(url)
@@ -323,89 +287,6 @@ fn required_credential_field_message(field_name: &str, credential_type: &str) ->
   format!("{field_name} is required for {credential_type} credentials")
 }
 
-/// Call the user's credential function and send its answer back, waiting for it first if it is a
-/// promise.
-///
-/// Runs on the JavaScript thread. Never fails: every outcome, including a thrown value, is sent as an answer.
-fn call_credential_fn(env: &Env, user_fn: &FunctionRef<CredentialCallbackArgs, Unknown>, request: CredentialRequest) {
-  let CredentialRequest { args, sender } = request;
-  match call_catching(env, user_fn, args) {
-    Ok(value) => receive_credential(value, sender),
-    Err(answer) => {
-      let _ = sender.send(Err(answer));
-    }
-  }
-  // Converting the returned credential runs user code (getters) that may throw; the answer already
-  // carries the failure.
-  clear_pending_exception(env.raw());
-}
-
-fn call_catching<'env>(
-  env: &'env Env,
-  user_fn: &FunctionRef<CredentialCallbackArgs, Unknown>,
-  args: CredentialCallbackArgs,
-) -> std::result::Result<Unknown<'env>, String> {
-  let failed = |e: Error| format!("failed to call the credential callback: {}", e.reason);
-  let func = user_fn.borrow_back(env).map_err(failed)?;
-  let raw_env = env.raw();
-  let raw_args = unsafe { CredentialCallbackArgs::to_napi_value(raw_env, args) }.map_err(failed)?;
-  let mut this = std::ptr::null_mut();
-  let mut ret = std::ptr::null_mut();
-  let status = unsafe {
-    napi::sys::napi_get_undefined(raw_env, &mut this);
-    napi::sys::napi_call_function(raw_env, this, func.raw(), 1, [raw_args].as_ptr(), &mut ret)
-  };
-  if status == napi::sys::Status::napi_pending_exception {
-    let mut exception = std::ptr::null_mut();
-    unsafe { napi::sys::napi_get_and_clear_last_exception(raw_env, &mut exception) };
-    let thrown = unsafe { Unknown::from_napi_value(raw_env, exception) }.map_err(failed)?;
-    return Err(format!("credential callback threw: {}", describe_js_value(thrown)));
-  }
-  if status != napi::sys::Status::napi_ok {
-    return Err(failed(Error::from_status(Status::from(status))));
-  }
-  unsafe { Unknown::from_napi_value(raw_env, ret) }.map_err(failed)
-}
-
-/// Turn the callback's return value into an answer, waiting for it first if it is a promise.
-///
-/// Runs on the JavaScript thread.
-fn receive_credential(value: Unknown, sender: mpsc::Sender<CredentialAnswer>) {
-  if !matches!(value.is_promise(), Ok(true)) {
-    let _ = sender.send(to_credential_answer(value));
-    return;
-  }
-  let promise = PromiseRaw::<Unknown>::new(value.value().env, value.raw());
-  let on_fulfilled = sender.clone();
-  let on_rejected = sender.clone();
-  let chained = promise
-    .then(move |ctx| {
-      let _ = on_fulfilled.send(to_credential_answer(ctx.value));
-      Ok(())
-    })
-    .and_then(|promise| {
-      promise.catch(move |ctx: CallbackContext<Unknown>| {
-        let _ = on_rejected.send(Err(format!(
-          "credential callback rejected: {}",
-          describe_js_value(ctx.value)
-        )));
-        Ok(())
-      })
-    });
-  if let Err(e) = chained {
-    let _ = sender.send(Err(format!("failed to wait for the credential callback: {}", e.reason)));
-  }
-}
-
-fn to_credential_answer(value: Unknown) -> CredentialAnswer {
-  match value.get_type() {
-    Ok(ValueType::Null | ValueType::Undefined) => Ok(None),
-    _ => unsafe { Credential::from_napi_value(value.value().env, value.raw()) }
-      .map(Some)
-      .map_err(|e| invalid_credential_message(&e.reason)),
-  }
-}
-
 /// Name the offending field without the napi reason, which quotes the value and may hold a secret.
 fn invalid_credential_message(reason: &str) -> String {
   match reason.rsplit_once(" on Credential.") {
@@ -427,34 +308,209 @@ fn without_userinfo(url: &str) -> String {
   }
 }
 
-fn describe_js_value(value: Unknown) -> String {
-  let raw_env = value.value().env;
-  // Coercion runs user code (`toString()`) and throws for values such as symbols.
-  value
-    .coerce_to_string()
-    .and_then(|x| x.into_utf8())
-    .and_then(|x| x.into_owned())
-    .unwrap_or_else(|_| {
-      clear_pending_exception(raw_env);
-      "unknown error".to_string()
-    })
+fn credential_error(message: impl AsRef<str>) -> git2::Error {
+  callback_error(git2::ErrorCode::Auth, message)
 }
 
-/// Drop an exception left by a failed conversion, so it does not escape to the threadsafe function
-/// dispatcher, which treats it as fatal.
-fn clear_pending_exception(raw_env: napi::sys::napi_env) {
-  let mut pending = false;
-  unsafe { napi::sys::napi_is_exception_pending(raw_env, &mut pending) };
-  if pending {
-    let mut exception = std::ptr::null_mut();
-    unsafe { napi::sys::napi_get_and_clear_last_exception(raw_env, &mut exception) };
+fn certificate_error(message: impl AsRef<str>) -> git2::Error {
+  callback_error(git2::ErrorCode::Certificate, message)
+}
+
+fn callback_error(code: git2::ErrorCode, message: impl AsRef<str>) -> git2::Error {
+  // git2 turns the message into a C string with `unwrap()`, and a panic there aborts the process.
+  let message = message.as_ref().replace('\0', "\\0");
+  git2::Error::new(code, git2::ErrorClass::Callback, message)
+}
+
+#[napi(string_enum = "camelCase")]
+#[derive(Copy, Clone)]
+/// Type of an SSH host key.
+///
+/// - `rsa` : `ssh-rsa`.
+/// - `dss` : `ssh-dss`.
+/// - `ecdsa256` : `ecdsa-sha2-nistp256`.
+/// - `ecdsa384` : `ecdsa-sha2-nistp384`.
+/// - `ecdsa521` : `ecdsa-sha2-nistp521`.
+/// - `ed25519` : `ssh-ed25519`.
+/// - `unknown` : A type libgit2 does not know.
+pub enum SshHostKeyType {
+  Rsa,
+  Dss,
+  Ecdsa256,
+  Ecdsa384,
+  Ecdsa521,
+  Ed25519,
+  Unknown,
+}
+
+impl From<git2::cert::SshHostKeyType> for SshHostKeyType {
+  fn from(value: git2::cert::SshHostKeyType) -> Self {
+    match value {
+      git2::cert::SshHostKeyType::Rsa => Self::Rsa,
+      git2::cert::SshHostKeyType::Dss => Self::Dss,
+      git2::cert::SshHostKeyType::Ecdsa256 => Self::Ecdsa256,
+      git2::cert::SshHostKeyType::Ecdsa384 => Self::Ecdsa384,
+      git2::cert::SshHostKeyType::Ecdsa521 => Self::Ecdsa521,
+      git2::cert::SshHostKeyType::Ed255219 => Self::Ed25519,
+      _ => Self::Unknown,
+    }
   }
 }
 
-fn credential_error(message: impl AsRef<str>) -> git2::Error {
-  // git2 turns the message into a C string with `unwrap()`, and a panic there aborts the process.
-  let message = message.as_ref().replace('\0', "\\0");
-  git2::Error::new(git2::ErrorCode::Auth, git2::ErrorClass::Callback, message)
+#[napi(discriminant = "type", discriminant_case = "camelCase", object_from_js = false)]
+/// Certificate or host key the remote presented, passed to a certificate check callback.
+///
+/// - `x509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
+/// - `hostkey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
+///   transport provides them.
+// One value is built per connection and handed straight to JavaScript, so its size does not matter.
+#[allow(clippy::large_enum_variant)]
+pub enum Certificate {
+  X509 {
+    data: Uint8Array,
+  },
+  Hostkey {
+    hostkey_type: Option<SshHostKeyType>,
+    md5: Option<Uint8Array>,
+    sha1: Option<Uint8Array>,
+    sha256: Option<Uint8Array>,
+    hostkey: Option<Uint8Array>,
+  },
+}
+
+impl Certificate {
+  fn from_git2(cert: &git2::cert::Cert<'_>) -> Option<Self> {
+    if let Some(x509) = cert.as_x509() {
+      return Some(Self::X509 {
+        data: Uint8Array::from(x509.data()),
+      });
+    }
+    let hostkey = cert.as_hostkey()?;
+    Some(Self::Hostkey {
+      hostkey_type: hostkey.hostkey_type().map(SshHostKeyType::from),
+      md5: hostkey.hash_md5().map(|x| Uint8Array::from(&x[..])),
+      sha1: hostkey.hash_sha1().map(|x| Uint8Array::from(&x[..])),
+      sha256: hostkey.hash_sha256().map(|x| Uint8Array::from(&x[..])),
+      hostkey: hostkey.hostkey().map(Uint8Array::from),
+    })
+  }
+}
+
+#[napi(object, object_from_js = false)]
+/// Arguments passed to a certificate check callback.
+pub struct CertificateCheckArgs {
+  /// Host name of the remote, without port or credentials.
+  pub host: String,
+  /// Certificate or host key the remote presented.
+  #[napi(ts_type = "Certificate")]
+  pub certificate: Certificate,
+}
+
+pub enum CertificateVerdict {
+  Accept,
+  Reject,
+  Default,
+}
+
+impl AwaitedAnswer for CertificateVerdict {
+  const CALLBACK_NAME: &'static str = "certificate check callback";
+
+  fn from_js(value: Unknown) -> std::result::Result<Self, String> {
+    match value.get_type() {
+      Ok(ValueType::Null | ValueType::Undefined) => Ok(Self::Default),
+      Ok(ValueType::Boolean) => match unsafe { bool::from_napi_value(value.value().env, value.raw()) } {
+        Ok(true) => Ok(Self::Accept),
+        Ok(false) => Ok(Self::Reject),
+        Err(_) => Err(invalid_certificate_verdict()),
+      },
+      _ => Err(invalid_certificate_verdict()),
+    }
+  }
+}
+
+fn invalid_certificate_verdict() -> String {
+  "certificate check callback must return true, false or undefined".to_string()
+}
+
+/// The user's certificate check function, with the failure it caused in the current operation.
+#[derive(Clone)]
+pub struct CertificateCheck {
+  callback: AwaitedCallback<CertificateCheckArgs, CertificateVerdict>,
+  // libgit2's SSH transport replaces the callback's error message with a generic one, so the
+  // operation restores it from here.
+  failure: Arc<Mutex<Option<git2::Error>>>,
+}
+
+impl TypeName for CertificateCheck {
+  fn type_name() -> &'static str {
+    "Function"
+  }
+
+  fn value_type() -> ValueType {
+    ValueType::Function
+  }
+}
+
+impl FromNapiValue for CertificateCheck {
+  unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> Result<Self> {
+    let callback = unsafe { AwaitedCallback::from_napi_value(env, napi_val) }?;
+    Ok(Self {
+      callback,
+      failure: Arc::default(),
+    })
+  }
+}
+
+impl CertificateCheck {
+  fn check(
+    &self,
+    cert: &git2::cert::Cert<'_>,
+    host: &str,
+  ) -> std::result::Result<git2::CertificateCheckStatus, git2::Error> {
+    check_certificate(&self.callback, cert, host).inspect_err(|e| {
+      if let Ok(mut failure) = self.failure.lock() {
+        *failure = Some(git2::Error::new(e.code(), e.class(), e.message()));
+      }
+    })
+  }
+
+  /// The callback's own error if it made the operation fail with `error`.
+  fn restore_failure(&self, error: git2::Error) -> git2::Error {
+    if error.code() != git2::ErrorCode::Certificate {
+      return error;
+    }
+    match self.failure.lock().ok().and_then(|mut x| x.take()) {
+      Some(failure) => failure,
+      None => error,
+    }
+  }
+}
+
+/// Ask the JavaScript callback about the certificate and block until it answers.
+///
+/// Runs on the libuv worker thread executing the git operation, like `request_credential`.
+fn check_certificate(
+  callback: &AwaitedCallback<CertificateCheckArgs, CertificateVerdict>,
+  cert: &git2::cert::Cert<'_>,
+  host: &str,
+) -> std::result::Result<git2::CertificateCheckStatus, git2::Error> {
+  // Fail closed: passing an unknown kind through would skip the check the caller asked for.
+  let certificate = Certificate::from_git2(cert).ok_or_else(|| {
+    certificate_error(format!(
+      "certificate check callback cannot inspect the kind of certificate {host} presented"
+    ))
+  })?;
+  let args = CertificateCheckArgs {
+    host: host.to_string(),
+    certificate,
+  };
+  match callback.call_blocking(args).map_err(certificate_error)? {
+    CertificateVerdict::Accept => Ok(git2::CertificateCheckStatus::CertificateOk),
+    CertificateVerdict::Default => Ok(git2::CertificateCheckStatus::CertificatePassthrough),
+    CertificateVerdict::Reject => Err(certificate_error(format!(
+      "certificate check callback rejected the certificate of {host}"
+    ))),
+  }
 }
 
 #[napi(object)]
@@ -640,7 +696,21 @@ pub struct RemoteCallbacks {
   /// with information about it.
   #[napi(ts_type = "(refname: string, oldId: string, newId: string) => void")]
   pub update_tips: Option<UpdateTips>,
-  // TODO: certificate_check
+  /// Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.
+  ///
+  /// Called once per connection with the remote's `host` and `certificate`. Return (or resolve to)
+  /// `true` to accept it, `false` to reject it and fail the operation, or `undefined` to leave the
+  /// decision to libgit2's own verification. Throwing or rejecting fails the operation with that
+  /// reason.
+  ///
+  /// Without this callback, libgit2 verifies the certificate against the system's trust store
+  /// (HTTPS) or `known_hosts` (SSH). Returning `true` skips that verification for the connection,
+  /// so return it only for a certificate you checked yourself, such as a pinned fingerprint.
+  /// The callback is not told libgit2's own verdict; return `undefined` to keep it.
+  ///
+  /// The operation waits for the callback like it waits for a `credential` callback.
+  #[napi(ts_type = "(args: CertificateCheckArgs) => boolean | null | undefined | Promise<boolean | null | undefined>")]
+  pub certificate_check: Option<CertificateCheck>,
   /// Set a callback to get invoked for each updated reference on a push.
   ///
   /// The first argument to the callback is the name of the reference and the
@@ -741,6 +811,10 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
         }
       });
     }
+    if let Some(cb) = &cbs.certificate_check {
+      let cb = cb.clone();
+      self.certificate_check(move |cert, host| cb.check(cert, host));
+    }
     if let Some(cb) = &cbs.push_update_reference {
       self.push_update_reference({
         let cb = cb.clone();
@@ -771,6 +845,23 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       });
     }
     self
+  }
+}
+
+impl RemoteCallbacks {
+  fn restore_failure(&self, error: git2::Error) -> git2::Error {
+    match &self.certificate_check {
+      Some(check) => check.restore_failure(error),
+      None => error,
+    }
+  }
+}
+
+/// The error a callback in `fetch` failed with, in place of the error libgit2 reported for that failure.
+pub(crate) fn restore_fetch_callback_failure(fetch: Option<&FetchOptions>, error: git2::Error) -> git2::Error {
+  match fetch.and_then(|x| x.callbacks.as_ref()) {
+    Some(cbs) => cbs.restore_failure(error),
+    None => error,
   }
 }
 
@@ -848,6 +939,14 @@ pub struct PushOptions {
 }
 
 impl<'a> PushOptions {
+  /// The error a callback failed with, in place of the error libgit2 reported for that failure.
+  pub(crate) fn restore_callback_failure(&self, error: git2::Error) -> git2::Error {
+    match &self.callbacks {
+      Some(cbs) => cbs.restore_failure(error),
+      None => error,
+    }
+  }
+
   pub(crate) fn to_git2_push_options(&'a self) -> git2::PushOptions<'a> {
     let mut push = git2::PushOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
@@ -919,10 +1018,8 @@ impl Task for FetchRemoteTask {
       .remote
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
-    let mut fetch_options = match &self.options {
-      Some(FetchRemoteOptions { fetch: Some(fetch), .. }) => Some(fetch.to_git2_fetch_options()),
-      _ => None,
-    };
+    let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
+    let mut fetch_options = fetch.map(FetchOptions::to_git2_fetch_options);
     let reflog_msg = match &self.options {
       Some(FetchRemoteOptions {
         reflog_msg: Some(reflog_msg),
@@ -933,6 +1030,7 @@ impl Task for FetchRemoteTask {
     remote
       .inner
       .fetch(&self.refspecs, fetch_options.as_mut(), reflog_msg)
+      .map_err(|e| restore_fetch_callback_failure(fetch, e))
       .map_err(crate::Error::from)?;
     Ok(())
   }
@@ -964,6 +1062,10 @@ impl Task for PushRemoteTask {
     remote
       .inner
       .push(&self.refspecs, push_options.as_mut())
+      .map_err(|e| match &self.options {
+        Some(options) => options.restore_callback_failure(e),
+        None => e,
+      })
       .map_err(crate::Error::from)?;
     Ok(())
   }

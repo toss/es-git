@@ -1,5 +1,5 @@
 use crate::checkout::CheckoutOptions;
-use crate::remote::FetchOptions;
+use crate::remote::{restore_fetch_callback_failure, FetchOptions};
 use crate::repository::Repository;
 use crate::util;
 use crate::util::bitflags_contain;
@@ -332,6 +332,7 @@ impl Task for SubmoduleUpdateTask {
     self
       .inner
       .update(self.init, Some(&mut opts))
+      .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e))
       .map_err(crate::Error::from)?;
     Ok(())
   }
@@ -370,6 +371,7 @@ impl Task for SubmoduleCloneTask {
       .inner
       .deref_mut()
       .clone(Some(&mut opts))
+      .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e))
       .map_err(crate::Error::from)?;
     Ok(Repository { inner })
   }
