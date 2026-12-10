@@ -30,7 +30,9 @@ describe('submodule', () => {
     expect(submodule1.workdirId()).toEqual(null);
 
     expect(() => repo.getSubmodule('bar')).not.toThrowError();
-    expect(() => repo.getSubmodule('not_exists')).toThrowError(/libgit2 error: no submodule named 'not_exists'/);
+    expect(() => repo.getSubmodule('not_exists')).toThrowError(
+      expect.objectContaining({ code: 'notFound', errorClass: 'submodule' })
+    );
 
     await expect(submodule1.open()).resolves.toBeTruthy();
     expect(submodule1.path()).toEqual('bar');

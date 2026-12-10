@@ -53,6 +53,7 @@ function sidebar(): DefaultTheme.Sidebar {
             { text: '커밋 히스토리', link: '/ko/usage/history' },
             { text: '커밋하기', link: '/ko/usage/commit' },
             { text: '태그', link: '/ko/usage/tag' },
+            { text: '에러 처리', link: '/ko/usage/error-handling' },
           ],
         },
       ],

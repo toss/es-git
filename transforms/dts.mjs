@@ -18,7 +18,28 @@ export default function transform(file, { j }) {
   source = transformStringEnums(source, j, ['CredentialType']);
   source = transformCredentialUnion(source, j);
   source = transformIteratorClasses(source, j);
+  source = transformErrorClasses(source, j, ['GitError']);
   return source;
+}
+
+/**
+ * Error classes are created in JavaScript as `class extends Error` and only declared
+ * through `#[napi]` structs, which cannot express a superclass.
+ * @param {string} source
+ * @param {import('jscodeshift').API.j} j
+ * @param {string[]} names
+ * @returns {string}
+ */
+function transformErrorClasses(source, j, names) {
+  const classes = j(source).find(j.ClassDeclaration, node => names.includes(node.id.name));
+  if (classes.length !== names.length) {
+    throw new Error(`Expected error classes: ${names.join(', ')}`);
+  }
+  return classes
+    .forEach(path => {
+      path.node.superClass = j.identifier('Error');
+    })
+    .toSource(options);
 }
 
 /**

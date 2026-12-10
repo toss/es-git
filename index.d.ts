@@ -1464,6 +1464,44 @@ export declare class DiffStats {
 }
 
 /**
+ * An error raised by libgit2.
+ *
+ * Every libgit2 failure is thrown, or rejected from a promise, as a `GitError`.
+ * `message` is libgit2's own message. `code` and `errorClass` tell what went wrong
+ * and where, so callers never need to parse `message`.
+ *
+ * Errors raised by es-git itself (invalid arguments, invalid UTF-8, ...) are plain
+ * `Error`s with a string `code` instead.
+ *
+ * @example
+ * ```ts
+ * import { openRepository, isGitError } from 'es-git';
+ *
+ * const repo = await openRepository('.');
+ * try {
+ *   repo.getBranch('missing', 'Local');
+ * } catch (e) {
+ *   if (isGitError(e) && e.code === 'notFound') {
+ *     // handle a missing branch
+ *   }
+ *   throw e;
+ * }
+ * ```
+ */
+export declare class GitError extends Error {
+  /** Always `'GitError'`. */
+  name: 'GitError'
+  /** What went wrong. */
+  code: GitErrorCode
+  /** The libgit2 subsystem the error came from. */
+  errorClass: GitErrorClass
+  /** libgit2's numeric error code (`git_error_code`), e.g. `-3` for `notFound`. */
+  rawCode: number
+  /** libgit2's numeric error class (`git_error_t`), e.g. `9` for `odb`. */
+  rawClass: number
+}
+
+/**
  * A class to represent a git [object][1].
  *
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
@@ -7910,6 +7948,140 @@ export declare function findSystemConfigPath(): string | null
  */
 export declare function findXdgConfigPath(): string | null
 
+/** The libgit2 subsystem an error came from, mirroring libgit2's `git_error_t`. */
+export type GitErrorClass = /** Uncategorized. */
+'none'|
+/** Out of memory or insufficient allocated space. */
+'noMemory'|
+/** Syscall or standard system library error. */
+'os'|
+/** Invalid input. */
+'invalid'|
+/** Error resolving or manipulating a reference. */
+'reference'|
+/** ZLib failure. */
+'zlib'|
+/** Bad repository state. */
+'repository'|
+/** Bad configuration. */
+'config'|
+/** Regex failure. */
+'regex'|
+/** Bad object. */
+'odb'|
+/** Invalid index data. */
+'index'|
+/** Error creating or obtaining an object. */
+'object'|
+/** Network error. */
+'net'|
+/** Error manipulating a tag. */
+'tag'|
+/** Invalid value in tree. */
+'tree'|
+/** Hashing or packing error. */
+'indexer'|
+/** Error from SSL. */
+'ssl'|
+/** Error involving submodules. */
+'submodule'|
+/** Threading error. */
+'thread'|
+/** Error manipulating a stash. */
+'stash'|
+/** Checkout failure. */
+'checkout'|
+/** Invalid FETCH_HEAD. */
+'fetchHead'|
+/** Merge failure. */
+'merge'|
+/** SSH failure. */
+'ssh'|
+/** Error manipulating filters. */
+'filter'|
+/** Error reverting commit. */
+'revert'|
+/** Error from a user callback. */
+'callback'|
+/** Error cherry-picking commit. */
+'cherryPick'|
+/** Can't describe object. */
+'describe'|
+/** Error during rebase. */
+'rebase'|
+/** Filesystem-related error. */
+'filesystem'|
+/** Invalid patch data. */
+'patch'|
+/** Error involving worktrees. */
+'worktree'|
+/** Hash library error or SHA-1 collision. */
+'sha1'|
+/** HTTP error. */
+'http';
+
+/**
+ * What went wrong in libgit2, mirroring libgit2's `git_error_code`.
+ *
+ * Switch on this value instead of parsing `message`.
+ */
+export type GitErrorCode = /** Generic error. */
+'genericError'|
+/** Requested object could not be found. */
+'notFound'|
+/** Object exists preventing operation. */
+'exists'|
+/** More than one object matches. */
+'ambiguous'|
+/** Output buffer too short to hold data. */
+'bufSize'|
+/** User-generated error. */
+'user'|
+/** Operation not allowed on bare repository. */
+'bareRepo'|
+/** HEAD refers to branch with no commits. */
+'unbornBranch'|
+/** Merge in progress prevented operation. */
+'unmerged'|
+/** Reference was not fast-forwardable. */
+'notFastForward'|
+/** Name/ref spec was not in a valid format. */
+'invalidSpec'|
+/** Checkout conflicts prevented operation. */
+'conflict'|
+/** Lock file prevented operation. */
+'locked'|
+/** Reference value does not match expected. */
+'modified'|
+/** Authentication error. */
+'auth'|
+/** Server certificate is invalid. */
+'certificate'|
+/** Patch/merge has already been applied. */
+'applied'|
+/** The requested peel operation is not possible. */
+'peel'|
+/** Unexpected EOF. */
+'eof'|
+/** Invalid operation or input. */
+'invalid'|
+/** Uncommitted changes in index prevented operation. */
+'uncommitted'|
+/** Operation was not valid for a directory. */
+'directory'|
+/** A merge conflict exists and cannot continue. */
+'mergeConflict'|
+/** Hashsum mismatch in object. */
+'hashsumMismatch'|
+/** Unsaved changes in the index would be overwritten. */
+'indexDirty'|
+/** Patch application failed. */
+'applyFail'|
+/** The object is not owned by the current user. */
+'owner'|
+/** Timeout. */
+'timeout';
+
 /**
  * Hashes the content of the provided file as an object of the provided type,
  * and returns an Oid corresponding to the result. This does not store the object
@@ -8086,6 +8258,33 @@ export interface IndexUpdateAllOptions {
  * ```
  */
 export declare function initRepository(path: string, options?: RepositoryInitOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
+
+/**
+ * Tests whether a value is a `GitError` thrown by es-git.
+ *
+ * @category Error
+ * @signature
+ * ```ts
+ * function isGitError(value: unknown): value is GitError;
+ * ```
+ *
+ * @param {unknown} value - Value to test, usually the error caught by `catch`.
+ * @returns `true` when `value` is a `GitError`.
+ *
+ * @example
+ * ```ts
+ * import { isGitError } from 'es-git';
+ *
+ * try {
+ *   repo.head();
+ * } catch (e) {
+ *   if (isGitError(e) && e.code === 'unbornBranch') {
+ *     console.log('No commits yet');
+ *   }
+ * }
+ * ```
+ */
+export declare function isGitError(value: unknown): value is GitError
 
 /**
  * Ensure the branch name is well-formed.

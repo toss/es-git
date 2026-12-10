@@ -107,7 +107,7 @@ describe('tag', () => {
           email: 'seokju.me@toss.im',
         },
       })
-    ).toThrowError(/tag already exists/);
+    ).toThrowError(expect.objectContaining({ code: 'exists', errorClass: 'tag' }));
     const tagId = repo.createTag('a0', secondCommit.asObject(), 'new a0', {
       tagger: {
         name: 'Seokju Na',

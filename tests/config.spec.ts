@@ -26,7 +26,7 @@ describe('config', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     const config = repo.config();
-    const error = /libgit2 error: invalid config item name 'unknown_config_variable';/;
+    const error = expect.objectContaining({ code: 'invalidSpec', errorClass: 'config' });
     expect(() => config.remove('unknown_config_variable')).toThrowError(error);
     expect(() => config.getString('unknown_config_variable')).toThrowError(error);
   });
@@ -40,9 +40,7 @@ describe('config', () => {
     expect(parseConfigBool('no')).toBe(false);
     expect(parseConfigBool('off')).toBe(false);
     expect(parseConfigBool('0')).toBe(false);
-    expect(() => parseConfigBool('not_a_bool')).toThrowError(
-      /libgit2 error: failed to parse 'not_a_bool' as a boolean value;/
-    );
+    expect(() => parseConfigBool('not_a_bool')).toThrowError("failed to parse 'not_a_bool' as a boolean value");
   });
 
   it('parse boolean config value', () => {
@@ -54,24 +52,20 @@ describe('config', () => {
     expect(parseConfigBool('no')).toBe(false);
     expect(parseConfigBool('off')).toBe(false);
     expect(parseConfigBool('0')).toBe(false);
-    expect(() => parseConfigBool('not_a_bool')).toThrowError(
-      /libgit2 error: failed to parse 'not_a_bool' as a boolean value;/
-    );
+    expect(() => parseConfigBool('not_a_bool')).toThrowError("failed to parse 'not_a_bool' as a boolean value");
   });
 
   it('parse i32 config value', () => {
     expect(parseConfigI32('1')).toBe(1);
     expect(parseConfigI32('0')).toBe(0);
     expect(parseConfigI32('1024M')).toBe(1073741824);
-    expect(() => parseConfigI32('not_a_i32')).toThrowError(
-      /libgit2 error: failed to parse 'not_a_i32' as a 32-bit integer;/
-    );
+    expect(() => parseConfigI32('not_a_i32')).toThrowError("failed to parse 'not_a_i32' as a 32-bit integer");
   });
 
   it('parse i64 config value', () => {
     expect(parseConfigI64('1')).toBe(1);
     expect(parseConfigI64('0')).toBe(0);
     expect(parseConfigI64('1024M')).toBe(1073741824);
-    expect(() => parseConfigI64('not_a_i64')).toThrowError(/libgit2 error: failed to parse 'not_a_i64' as an integer;/);
+    expect(() => parseConfigI64('not_a_i64')).toThrowError("failed to parse 'not_a_i64' as an integer");
   });
 });

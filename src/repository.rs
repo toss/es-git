@@ -587,6 +587,10 @@ impl Task for InitRepositoryTask {
     Ok(Repository { inner })
   }
 
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
+  }
+
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
     Ok(output)
   }
@@ -657,6 +661,10 @@ impl Task for OpenRepositoryTask {
     Ok(Repository { inner })
   }
 
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
+  }
+
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
     Ok(output)
   }
@@ -723,6 +731,10 @@ impl Task for DiscoverRepositoryTask {
     Ok(Repository { inner })
   }
 
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
+  }
+
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
     Ok(output)
   }
@@ -784,6 +796,10 @@ impl Task for CloneRepositoryTask {
       update_submodules(&inner)?;
     }
     Ok(Repository { inner })
+  }
+
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {

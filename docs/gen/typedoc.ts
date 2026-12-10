@@ -49,6 +49,8 @@ function formatType(type?: SomeType): string {
       return type.types.map(formatType).join(' | ');
     case 'unknown':
       return 'unknown';
+    case 'predicate':
+      return type.targetType != null ? `${type.name} is ${formatType(type.targetType)}` : 'boolean';
     case 'array': {
       const single =
         type.elementType.type === 'intrinsic' ||
