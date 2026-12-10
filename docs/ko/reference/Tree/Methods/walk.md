@@ -18,8 +18,8 @@ class Tree {
     <br>
     <p class="param-description">트리를 순회할 때 전위(pre-order) 순회와 후위(post-order) 순회 중 어떤 순서를 사용할지를 결정해요.</p>
     <p class="param-description">
-      - <code>PreOrder</code>: 전위(pre-order) 방식으로 트리를 순회해요.<br>
-      - <code>PostOrder</code>: 후위(post-order) 방식으로 트리를 순회해요.
+      - <code>preOrder</code>: 전위(pre-order) 방식으로 트리를 순회해요.<br>
+      - <code>postOrder</code>: 후위(post-order) 방식으로 트리를 순회해요.
     </p>
   </li>
 

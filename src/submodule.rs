@@ -8,7 +8,7 @@ use napi_derive::napi;
 use std::ops::DerefMut;
 use std::path::Path;
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 /// Submodule ignore values
 ///
 /// These values represent settings for the `submodule.$name.ignore`
@@ -57,7 +57,7 @@ impl From<git2::SubmoduleIgnore> for SubmoduleIgnore {
 /// configuration value which says how to handle `git submodule update`
 /// for this submodule. The value is usually set in the ".gitmodules"
 /// file and copied to ".git/config" when the submodule is initialized.
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 pub enum SubmoduleUpdate {
   /// The default; when a submodule is updated, checkout the new detached
   /// HEAD to the submodule directory.
@@ -958,7 +958,7 @@ impl Repository {
   /// import { openRepository, submoduleStatusContains, SubmoduleStatus } from 'es-git';
   ///
   /// const repo = await openRepository('...');
-  /// const status = repo.submoduleStatus('mysubmodule', 'None');
+  /// const status = repo.submoduleStatus('mysubmodule', 'none');
   ///
   /// console.log(
   ///   submoduleStatusContains(status, SubmoduleStatus.InHead | SubmoduleStatus.InIndex)

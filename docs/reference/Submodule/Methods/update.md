@@ -175,6 +175,47 @@ class Submodule {
         <p class="param-description">Options which control the fetch, including callbacks.</p>
         <ul class="param-ul">
           <li class="param-li">
+            <span class="param-name">callbacks</span><span class="param-type">RemoteCallbacks</span>
+            <br>
+            <ul class="param-ul">
+              <li class="param-li">
+                <span class="param-name">packProgress</span><span class="param-type">(stage: PackBuilderStage, current: number, total: number) =&gt; void</span>
+                <br>
+                <p class="param-description">Function to call with progress information during pack building.  Be aware that this is called inline with pack building operations, so performance may be affected.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">pushNegotiation</span><span class="param-type">(update: PushUpdate[]) =&gt; void</span>
+                <br>
+                <p class="param-description">The callback is called once between the negotiation step and the upload.  The argument to the callback is a slice containing the updates which will be sent as commands to the destination.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">pushTransferProgress</span><span class="param-type">(current: number, total: number, bytes: number) =&gt; void</span>
+                <br>
+                <p class="param-description">The callback through which progress of push transfer is monitored</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">pushUpdateReference</span><span class="param-type">(refname: string, status: string | null) =&gt; void</span>
+                <br>
+                <p class="param-description">Set a callback to get invoked for each updated reference on a push.  The first argument to the callback is the name of the reference and the second is a status message sent by the server. If the status is not <code>null</code> then the push was rejected.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">sidebandProgress</span><span class="param-type">(data: Uint8Array) =&gt; void</span>
+                <br>
+                <p class="param-description">Textual progress from the remote.  Text sent over the progress side-band will be passed to this function (this is the &#39;counting objects&#39; output).</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">transferProgress</span><span class="param-type">(data: RemoteTransferProgress) =&gt; void</span>
+                <br>
+                <p class="param-description">Called with transfer progress during fetch.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">updateTips</span><span class="param-type">(refname: string, oldId: string, newId: string) =&gt; void</span>
+                <br>
+                <p class="param-description">Each time a reference is updated locally, the callback will be called with information about it.</p>
+              </li>
+            </ul>
+          </li>
+          <li class="param-li">
             <span class="param-name">credential</span><span class="param-type">Credential</span>
             <br>
             <p class="param-description">A interface to represent git credentials in libgit2.</p>
@@ -193,13 +234,13 @@ class Submodule {
             <span class="param-name">downloadTags</span><span class="param-type">AutotagOption</span>
             <br>
             <p class="param-description">Set how to behave regarding tags on the remote, such as auto-downloading tags for objects we&#39;re downloading or downloading all of them.  The default is to auto-follow tags.</p>
-            <p class="param-description">- <code>Unspecified</code> : Use the setting from the remote&#39;s configuration<br>- <code>Auto</code> : Ask the server for tags pointing to objects we&#39;re already downloading<br>- <code>None</code> : Don&#39;t ask for any tags beyond the refspecs<br>- <code>All</code> : Ask for all the tags</p>
+            <p class="param-description">- <code>unspecified</code> : Use the setting from the remote&#39;s configuration<br>- <code>auto</code> : Ask the server for tags pointing to objects we&#39;re already downloading<br>- <code>none</code> : Don&#39;t ask for any tags beyond the refspecs<br>- <code>all</code> : Ask for all the tags</p>
           </li>
           <li class="param-li">
             <span class="param-name">followRedirects</span><span class="param-type">RemoteRedirect</span>
             <br>
             <p class="param-description">Set remote redirection settings; whether redirects to another host are permitted.  By default, git will follow a redirect on the initial request (<code>/info/refs</code>), but not subsequent requests.</p>
-            <p class="param-description">- <code>None</code> : Do not follow any off-site redirects at any stage of the fetch or push.<br>- <code>Initial</code> : Allow off-site redirects only upon the initial request. This is the default.<br>- <code>All</code> : Allow redirects at any stage in the fetch or push.</p>
+            <p class="param-description">- <code>none</code> : Do not follow any off-site redirects at any stage of the fetch or push.<br>- <code>initial</code> : Allow off-site redirects only upon the initial request. This is the default.<br>- <code>all</code> : Allow redirects at any stage in the fetch or push.</p>
           </li>
           <li class="param-li">
             <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
@@ -222,7 +263,7 @@ class Submodule {
             <span class="param-name">prune</span><span class="param-type">FetchPrune</span>
             <br>
             <p class="param-description">Set whether to perform a prune after the fetch.</p>
-            <p class="param-description">- <code>Unspecified</code> : Use the setting from the configuration.<br>- <code>On</code> : Force pruning on.<br>- <code>Off</code> : Force pruning off</p>
+            <p class="param-description">- <code>unspecified</code> : Use the setting from the configuration.<br>- <code>on</code> : Force pruning on.<br>- <code>off</code> : Force pruning off</p>
           </li>
         </ul>
       </li>

@@ -129,10 +129,10 @@ function cloneRepository(
               태그 다운로드 방식을 설정해요.
             </p>
             <p class="param-description">
-              - <code>Unspecified</code> : 원격 리포지토리의 설정을 따름<br>
-              - <code>Auto</code> : 다운로드하는 개체와 연결된 태그만 가져옴 (기본값)<br>
-              - <code>None</code> : 태그를 다운로드하지 않음<br>
-              - <code>All</code> : 모든 태그를 다운로드함
+              - <code>unspecified</code> : 원격 리포지토리의 설정을 따름<br>
+              - <code>auto</code> : 다운로드하는 개체와 연결된 태그만 가져옴 (기본값)<br>
+              - <code>none</code> : 태그를 다운로드하지 않음<br>
+              - <code>all</code> : 모든 태그를 다운로드함
             </p>
           </li>
 <li class="param-li">
@@ -145,9 +145,9 @@ function cloneRepository(
     이후 요청에서는 리디렉션을 따르지 않아요.
   </p>
   <p class="param-description">
-    - <code>None</code> : <code>fetch</code> 또는 <code>push</code> 과정에서 어떤 리디렉션도 따르지 않음<br>
-    - <code>Initial</code> : 첫 번째 요청에서만 리디렉션을 허용 (기본값)<br>
-    - <code>All</code> : <code>fetch</code> 또는 <code>push</code> 과정 중 언제든지 리디렉션을 허용
+    - <code>none</code> : <code>fetch</code> 또는 <code>push</code> 과정에서 어떤 리디렉션도 따르지 않음<br>
+    - <code>initial</code> : 첫 번째 요청에서만 리디렉션을 허용 (기본값)<br>
+    - <code>all</code> : <code>fetch</code> 또는 <code>push</code> 과정 중 언제든지 리디렉션을 허용
   </p>
 </li>
 <li class="param-li">
@@ -182,9 +182,9 @@ function cloneRepository(
               <code>fetch</code> 후 불필요한 원격 브랜치를 제거할지 설정해요.
             </p>
             <p class="param-description">
-              - <code>Unspecified</code> : 설정을 따름<br>
-              - <code>On</code> : 자동으로 삭제<br>
-              - <code>Off</code> : 삭제하지 않음
+              - <code>unspecified</code> : 설정을 따름<br>
+              - <code>on</code> : 자동으로 삭제<br>
+              - <code>off</code> : 삭제하지 않음
             </p>
           </li>
         </ul>
@@ -251,7 +251,7 @@ import { cloneRepository } from 'es-git';
 const repo = await cloneRepository('git@github.com:toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'SSHKeyFromAgent',
+      type: 'sshKeyFromAgent',
     },
   },
 });

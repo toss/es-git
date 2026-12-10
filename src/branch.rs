@@ -89,9 +89,9 @@ impl Generator for Branches {
   }
 }
 
-#[napi(string_enum)]
-/// - `Local` : A local branch not on a remote.
-/// - `Remote` : A branch for a remote.
+#[napi(string_enum = "camelCase")]
+/// - `local` : A local branch not on a remote.
+/// - `remote` : A branch for a remote.
 pub enum BranchType {
   Local,
   Remote,
@@ -420,7 +420,7 @@ impl Repository {
   /// const repo = await openRepository('/path/to/repo');
   ///
   /// for (const branch of repo.branches()) {
-  ///   console.log(branch.type); // "Local"
+  ///   console.log(branch.type); // "local"
   ///   console.log(branch.name); // "main"
   /// }
   /// ```

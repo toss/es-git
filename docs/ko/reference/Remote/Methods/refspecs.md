@@ -35,7 +35,7 @@ const refspecs = remote.refspecs();
 console.log(refspecs[0]);
 // "+refs/heads/*:refs/remotes/origin/*" refspec 예시
 // {
-//   "direction": "Fetch",
+//   "direction": "fetch",
 //   "src": "refs/heads/*",
 //   "dst": "refs/remotes/origin/*",
 //   "force": true

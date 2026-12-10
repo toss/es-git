@@ -27,7 +27,7 @@ const headTree = repo.head().peelToTree();
 const diff = repo.diffTreeToWorkdirWithIndex(headTree);
 const deltas = [...diff.deltas()];
 
-console.assert(deltas[0].status()); // "Added"
+console.assert(deltas[0].status()); // "added"
 console.assert(deltas[0].newFile().path()); // "newfile"
 ```
 
@@ -101,7 +101,7 @@ git은 명시적으로 파일 이름의 변경이나 파일의 이동을 명시�
 
 [`findSimilar()`](../reference/Diff/Methods/findSimilar.md) 메소드를 사용하면 변경 사항을 추적할 때 여러가지 옵션을 설정할 수 있어요.
 
-아래 예제에서 `renames` 옵션을 사용하면, 변경 사항을 비교할 때 이름이 변경된 파일이 `"Renamed"` 상태가 되는 것을 확인할 수 있어요.  
+아래 예제에서 `renames` 옵션을 사용하면, 변경 사항을 비교할 때 이름이 변경된 파일이 `"renamed"` 상태가 되는 것을 확인할 수 있어요.  
 
 ```ts
 import { openRepository } from 'es-git';
@@ -119,7 +119,7 @@ const diff = repo.diffTreeToWorkdirWithIndex(headTree);
 diff.findSimilar({ renames: true });
 
 for (const delta of diff.deltas()) {
-  if (detla.status() === 'Renamed') {
+  if (detla.status() === 'renamed') {
     const status = delta.status().toUpperCase();
     const oldPath = detla.oldFile().path();
     const newPath = detla.newFile().path();

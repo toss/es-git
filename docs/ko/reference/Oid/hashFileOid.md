@@ -17,11 +17,11 @@ function hashFileOid(objType: ObjectType, path: string): string;
     <br>
     <p class="param-description">Git 개체 타입이에요.</p>
     <p class="param-description">
-      - <code>Any</code> : 모든 종류의 Git 개체<br>
-      - <code>Commit</code> : Git 커밋에 해당하는 개체<br>
-      - <code>Tree</code> : Git 트리에 해당하는 개체<br>
-      - <code>Blob</code> : Git 블롭(blob)에 해당하는 개체<br>
-      - <code>Tag</code> : Git 태그에 해당하는 개체
+      - <code>any</code> : 모든 종류의 Git 개체<br>
+      - <code>commit</code> : Git 커밋에 해당하는 개체<br>
+      - <code>tree</code> : Git 트리에 해당하는 개체<br>
+      - <code>blob</code> : Git 블롭(blob)에 해당하는 개체<br>
+      - <code>tag</code> : Git 태그에 해당하는 개체
     </p>
   </li>
   <li class="param-li param-li-root">

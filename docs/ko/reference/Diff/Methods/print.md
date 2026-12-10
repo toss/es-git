@@ -21,7 +21,7 @@ class Diff {
       <li class="param-li">
         <span class="param-name">format</span><span class="param-type">DiffFormat</span>
         <br>
-        <p class="param-description">출력 포맷을 지정해요.<br>- <code>Patch</code>: 전체 <code>git diff</code> (기본)<br>- <code>PatchHeader</code> : 패치의 헤더만 출력<br>- <code>Raw</code> : <code>git diff --raw</code>와 동일하게 패치의 헤더 출력<br>- <code>NameOnly</code> : <code>git diff --name-only</code>와 동일한 출력<br>- <code>NameStatus</code> : <code>git diff --name-status</code>와 동일한 출력<br>- <code>PatchId</code> : <code>git patch-id</code>에서 사용하는 <code>git diff</code> 출력</p>
+        <p class="param-description">출력 포맷을 지정해요.<br>- <code>patch</code>: 전체 <code>git diff</code> (기본)<br>- <code>patchHeader</code> : 패치의 헤더만 출력<br>- <code>raw</code> : <code>git diff --raw</code>와 동일하게 패치의 헤더 출력<br>- <code>nameOnly</code> : <code>git diff --name-only</code>와 동일한 출력<br>- <code>nameStatus</code> : <code>git diff --name-status</code>와 동일한 출력<br>- <code>patchId</code> : <code>git patch-id</code>에서 사용하는 <code>git diff</code> 출력</p>
       </li>
     </ul>
   </li>

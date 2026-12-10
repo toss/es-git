@@ -3,7 +3,7 @@
 Returns the Oid of this item.
 
 If this entry represents an absent side of a diff (e.g. the `oldFile`
-of a `Added` delta), then the oid returned will be zeroes.
+of an `added` delta), then the oid returned will be zeroes.
 
 ## Signature
 

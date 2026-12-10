@@ -85,7 +85,7 @@ class Remote {
         <span class="param-name">followRedirects</span><span class="param-type">RemoteRedirect</span>
         <br>
         <p class="param-description">Set remote redirection settings; whether redirects to another host are permitted.  By default, git will follow a redirect on the initial request (<code>/info/refs</code>), but not subsequent requests.</p>
-        <p class="param-description">- <code>None</code> : Do not follow any off-site redirects at any stage of the fetch or push.<br>- <code>Initial</code> : Allow off-site redirects only upon the initial request. This is the default.<br>- <code>All</code> : Allow redirects at any stage in the fetch or push.</p>
+        <p class="param-description">- <code>none</code> : Do not follow any off-site redirects at any stage of the fetch or push.<br>- <code>initial</code> : Allow off-site redirects only upon the initial request. This is the default.<br>- <code>all</code> : Allow redirects at any stage in the fetch or push.</p>
       </li>
       <li class="param-li">
         <span class="param-name">pbParallelism</span><span class="param-type">number</span>
@@ -137,7 +137,7 @@ await remote.push(['refs/heads/main:refs/heads/other']);
 // Push with credential.
 await remote.push(['refs/heads/main:refs/heads/other'], {
   credential: {
-    type: 'Plain',
+    type: 'plain',
     password: '<personal access token>',
   },
 });

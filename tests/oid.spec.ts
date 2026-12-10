@@ -27,11 +27,11 @@ describe('oid', () => {
   });
 
   it('get hash object oid', () => {
-    expect(hashObjectOid('Blob', Buffer.from('hello world'))).toHaveLength(40);
+    expect(hashObjectOid('blob', Buffer.from('hello world'))).toHaveLength(40);
   });
 
   it('get hash file oid', async () => {
     const p = await useFixture('commits');
-    expect(hashFileOid('Blob', path.join(p, 'first'))).toHaveLength(40);
+    expect(hashFileOid('blob', path.join(p, 'first'))).toHaveLength(40);
   });
 });

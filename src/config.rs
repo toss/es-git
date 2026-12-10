@@ -4,15 +4,15 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::path::Path;
 
-#[napi(string_enum)]
-/// - `ProgramData` : System-wide on Windows, for compatibility with portable git.
-/// - `System` : System-wide configuration file. (e.g. `/etc/gitconfig`)
-/// - `XDG` : XDG-compatible configuration file. (e.g. `~/.config/git/config`)
-/// - `Global` : User-specific configuration. (e.g. `~/.gitconfig`)
-/// - `Local` : Repository specific config. (e.g. `$PWD/.git/config`)
-/// - `Worktree` : Worktree specific configuration file. (e.g. `$GIT_DIR/config.worktree`)
-/// - `App` : Application specific configuration file.
-/// - `Highest` : Highest level available.
+#[napi(string_enum = "camelCase")]
+/// - `programData` : System-wide on Windows, for compatibility with portable git.
+/// - `system` : System-wide configuration file. (e.g. `/etc/gitconfig`)
+/// - `xdg` : XDG-compatible configuration file. (e.g. `~/.config/git/config`)
+/// - `global` : User-specific configuration. (e.g. `~/.gitconfig`)
+/// - `local` : Repository specific config. (e.g. `$PWD/.git/config`)
+/// - `worktree` : Worktree specific configuration file. (e.g. `$GIT_DIR/config.worktree`)
+/// - `app` : Application specific configuration file.
+/// - `highest` : Highest level available.
 pub enum ConfigLevel {
   ProgramData,
   System,

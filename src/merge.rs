@@ -9,7 +9,7 @@ use git2::Oid;
 use napi_derive::napi;
 use std::ops::Deref;
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 pub enum FileFavor {
   /// When a region of a file is changed in both branches, a conflict will be
   /// recorded in the index so that git_checkout can produce a merge file with

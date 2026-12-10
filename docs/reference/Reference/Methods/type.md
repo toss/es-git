@@ -17,6 +17,6 @@ class Reference {
     <span class="param-type">null | ReferenceType</span>
     <br>
     <p class="param-description">Returns  <code>null</code>  if the type is unknown.</p>
-    <p class="param-description">- <code>Direct</code> : A reference which points at an object id.<br>- <code>Symbolic</code> : A reference which points at another reference.</p>
+    <p class="param-description">- <code>direct</code> : A reference which points at an object id.<br>- <code>symbolic</code> : A reference which points at another reference.</p>
   </li>
 </ul>

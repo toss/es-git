@@ -66,8 +66,8 @@ describe('cherrypick', () => {
     // Cherrypick c2 commit to feature branch
     repo.cherrypick(repo.getCommit(c2_oid));
 
-    // Verify that the state of the repository is "CherryPick"
-    expect(repo.state()).toBe('CherryPick');
+    // Verify that the state of the repository is "cherryPick"
+    expect(repo.state()).toBe('cherryPick');
 
     // Verify that the file content in the feature branch is the same as the original file content
     expect(await fs.readFile(path.join(p, 'c2_file'), 'utf-8')).toBe('c2_content');
@@ -180,8 +180,8 @@ describe('cherrypick', () => {
     });
     const mergeCommit = repo.getCommit(mergeOid);
 
-    // Verify that the state of the repository is "Merge"
-    expect(repo.state()).toBe('Merge');
+    // Verify that the state of the repository is "merge"
+    expect(repo.state()).toBe('merge');
     repo.cleanupState();
 
     // Checkout branch-c
@@ -193,8 +193,8 @@ describe('cherrypick', () => {
       mainline: 1,
     });
 
-    // Verify that the state of the repository is "CherryPick"
-    expect(repo.state()).toBe('CherryPick');
+    // Verify that the state of the repository is "cherryPick"
+    expect(repo.state()).toBe('cherryPick');
 
     // Verify file-a.txt is not in the working directory
     await expect(fs.readFile(path.join(p, 'file-a.txt'))).rejects.toThrow();
@@ -216,8 +216,8 @@ describe('cherrypick', () => {
       mainline: 2,
     });
 
-    // Verify that the state of the repository is "CherryPick"
-    expect(repo.state()).toBe('CherryPick');
+    // Verify that the state of the repository is "cherryPick"
+    expect(repo.state()).toBe('cherryPick');
 
     //Verify file-a.txt is in the working directory
     await expect(fs.readFile(path.join(p, 'file-a.txt'), 'utf-8')).resolves.toBe('content A');
@@ -302,8 +302,8 @@ describe('cherrypick', () => {
       },
     });
 
-    // Verify that the state of the repository is "CherryPick"
-    expect(repo.state()).toBe('CherryPick');
+    // Verify that the state of the repository is "cherryPick"
+    expect(repo.state()).toBe('cherryPick');
 
     // Verify that conflicts exist in the index
     expect(repo.index().hasConflicts()).toBe(true);
@@ -376,8 +376,8 @@ describe('cherrypick', () => {
       },
     });
 
-    // Verify that the state of the repository is "CherryPick"
-    expect(repo.state()).toBe('CherryPick');
+    // Verify that the state of the repository is "cherryPick"
+    expect(repo.state()).toBe('cherryPick');
 
     // Verify that working directory is unchanged (dryRun prevents changes)
     const filesAfter = await fs.readdir(p);
@@ -455,8 +455,8 @@ describe('cherrypick', () => {
     // CherrypickCommit returns the index resulting from the cherrypick in memory, without affecting HEAD or the working tree.
     const cherrypickCommitIndex = repo.cherrypickCommit(repo.getCommit(c2_oid), repo.getCommit(c3_oid), 0);
 
-    // Verify that the state of the repository is not "CherryPick", because cherrypickCommit does not modify the repository state.
-    expect(repo.state()).not.toBe('CherryPick');
+    // Verify that the state of the repository is not "cherryPick", because cherrypickCommit does not modify the repository state.
+    expect(repo.state()).not.toBe('cherryPick');
 
     // Verify: There should be no changes to the index or working directory (there should be no difference)
     const indexAfter = repo.index();
@@ -471,8 +471,8 @@ describe('cherrypick', () => {
     // Cherrypick c2 commit to feature branch
     repo.cherrypick(repo.getCommit(c2_oid));
 
-    // Verify that the state of the repository is "CherryPick"
-    expect(repo.state()).toBe('CherryPick');
+    // Verify that the state of the repository is "cherryPick"
+    expect(repo.state()).toBe('cherryPick');
 
     // Index of the cherrypick commit
     const cherrypickIndex = repo.index();
@@ -553,8 +553,8 @@ describe('cherrypick', () => {
       failOnConflict: false,
     });
 
-    // Verify that the state of the repository is not "CherryPick", because cherrypickCommit does not modify the repository state.
-    expect(repo.state()).not.toBe('CherryPick');
+    // Verify that the state of the repository is not "cherryPick", because cherrypickCommit does not modify the repository state.
+    expect(repo.state()).not.toBe('cherryPick');
 
     // Verify that conflicts exist in the returned index
     expect(cherrypickCommitIndex.hasConflicts()).toBe(true);

@@ -61,7 +61,7 @@ describe('tag', () => {
       })
     );
     const obj = tag.target();
-    expect(obj.type()).toEqual('Commit');
+    expect(obj.type()).toEqual('commit');
     const commit = obj.peelToCommit();
     expect(commit.message()).toEqual('A\n');
   });

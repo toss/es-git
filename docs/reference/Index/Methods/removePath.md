@@ -30,7 +30,7 @@ class Index {
       <li class="param-li">
         <span class="param-name">stage</span><span class="param-type">IndexStage</span>
         <br>
-        <p class="param-description">- <code>Any</code> : Match any index stage.<br>- <code>Normal</code> : A normal staged file in the index.<br>- <code>Ancestor</code> : The ancestor side of a conflict.<br>- <code>Ours</code> : The &quot;ours&quot; side of a conflict.<br>- <code>Theirs</code> : The &quot;theirs&quot; side of a conflict.</p>
+        <p class="param-description">- <code>any</code> : Match any index stage.<br>- <code>normal</code> : A normal staged file in the index.<br>- <code>ancestor</code> : The ancestor side of a conflict.<br>- <code>ours</code> : The &quot;ours&quot; side of a conflict.<br>- <code>theirs</code> : The &quot;theirs&quot; side of a conflict.</p>
       </li>
     </ul>
   </li>

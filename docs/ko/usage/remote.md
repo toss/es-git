@@ -27,7 +27,7 @@ const refspecs = remote.refspecs();
 console.log(refspecs[0]);
 // "+refs/heads/*:refs/remotes/origin/*" 스펙에 대한 설정값
 // {
-//   "direction": "Fetch",
+//   "direction": "fetch",
 //   "src": "refs/heads/*",
 //   "dst": "refs/remotes/origin/*",
 //   "force": true
@@ -76,7 +76,7 @@ await remote.push(['refs/heads/main:refs/heads/other']);
 ```ts
 await remote.push(['refs/heads/main:refs/heads/other'], {
   credential: {
-    type: 'Plain',
+    type: 'plain',
     password: '<personal access token>',
   },
 });

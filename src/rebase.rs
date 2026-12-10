@@ -201,7 +201,7 @@ pub struct RebaseOperation {
   /// operations except those of type `GIT_REBASE_OPERATION_EXEC`.
   pub id: String,
   ///The executable the user has requested be run.  This will only
-  /// be populated for operations of type `Exec`.
+  /// be populated for operations of type `exec`.
   pub exec: Option<String>,
 }
 
@@ -218,22 +218,22 @@ impl From<git2::RebaseOperation<'_>> for RebaseOperation {
   }
 }
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 /// A rebase operation.
 /// Describes a single instruction/operation to be performed during the
 /// rebase.
 ///
-/// - `Pick` : The given commit is to be cherry-picked. The client should commit the
+/// - `pick` : The given commit is to be cherry-picked. The client should commit the
 /// changes and continue if there are no conflicts.
-/// - `Reword` : The given commit is to be cherry-picked, but the client should prompt
+/// - `reword` : The given commit is to be cherry-picked, but the client should prompt
 /// the user to provide an updated commit message.
-/// - `Edit` : The given commit is to be cherry-picked, but the client should stop to
+/// - `edit` : The given commit is to be cherry-picked, but the client should stop to
 /// allow the user to edit the changes before committing them.
-/// - `Squash` : The given commit is to be squashed into the previous commit. The commit
+/// - `squash` : The given commit is to be squashed into the previous commit. The commit
 /// message will be merged with the previous message.
-/// - `Fixup` : The given commit is to be squashed into the previous commit. The commit
+/// - `fixup` : The given commit is to be squashed into the previous commit. The commit
 /// message from this commit will be discarded.
-/// - `Exec` : No commit will be cherry-picked. The client should run the given command
+/// - `exec` : No commit will be cherry-picked. The client should run the given command
 /// and (if successful) continue.
 pub enum RebaseOperationType {
   Pick,

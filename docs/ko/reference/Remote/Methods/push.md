@@ -86,9 +86,9 @@ class Remote {
         <br>
         <p class="param-description">리모트 리디렉션(다른 URL로 이동) 허용 여부를 설정해요.</p>
         <p class="param-description">
-          - <code>None</code> : 어떤 경우에도 리디렉션을 따르지 않음<br>
-          - <code>Initial</code> : 초기 요청(<code>/info/refs</code>)에서만 리디렉션 허용 (기본값)<br>
-          - <code>All</code> : 모든 요청에서 리디렉션 허용
+          - <code>none</code> : 어떤 경우에도 리디렉션을 따르지 않음<br>
+          - <code>initial</code> : 초기 요청(<code>/info/refs</code>)에서만 리디렉션 허용 (기본값)<br>
+          - <code>all</code> : 모든 요청에서 리디렉션 허용
         </p>
       </li>
       <li class="param-li">
@@ -150,7 +150,7 @@ await remote.push(['refs/heads/main:refs/heads/other']);
 // 인증 정보를 포함해서 푸시해요.
 await remote.push(['refs/heads/main:refs/heads/other'], {
   credential: {
-    type: 'Plain',
+    type: 'plain',
     password: '<personal access token>',
   },
 });

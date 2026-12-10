@@ -5,9 +5,9 @@ use napi_derive::napi;
 use std::path::Path;
 use std::sync::RwLock;
 
-#[napi(string_enum)]
-/// - `Fetch` : Fetch direction.
-/// - `Push` : Push direction.
+#[napi(string_enum = "camelCase")]
+/// - `fetch` : Fetch direction.
+/// - `push` : Push direction.
 pub enum Direction {
   Fetch,
   Push,
@@ -53,7 +53,7 @@ impl<'a> TryFrom<git2::Refspec<'a>> for Refspec {
   }
 }
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 #[derive(Copy, Clone)]
 pub enum CredentialType {
   Default,
@@ -131,11 +131,11 @@ impl ProxyOptions {
   }
 }
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 #[derive(Copy, Clone)]
-/// - `Unspecified` : Use the setting from the configuration.
-/// - `On` : Force pruning on.
-/// - `Off` : Force pruning off
+/// - `unspecified` : Use the setting from the configuration.
+/// - `on` : Force pruning on.
+/// - `off` : Force pruning off
 pub enum FetchPrune {
   Unspecified,
   On,
@@ -152,12 +152,12 @@ impl From<FetchPrune> for git2::FetchPrune {
   }
 }
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 #[derive(Copy, Clone)]
-/// - `Unspecified` : Use the setting from the remote's configuration
-/// - `Auto` : Ask the server for tags pointing to objects we're already downloading
-/// - `None` : Don't ask for any tags beyond the refspecs
-/// - `All` : Ask for all the tags
+/// - `unspecified` : Use the setting from the remote's configuration
+/// - `auto` : Ask the server for tags pointing to objects we're already downloading
+/// - `none` : Don't ask for any tags beyond the refspecs
+/// - `all` : Ask for all the tags
 pub enum AutotagOption {
   Unspecified,
   Auto,
@@ -176,11 +176,11 @@ impl From<AutotagOption> for git2::AutotagOption {
   }
 }
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 #[derive(Copy, Clone)]
-/// - `None` : Do not follow any off-site redirects at any stage of the fetch or push.
-/// - `Initial` : Allow off-site redirects only upon the initial request. This is the default.
-/// - `All` : Allow redirects at any stage in the fetch or push.
+/// - `none` : Do not follow any off-site redirects at any stage of the fetch or push.
+/// - `initial` : Allow off-site redirects only upon the initial request. This is the default.
+/// - `all` : Allow redirects at any stage in the fetch or push.
 pub enum RemoteRedirect {
   None,
   Initial,
@@ -222,7 +222,7 @@ impl From<git2::Progress<'_>> for RemoteTransferProgress {
   }
 }
 
-#[napi(string_enum = "snake_case")]
+#[napi(string_enum = "camelCase")]
 pub enum PackBuilderStage {
   AddingObjects,
   Deltafication,
@@ -752,7 +752,7 @@ impl Remote {
   /// console.log(refspecs[0]);
   /// // For the "+refs/heads/*:refs/remotes/origin/*" Refspec
   /// // {
-  /// //   "direction": "Fetch",
+  /// //   "direction": "fetch",
   /// //   "src": "refs/heads/*",
   /// //   "dst": "refs/remotes/origin/*",
   /// //   "force": true
@@ -852,7 +852,7 @@ impl Remote {
   /// // Push with credential.
   /// await remote.push(['refs/heads/main:refs/heads/other'], {
   ///   credential: {
-  ///     type: 'Plain',
+  ///     type: 'plain',
   ///     password: '<personal access token>',
   ///   },
   /// });

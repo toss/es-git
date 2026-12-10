@@ -58,12 +58,12 @@ impl From<git2::Status> for Status {
   }
 }
 
-#[napi(string_enum)]
-/// - `Index` : Only gives status based on HEAD to index comparison, not looking at
+#[napi(string_enum = "camelCase")]
+/// - `index` : Only gives status based on HEAD to index comparison, not looking at
 /// working directory changes.
-/// - `Workdir` : Only gives status based on index to working directory comparison, not
+/// - `workdir` : Only gives status based on index to working directory comparison, not
 /// comparing the index to the HEAD.
-/// - `IndexAndWorkdi` : The default, this roughly matches `git status --porcelain` regarding
+/// - `indexAndWorkdir` : The default, this roughly matches `git status --porcelain` regarding
 /// which files are included and in what order.
 pub enum StatusShow {
   Index,
