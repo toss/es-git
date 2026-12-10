@@ -428,7 +428,7 @@ pub fn register_error_classes(mut exports: Object, env: Env) -> napi::Result<()>
 struct GitFields {
   error_class: String,
   raw_code: i32,
-  raw_class: u32,
+  raw_class: i64,
 }
 
 struct ErrorData {
@@ -445,7 +445,8 @@ impl ErrorData {
       git: Some(GitFields {
         error_class: GitErrorClass::from(e.class()).as_str().to_string(),
         raw_code: e.raw_code(),
-        raw_class: e.raw_class(),
+        // `git_error_t` is `i32` on MSVC and `u32` elsewhere.
+        raw_class: i64::from(e.raw_class()),
       }),
     }
   }
