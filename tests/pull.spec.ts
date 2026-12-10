@@ -32,6 +32,13 @@ afterAll(async () => {
 
 const sig = { name: 'es-git', email: 'es-git@example.com' };
 
+// Git for Windows ships `pull.rebase=false` in the system config and no global config can unset it,
+// so pulling without any pull config is only observable where the system config leaves it unset.
+const systemPullConfig = await (async () => {
+  const config = (await initRepository(await makeTmpDir('pull-probe'))).config();
+  return config.findString('pull.rebase') != null || config.findString('pull.ff') != null;
+})();
+
 async function commitFiles(
   repo: Repository,
   files: Record<string, string>,
@@ -90,7 +97,7 @@ async function readFile(repo: Repository, name: string) {
 describe('pull', () => {
   type Ctx = Awaited<ReturnType<typeof setup>> & { localHead: string; fetched: string };
 
-  it.each<{
+  it.for<{
     name: string;
     remote: Record<string, string> | null;
     localCommit: Record<string, string> | null;
@@ -189,7 +196,8 @@ describe('pull', () => {
         expect(local.openRebase().len()).toBe(1n);
       },
     },
-  ])('$name', async ({ remote, localCommit, strategy, status, head, state, verify }) => {
+  ])('$name', async ({ remote, localCommit, strategy, status, head, state, verify }, { skip }) => {
+    skip(strategy == null && systemPullConfig, 'the system git config sets pull.*');
     const ctx = await setup();
     const fetched = remote ? await ctx.publish(remote, 'remote') : ctx.base;
     if (localCommit) {
@@ -290,7 +298,7 @@ describe('pull', () => {
     expect(local.getReference('refs/remotes/origin/main').target()).toBe(tracking);
   });
 
-  it.each<{ name: string; config: Record<string, string>; strategy?: PullStrategy; expected: PullStrategy | Error }>([
+  it.for<{ name: string; config: Record<string, string>; strategy?: PullStrategy; expected: PullStrategy | Error }>([
     { name: 'no config', config: {}, expected: new Error('have diverged') },
     { name: 'pull.rebase=true', config: { 'pull.rebase': 'true' }, expected: 'rebase' },
     { name: 'pull.rebase=false', config: { 'pull.rebase': 'false' }, expected: 'merge' },
@@ -316,7 +324,8 @@ describe('pull', () => {
       strategy: 'merge',
       expected: 'merge',
     },
-  ])('picks the strategy from config: $name', async ({ config, strategy, expected }) => {
+  ])('picks the strategy from config: $name', async ({ config, strategy, expected }, { skip }) => {
+    skip(Object.keys(config).length === 0 && systemPullConfig, 'the system git config sets pull.*');
     const { local, publish } = await setup();
     await publish({ 'a.txt': 'a\n' }, 'remote');
     await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
@@ -347,7 +356,7 @@ describe('pull', () => {
     expect(local.revparseSingle(`${result.head}^2`)).toBe(fetched);
   });
 
-  it('creates an unborn branch', async () => {
+  it.skipIf(systemPullConfig)('creates an unborn branch', async () => {
     const { remotePath, publish } = await setup();
     const fetched = await publish({ 'a.txt': 'a\n' }, 'remote');
     const local = await initRepository(await makeTmpDir('pull-unborn'), { initialHead: 'main' });
