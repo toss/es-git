@@ -12,6 +12,8 @@ import {
 import { makeTmpDir } from './tmp';
 
 // Pull behaviour depends on git config, so keep the user's global config (pull.rebase, user.*) out.
+// The global config also overrides the system's `core.autocrlf=true` (set on Windows runners),
+// which would check files out with CRLF.
 const isolatedHome = await vi.hoisted(async () => {
   const fs = await import('node:fs');
   const os = await import('node:os');
@@ -20,6 +22,7 @@ const isolatedHome = await vi.hoisted(async () => {
   process.env.HOME = home;
   process.env.USERPROFILE = home;
   process.env.XDG_CONFIG_HOME = home;
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[core]\n\tautocrlf = false\n');
   return home;
 });
 
