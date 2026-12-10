@@ -1,9 +1,9 @@
 use crate::blob::{Blob, BlobInner};
-use crate::commit::{Commit, CommitInner};
+use crate::commit::Commit;
 use crate::repository::Repository;
+use crate::util::share_owner;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::ops::Deref;
 
 #[napi(string_enum)]
 /// - `Any` : Any kind of git object
@@ -43,28 +43,12 @@ impl From<ObjectType> for git2::ObjectType {
   }
 }
 
-pub(crate) enum ObjectInner {
-  Repo(SharedReference<Repository, git2::Object<'static>>),
-  Owned(git2::Object<'static>),
-}
-
-impl Deref for ObjectInner {
-  type Target = git2::Object<'static>;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Repo(inner) => inner.deref(),
-      Self::Owned(inner) => inner,
-    }
-  }
-}
-
 #[napi]
 /// A class to represent a git [object][1].
 ///
 /// [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
 pub struct GitObject {
-  pub(crate) inner: ObjectInner,
+  pub(crate) inner: SharedReference<Repository, git2::Object<'static>>,
 }
 
 #[napi]
@@ -117,12 +101,11 @@ impl GitObject {
   /// referenced object is no longer a tag).
   ///
   /// @returns Git object which recursively peeled.
-  pub fn peel(&self, obj_type: ObjectType) -> crate::Result<Self> {
+  pub fn peel(&self, env: Env, obj_type: ObjectType) -> crate::Result<Self> {
     let git_object = self.inner.peel(obj_type.into())?;
-    let object = Self {
-      inner: ObjectInner::Owned(git_object),
-    };
-    Ok(object)
+    Ok(Self {
+      inner: share_owner(&self.inner, env, git_object)?,
+    })
   }
 
   #[napi]
@@ -137,12 +120,11 @@ impl GitObject {
   /// ```
   ///
   /// @returns Git commit.
-  pub fn peel_to_commit(&self) -> crate::Result<Commit> {
+  pub fn peel_to_commit(&self, env: Env) -> crate::Result<Commit> {
     let git_commit = self.inner.peel_to_commit()?;
-    let commit = Commit {
-      inner: CommitInner::Owned(git_commit),
-    };
-    Ok(commit)
+    Ok(Commit {
+      inner: share_owner(&self.inner, env, git_commit)?,
+    })
   }
 
   #[napi]
@@ -182,10 +164,13 @@ impl GitObject {
   /// ```
   ///
   /// @returns Returns `null` if the object is not actually a commit.
-  pub fn as_commit(&self) -> Option<Commit> {
-    self.inner.as_commit().map(|x| Commit {
-      inner: CommitInner::Owned(x.clone()),
-    })
+  pub fn as_commit(&self, env: Env) -> crate::Result<Option<Commit>> {
+    let Some(git_commit) = self.inner.as_commit().cloned() else {
+      return Ok(None);
+    };
+    Ok(Some(Commit {
+      inner: share_owner(&self.inner, env, git_commit)?,
+    }))
   }
 }
 
@@ -230,8 +215,6 @@ impl Repository {
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
-    Ok(GitObject {
-      inner: ObjectInner::Repo(object),
-    })
+    Ok(GitObject { inner: object })
   }
 }

@@ -2,7 +2,6 @@ use crate::diff::DiffDelta;
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::ops::Deref;
 use std::path::Path;
 
 #[napi(object)]
@@ -204,18 +203,8 @@ impl Statuses {
   /// @param {number} index - Index of the status entry to get.
   /// @returns A status entry from this list at the specified index. Returns `null` if the status
   /// entry does not exist.
-  pub fn get(&self, index: u32, this: Reference<Statuses>, env: Env) -> Option<StatusEntry> {
-    this
-      .share_with(env, move |repo| {
-        repo
-          .inner
-          .get(index as usize)
-          .ok_or(Error::new(napi::Status::GenericFailure, "not found"))
-      })
-      .ok()
-      .map(|entry| StatusEntry {
-        inner: StatusEntryInner::Statuses(entry),
-      })
+  pub fn get(&self, index: u32) -> Option<StatusEntry> {
+    self.inner.get(index as usize).map(StatusEntry::from)
   }
 
   #[napi]
@@ -269,32 +258,29 @@ impl Generator for StatusesIter {
   type Return = ();
 
   fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().map(|entry| StatusEntry {
-      inner: StatusEntryInner::Owned(entry),
-    })
-  }
-}
-
-pub(crate) enum StatusEntryInner {
-  Statuses(SharedReference<Statuses, git2::StatusEntry<'static>>),
-  Owned(git2::StatusEntry<'static>),
-}
-
-impl Deref for StatusEntryInner {
-  type Target = git2::StatusEntry<'static>;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Statuses(statuses) => statuses.deref(),
-      Self::Owned(entry) => entry,
-    }
+    self.inner.next().map(StatusEntry::from)
   }
 }
 
 #[napi]
 /// A structure representing an entry in the `Statuses` structure.
 pub struct StatusEntry {
-  pub(crate) inner: StatusEntryInner,
+  path: Vec<u8>,
+  status: git2::Status,
+  head_to_index: Option<DiffDelta>,
+  index_to_workdir: Option<DiffDelta>,
+}
+
+// libgit2 frees an entry with its status list, so an entry handed to JavaScript holds a copy.
+impl From<git2::StatusEntry<'_>> for StatusEntry {
+  fn from(entry: git2::StatusEntry<'_>) -> Self {
+    Self {
+      path: entry.path_bytes().to_vec(),
+      status: entry.status(),
+      head_to_index: entry.head_to_index().map(DiffDelta::from),
+      index_to_workdir: entry.index_to_workdir().map(DiffDelta::from),
+    }
+  }
 }
 
 #[napi]
@@ -312,7 +298,7 @@ impl StatusEntry {
   ///
   /// @returns The path of this entry.
   pub fn path(&self) -> crate::Result<String> {
-    let path = std::str::from_utf8(self.inner.path_bytes())?;
+    let path = std::str::from_utf8(&self.path)?;
     Ok(path.to_string())
   }
 
@@ -329,7 +315,7 @@ impl StatusEntry {
   ///
   /// @returns Status data for this entry.
   pub fn status(&self) -> Status {
-    Status::from(self.inner.status())
+    Status::from(self.status)
   }
 
   #[napi]
@@ -346,7 +332,7 @@ impl StatusEntry {
   ///
   /// @returns The differences between the file in `HEAD` and the file in the index.
   pub fn head_to_index(&self) -> Option<DiffDelta> {
-    self.inner.head_to_index().map(|inner| DiffDelta { inner })
+    self.head_to_index.clone()
   }
 
   #[napi]
@@ -363,7 +349,7 @@ impl StatusEntry {
   ///
   /// @returns Differences between the file in the index and the file in the working directory.
   pub fn index_to_workdir(&self) -> Option<DiffDelta> {
-    self.inner.index_to_workdir().map(|inner| DiffDelta { inner })
+    self.index_to_workdir.clone()
   }
 }
 
