@@ -26,6 +26,8 @@ const GIT_CONFIG_DIR = mkdtempSync(path.join(os.tmpdir(), 'es-git-sparse-'));
 const EMPTY_GIT_CONFIG = path.join(GIT_CONFIG_DIR, 'gitconfig');
 writeFileSync(EMPTY_GIT_CONFIG, '');
 afterAll(() => rmSync(GIT_CONFIG_DIR, { recursive: true, force: true }));
+// libgit2 reads the machine's system config (core.autocrlf=true on GitHub's Windows runners) but the
+// git oracle does not, so every fixture sets core.autocrlf in its own config.
 const GIT_ENV = {
   ...process.env,
   GIT_CONFIG_NOSYSTEM: '1',
@@ -77,6 +79,7 @@ function commitAll(repo: Repository, message: string): string {
 async function createRepository(): Promise<{ dir: string; repo: Repository }> {
   const dir = await makeTmpDir('sparse-checkout');
   const repo = await initRepository(dir);
+  repo.config().setBool('core.autocrlf', false);
   await writeFiles(dir, FILES);
   commitAll(repo, 'initial');
   return { dir, repo };
@@ -358,9 +361,9 @@ describe('sparse checkout', () => {
 });
 
 describe.skipIf(!hasConeModeGit())('sparse checkout interoperability with git', () => {
-  async function gitClone(source: string): Promise<string> {
+  async function gitClone(source: string, autocrlf = false): Promise<string> {
     const dest = path.join(await makeTmpDir('sparse-git-clone'), 'repo');
-    git(source, 'clone', '--quiet', source, dest);
+    git(source, 'clone', '--quiet', '--config', `core.autocrlf=${autocrlf}`, source, dest);
     return dest;
   }
 
@@ -399,8 +402,10 @@ describe.skipIf(!hasConeModeGit())('sparse checkout interoperability with git', 
     const dest = path.join(await makeTmpDir('sparse-clone'), 'repo');
     const gitDir = await gitClone(source);
 
-    await cloneRepository(source, dest, { sparseCheckout: ['pkgs/a'] });
+    const repo = await cloneRepository(source, dest, { sparseCheckout: ['pkgs/a'] });
     gitSparseSet(gitDir, 'pkgs/a');
+    // The clone has no config of its own before checkout, so git must see the value libgit2 used.
+    git(dest, 'config', 'core.autocrlf', repo.config().findString('core.autocrlf') ?? 'false');
 
     expect(lsFiles(dest)).toBe(lsFiles(gitDir));
     expect(git(dest, 'status', '--porcelain')).toBe('');
@@ -443,6 +448,25 @@ describe.skipIf(!hasConeModeGit())('sparse checkout interoperability with git', 
     expect(repo.sparseCheckoutSet(['pkgs/a'])).toEqual({ keptPaths: ['docs/d.md'] });
     expect(await fs.readFile(path.join(dir, 'docs/d.md'), 'utf8')).toBe('local change\n');
     expect(await listWorkdir(dir)).not.toContain('pkgs/b/b.txt');
+  });
+
+  it('applies the same checkout filters as git with core.autocrlf=true', async () => {
+    const { dir: source } = await createRepository();
+    const esGitDir = await gitClone(source, true);
+    const gitDir = await gitClone(source, true);
+    git(esGitDir, 'update-index', '--assume-unchanged', 'docs/d.md');
+    const repo = await openRepository(esGitDir);
+
+    expect(repo.sparseCheckoutSet(['pkgs/a'])).toEqual({ keptPaths: [] });
+    expect(repo.sparseCheckoutAdd(['pkgs/b'])).toEqual({ keptPaths: [] });
+    gitSparseSet(gitDir, 'pkgs/a', 'pkgs/b');
+
+    const files = await listWorkdir(esGitDir);
+    expect(files).toEqual(await listWorkdir(gitDir));
+    for (const file of files) {
+      expect(await fs.readFile(path.join(esGitDir, file)), file).toEqual(await fs.readFile(path.join(gitDir, file)));
+    }
+    expect(git(esGitDir, 'status', '--porcelain')).toBe('');
   });
 
   it('keeps the skip-worktree bits of submodule entries in step with the cone', async () => {

@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const SKIP_WORKTREE: u16 = git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits();
+const ASSUME_UNCHANGED: u16 = git2::IndexEntryFlag::VALID.bits();
 const GITLINK_MODE: u32 = 0o160000;
 const PATTERN_FILE: &str = "info/sparse-checkout";
 const GLOB_SPECIAL: [char; 4] = ['*', '?', '[', '\\'];
@@ -317,16 +318,42 @@ fn remove_files(workdir: &Path, paths: &[Vec<u8>]) -> crate::Result<()> {
   Ok(())
 }
 
-/// libgit2 status reports assume-unchanged entries as unmodified without reading them, so their
-/// content is compared here before the file may be deleted. Anything not provably identical counts
-/// as modified.
-fn assume_unchanged_hides_change(workdir: &Path, entry: &git2::IndexEntry) -> bool {
-  if entry.flags & git2::IndexEntryFlag::VALID.bits() == 0 {
-    return false;
+/// libgit2 status reports assume-unchanged entries as unmodified without reading them, so they are
+/// diffed again from a copy without the bit. The copy has no cached size or mtime, which makes
+/// libgit2 hash each file through the repository's filters (core.autocrlf, attributes) as git does.
+fn assume_unchanged_changes<'a>(
+  repo: &git2::Repository,
+  entries: impl Iterator<Item = &'a git2::IndexEntry>,
+) -> crate::Result<HashSet<Vec<u8>>> {
+  let mut probe = git2::Index::new()?;
+  for entry in entries.filter(|entry| entry.flags & ASSUME_UNCHANGED != 0) {
+    probe.add(&git2::IndexEntry {
+      ctime: git2::IndexTime::new(0, 0),
+      mtime: git2::IndexTime::new(0, 0),
+      dev: entry.dev,
+      ino: entry.ino,
+      mode: entry.mode,
+      uid: entry.uid,
+      gid: entry.gid,
+      file_size: 0,
+      id: entry.id,
+      flags: entry.flags & !ASSUME_UNCHANGED,
+      flags_extended: entry.flags_extended,
+      path: entry.path.clone(),
+    })?;
   }
-  let is_regular_file = entry.mode & 0o170000 == 0o100000;
-  let path = workdir.join(bytes_to_path(&entry.path));
-  !(is_regular_file && git2::Oid::hash_file(git2::ObjectType::Blob, path).is_ok_and(|id| id == entry.id))
+  if probe.is_empty() {
+    return Ok(HashSet::new());
+  }
+  let mut opts = git2::DiffOptions::new();
+  opts.include_typechange(true).include_unreadable(true);
+  let diff = repo.diff_index_to_workdir(Some(&probe), Some(&mut opts))?;
+  Ok(
+    diff
+      .deltas()
+      .filter_map(|delta| delta.old_file().path_bytes().map(<[u8]>::to_vec))
+      .collect(),
+  )
 }
 
 /// Whether `path` exists in the working directory without going through a symlinked or
@@ -395,12 +422,10 @@ fn update_worktree(repo: &git2::Repository, includes: impl Fn(&str) -> bool) -> 
   } else {
     modified_paths(repo)?
   };
-  modified.extend(
-    exclude
-      .iter()
-      .filter(|entry| present.contains(&entry.path) && assume_unchanged_hides_change(&workdir, entry))
-      .map(|entry| entry.path.clone()),
-  );
+  modified.extend(assume_unchanged_changes(
+    repo,
+    exclude.iter().filter(|entry| present.contains(&entry.path)),
+  )?);
 
   let mut kept = Vec::new();
   let mut removals = Vec::new();
