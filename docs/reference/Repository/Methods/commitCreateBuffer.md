@@ -9,7 +9,7 @@ Use `commitSigned` to write only the object without updating any reference.
 Changing the content, including whitespace or line endings, invalidates the signature.
 
 When using `commit`, pass the same tree, message, parents, author and committer
-with fixed `timeOptions` to both calls. Otherwise timestamps can differ when
+with a fixed `timestamp` to both calls. Otherwise timestamps can differ when
 `commit` rebuilds the content. Neither method verifies the signature.
 
 ## Signature
@@ -58,20 +58,14 @@ class Repository {
             <p class="param-description">Name on the signature.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">Timezone offset, in minutes</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Time in seconds, from epoch</p>
-              </li>
-            </ul>
+            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to <code>0</code>.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Seconds since the Unix epoch (UTC). Must be an integer from <code>0</code> to <code>4294967295</code>. Defaults to the current time.</p>
           </li>
         </ul>
       </li>
@@ -91,20 +85,14 @@ class Repository {
             <p class="param-description">Name on the signature.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">Timezone offset, in minutes</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Time in seconds, from epoch</p>
-              </li>
-            </ul>
+            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to <code>0</code>.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Seconds since the Unix epoch (UTC). Must be an integer from <code>0</code> to <code>4294967295</code>. Defaults to the current time.</p>
           </li>
         </ul>
       </li>
@@ -146,7 +134,8 @@ import { execFileSync } from 'node:child_process';
 const identity = {
   name: 'Seokju Na',
   email: 'seokju.me@toss.im',
-  timeOptions: { timestamp: Math.floor(Date.now() / 1000), offset: 0 },
+  timestamp: Math.floor(Date.now() / 1000),
+  offset: 0,
 };
 const options = { author: identity, committer: identity, parents: [repo.head().target()!] };
 const content = repo.commitCreateBuffer(tree, 'signed commit', options);

@@ -49,9 +49,9 @@ const index = repo.index();
 const treeOid = index.writeTree();
 const tree = repo.getTree(treeOid);
 
-const timeOptions = { timestamp: Math.floor(Date.now() / 1000), offset: 0 };
-const author = { name: 'Seokju Na', email: 'seokju.me@toss.im', timeOptions };
-const committer = { name: 'Seokju Na', email: 'seokju.me@toss.im', timeOptions };
+const timestamp = Math.floor(Date.now() / 1000);
+const author = { name: 'Seokju Na', email: 'seokju.me@toss.im', timestamp };
+const committer = { name: 'Seokju Na', email: 'seokju.me@toss.im', timestamp };
 const parents = [repo.head().target()!];
 const message = 'signed commit';
 
@@ -69,7 +69,7 @@ const oid = repo.commit(tree, message, {
 });
 ```
 
-`commit()` rebuilds the unsigned content before attaching the signature. Both calls must use the same tree, message, author, committer, and parents. Fix `timeOptions` for both the author and committer, as above: without explicit timestamps, each call samples the current time and can produce different bytes. Sign the exact UTF-8 bytes returned by `commitCreateBuffer()` without changing whitespace or line endings.
+`commit()` rebuilds the unsigned content before attaching the signature. Both calls must use the same tree, message, author, committer, and parents. Fix the `timestamp` of both the author and committer, as above: without explicit timestamps, each call samples the current time and can produce different bytes. Sign the exact UTF-8 bytes returned by `commitCreateBuffer()` without changing whitespace or line endings.
 
 The signature is stored in Git's default `gpgsig` field. Both signed commit methods remove one trailing LF (`\n`) from the supplied signature, if present, so GPG's output does not add an extra blank line to the stored header. The commit content is unchanged. libgit2 does not cryptographically verify the signature; successfully writing or extracting it does not prove that it is valid.
 

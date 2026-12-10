@@ -11,7 +11,8 @@ describe('commit', () => {
   const signature = { name: 'Seokju Na', email: 'seokju.me@gmail.com' };
   const fixedSignature = {
     ...signature,
-    timeOptions: { timestamp: 1_700_000_000, offset: 0 },
+    timestamp: 1_700_000_000,
+    offset: 0,
   };
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
@@ -376,8 +377,8 @@ describe('commit', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     const tree = repo.head().peelToTree();
-    const author = { ...signature, timeOptions: { timestamp: 1_700_000_000, offset } };
-    const committer = { ...signature, timeOptions: { timestamp: 1_700_000_001, offset } };
+    const author = { ...signature, timestamp: 1_700_000_000, offset };
+    const committer = { ...signature, timestamp: 1_700_000_001, offset };
     const options = { author, committer, parents: [repo.head().target()!] };
     const message = 'offset commit\n\n한글 message\n';
     const content = repo.commitCreateBuffer(tree, message, options);

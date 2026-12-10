@@ -8,7 +8,7 @@
 레퍼런스가 존재하지 않으면 새로 생성되며, 존재하는 경우 첫 번째 부모 커밋은 해당 브랜치의 최신 커밋이어야 해요.
 
 외부에서 서명하려면 `commitCreateBuffer`로 커밋 내용을 만들고, 두 메서드에 같은 트리,
-메시지, 부모 커밋, 작성자, 커미터를 전달하세요. 작성자와 커미터의 `timeOptions`도 고정해야 해요.
+메시지, 부모 커밋, 작성자, 커미터를 전달하세요. 작성자와 커미터의 `timestamp`도 고정해야 해요.
 이 메서드는 커밋 내용을 다시 만들며, `signature`가 그 내용과 일치하는지 검증하지 않아요.
 타임스탬프나 내용이 달라지면 서명이 유효하지 않게 돼요.
 
@@ -57,21 +57,14 @@ class Repository {
             <p class="param-description">작성자의 이름이에요.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <p class="param-description">시간 설정 옵션이에요.</p>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">시간대 오프셋(분 단위)이에요.</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Unix epoch(초 단위) 기준의 시간이에요.</p>
-              </li>
-            </ul>
+            <p class="param-description">UTC 기준 동쪽으로 앞선 시간대 오프셋(분 단위)이에요. 예를 들어 <code>+09:00</code>은 <code>540</code>, <code>-05:00</code>은 <code>-300</code>이에요. <code>-899</code>부터 <code>899</code>(<code>-14:59</code>부터 <code>+14:59</code>)까지의 정수여야 해요. 기본값은 <code>0</code>이에요.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Unix epoch(UTC) 기준 초 단위 시간이에요. <code>0</code>부터 <code>4294967295</code>까지의 정수여야 해요. 기본값은 현재 시각이에요.</p>
           </li>
         </ul>
       </li>
@@ -94,21 +87,14 @@ class Repository {
             <p class="param-description">커밋 작성자의 이름이에요.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <p class="param-description">시간 설정 옵션이에요.</p>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">시간대 오프셋(분 단위)이에요.</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Unix epoch(초 단위) 기준의 시간이에요.</p>
-              </li>
-            </ul>
+            <p class="param-description">UTC 기준 동쪽으로 앞선 시간대 오프셋(분 단위)이에요. 예를 들어 <code>+09:00</code>은 <code>540</code>, <code>-05:00</code>은 <code>-300</code>이에요. <code>-899</code>부터 <code>899</code>(<code>-14:59</code>부터 <code>+14:59</code>)까지의 정수여야 해요. 기본값은 <code>0</code>이에요.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Unix epoch(UTC) 기준 초 단위 시간이에요. <code>0</code>부터 <code>4294967295</code>까지의 정수여야 해요. 기본값은 현재 시각이에요.</p>
           </li>
         </ul>
       </li>
@@ -128,7 +114,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">signature</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">정확한 UTF-8 커밋 내용에 대한 ASCII-armored 형식의 서명이에요. 서명은 검증하지 않아요. <code>commitCreateBuffer</code>로 내용을 만들고, 두 메서드에 같은 작성자와 커미터 정보를 고정된 <code>timeOptions</code>와 함께 전달하세요. 서명을 저장하기 전에 마지막 줄바꿈 하나를 제거해요.</p>
+        <p class="param-description">정확한 UTF-8 커밋 내용에 대한 ASCII-armored 형식의 서명이에요. 서명은 검증하지 않아요. <code>commitCreateBuffer</code>로 내용을 만들고, 두 메서드에 같은 작성자와 커미터 정보를 고정된 <code>timestamp</code>와 함께 전달하세요. 서명을 저장하기 전에 마지막 줄바꿈 하나를 제거해요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">signatureField</span><span class="param-type">string</span>

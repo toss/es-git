@@ -390,16 +390,12 @@ impl Repository {
   ) -> crate::Result<String> {
     let (tagger, force) = match options {
       Some(opts) => {
-        let tagger = opts.tagger.and_then(|x| Signature::try_from(x).ok());
         let force = opts.force.unwrap_or_default();
-        (tagger, force)
+        (opts.tagger, force)
       }
       None => (None, false),
     };
-    let tagger = tagger
-      .and_then(|x| git2::Signature::try_from(x).ok())
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let tagger = self.resolve_signature(tagger)?;
     let oid = self
       .inner
       .tag(&name, &target.inner, &tagger, &message, force)?
@@ -442,12 +438,7 @@ impl Repository {
     message: String,
     options: Option<CreateAnnotationTagOptions>,
   ) -> crate::Result<String> {
-    let tagger = options
-      .and_then(|x| x.tagger)
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let tagger = self.resolve_signature(options.and_then(|x| x.tagger))?;
     let oid = self
       .inner
       .tag_annotation_create(&name, &target.inner, &tagger, &message)?

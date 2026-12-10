@@ -9,7 +9,7 @@
 공백이나 줄바꿈을 포함해 내용을 변경하면 서명이 유효하지 않게 돼요.
 
 `commit`을 사용할 때는 두 메서드에 같은 트리, 메시지, 부모 커밋, 작성자, 커미터를
-전달하고 작성자와 커미터의 `timeOptions`를 고정하세요. 그렇지 않으면 `commit`이
+전달하고 작성자와 커미터의 `timestamp`를 고정하세요. 그렇지 않으면 `commit`이
 내용을 다시 만들 때 타임스탬프가 달라질 수 있어요. 두 저장 메서드 모두 서명을 검증하지 않아요.
 
 ## 시그니처
@@ -58,20 +58,14 @@ class Repository {
             <p class="param-description">서명에 사용할 이름이에요.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">분 단위 시간대 오프셋이에요.</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Unix epoch 기준 초 단위 시간이에요.</p>
-              </li>
-            </ul>
+            <p class="param-description">UTC 기준 동쪽으로 앞선 시간대 오프셋(분 단위)이에요. 예를 들어 <code>+09:00</code>은 <code>540</code>, <code>-05:00</code>은 <code>-300</code>이에요. <code>-899</code>부터 <code>899</code>(<code>-14:59</code>부터 <code>+14:59</code>)까지의 정수여야 해요. 기본값은 <code>0</code>이에요.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Unix epoch(UTC) 기준 초 단위 시간이에요. <code>0</code>부터 <code>4294967295</code>까지의 정수여야 해요. 기본값은 현재 시각이에요.</p>
           </li>
         </ul>
       </li>
@@ -91,20 +85,14 @@ class Repository {
             <p class="param-description">서명에 사용할 이름이에요.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">분 단위 시간대 오프셋이에요.</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Unix epoch 기준 초 단위 시간이에요.</p>
-              </li>
-            </ul>
+            <p class="param-description">UTC 기준 동쪽으로 앞선 시간대 오프셋(분 단위)이에요. 예를 들어 <code>+09:00</code>은 <code>540</code>, <code>-05:00</code>은 <code>-300</code>이에요. <code>-899</code>부터 <code>899</code>(<code>-14:59</code>부터 <code>+14:59</code>)까지의 정수여야 해요. 기본값은 <code>0</code>이에요.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Unix epoch(UTC) 기준 초 단위 시간이에요. <code>0</code>부터 <code>4294967295</code>까지의 정수여야 해요. 기본값은 현재 시각이에요.</p>
           </li>
         </ul>
       </li>
@@ -146,7 +134,8 @@ import { execFileSync } from 'node:child_process';
 const identity = {
   name: 'Seokju Na',
   email: 'seokju.me@toss.im',
-  timeOptions: { timestamp: Math.floor(Date.now() / 1000), offset: 0 },
+  timestamp: Math.floor(Date.now() / 1000),
+  offset: 0,
 };
 const options = { author: identity, committer: identity, parents: [repo.head().target()!] };
 const content = repo.commitCreateBuffer(tree, 'signed commit', options);

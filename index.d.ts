@@ -2392,16 +2392,16 @@ export declare class Reflog {
    * @signature
    * ```ts
    * class Reflog {
-   *   append(newOid: string, committer: Signature, msg?: string | null | undefined): void;
+   *   append(newOid: string, committer: SignaturePayload, msg?: string | null | undefined): void;
    * }
    * ```
    *
    * @param {string} newOid - New object ID (SHA1) for this reflog entry.
-   * @param {Signature} committer - Committer signature for this reflog entry.
+   * @param {SignaturePayload} committer - Committer signature for this reflog entry.
    * @param {string} [msg] - Optional message for this reflog entry.
-   * @throws Throws error if the OID is invalid or if appending fails.
+   * @throws Throws error if the OID is invalid, the committer signature is invalid, or if appending fails.
    */
-  append(newOid: string, committer: Signature, msg?: string | undefined | null): void
+  append(newOid: string, committer: SignaturePayload, msg?: string | undefined | null): void
   /**
    * Remove an entry from the reflog.
    *
@@ -3199,7 +3199,7 @@ export declare class Repository {
    * Changing the content, including whitespace or line endings, invalidates the signature.
    *
    * When using `commit`, pass the same tree, message, parents, author and committer
-   * with fixed `timeOptions` to both calls. Otherwise timestamps can differ when
+   * with a fixed `timestamp` to both calls. Otherwise timestamps can differ when
    * `commit` rebuilds the content. Neither method verifies the signature.
    *
    * @category Repository/Methods
@@ -3230,7 +3230,8 @@ export declare class Repository {
    * const identity = {
    *   name: 'Seokju Na',
    *   email: 'seokju.me@toss.im',
-   *   timeOptions: { timestamp: Math.floor(Date.now() / 1000), offset: 0 },
+   *   timestamp: Math.floor(Date.now() / 1000),
+   *   offset: 0,
    * };
    * const options = { author: identity, committer: identity, parents: [repo.head().target()!] };
    * const content = repo.commitCreateBuffer(tree, 'signed commit', options);
@@ -3292,7 +3293,7 @@ export declare class Repository {
    * parent must be the tip of this branch.
    *
    * For external signing, obtain the content with `commitCreateBuffer` and pass
-   * the same tree, message, parents, author and committer with fixed `timeOptions`
+   * the same tree, message, parents, author and committer with a fixed `timestamp`
    * to both calls. This method rebuilds the content and does not verify that
    * `signature` matches it. Different timestamps or content invalidate the signature.
    *
@@ -7175,7 +7176,7 @@ export interface CommitOptions {
    * ASCII-armored signature over the exact UTF-8 commit content. It is not verified.
    *
    * Use `commitCreateBuffer` to obtain the content and pass the same author and
-   * committer identities with fixed `timeOptions` to both calls.
+   * committer identities with a fixed `timestamp` to both calls.
    * A single trailing newline is removed from the signature before storing it.
    */
   signature?: string
@@ -7292,35 +7293,32 @@ export interface CreateRemoteOptions {
 }
 
 /**
- * Create a new action signature.
+ * Create a signature from a payload, filling in the defaults.
  *
  * @category Signature
  * @signature
  * ```ts
- * function createSignature(
- *   name: string,
- *   email: string,
- *   timeOptions?: SignatureTimeOptions | null | undefined,
- * ): Signature;
+ * function createSignature(payload: SignaturePayload): Signature;
  * ```
  *
- * @param {string} name - Name on the signature.
- * @param {string} email - Email on the signature.
- * @param {SignatureTimeOptions} [timeOptions] - Time options for signature.
+ * @param {SignaturePayload} payload - Name, email and optional time of the signature.
  *
- * @returns
+ * @returns The signature, with `timestamp` defaulting to the current time and `offset` to `0`.
+ * @throws If `timestamp` is not an integer from `0` to `4294967295`, or `offset` is not an integer from `-899` to `899`.
  *
  * @example
  * ```ts
  * import { createSignature } from 'es-git';
  *
- * const author = createSignature(
- *   'Seokju Na',
- *   'seokju.me@toss.im',
- * );
+ * const author = createSignature({
+ *   name: 'Seokju Na',
+ *   email: 'seokju.me@toss.im',
+ *   timestamp: 1734280068,
+ *   offset: 540,
+ * });
  * ```
  */
-export declare function createSignature(name: string, email: string, timeOptions?: SignatureTimeOptions | undefined | null): Signature
+export declare function createSignature(payload: SignaturePayload): Signature
 
 export interface CreateTagOptions {
   /**
@@ -9082,33 +9080,38 @@ export declare enum RevwalkSort {
 }
 
 /**
- * A Signature is used to indicate authorship of various actions throughout the
- * library.
- * Signatures contain a name, email, and timestamp.
+ * A signature read from the repository: who performed an action and when.
+ *
+ * Every `Signature` is also a valid `SignaturePayload`, so a signature read from
+ * one object can be passed as-is to write another with the same time and offset.
  */
 export interface Signature {
   /** Name on the signature. */
   name: string
   /** Email on the signature. */
   email: string
-  /** Time in seconds, from epoch */
+  /** Seconds since the Unix epoch (UTC). */
   timestamp: number
-  /** Timezone offset, in minutes */
+  /** Timezone offset in minutes east of UTC, e.g. `540` for `+09:00` and `-300` for `-05:00`. */
   offset: number
 }
 
+/**
+ * A signature to write: who performs an action and when.
+ *
+ * `timestamp` and `offset` are optional; a `Signature` read from the repository is always a valid payload.
+ */
 export interface SignaturePayload {
   /** Name on the signature. */
   name: string
   /** Email on the signature. */
   email: string
-  timeOptions?: SignatureTimeOptions
-}
-
-export interface SignatureTimeOptions {
-  /** Time in seconds, from epoch */
-  timestamp: number
-  /** Timezone offset, in minutes */
+  /** Seconds since the Unix epoch (UTC). Must be an integer from `0` to `4294967295`. Defaults to the current time. */
+  timestamp?: number
+  /**
+   * Timezone offset in minutes east of UTC, e.g. `540` for `+09:00` and `-300` for `-05:00`.
+   * Must be an integer from `-899` to `899` (`-14:59` to `+14:59`). Defaults to `0`.
+   */
   offset?: number
 }
 

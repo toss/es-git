@@ -10,7 +10,7 @@ doesn't exist yet, it will be created. If it does exist, the first
 parent must be the tip of this branch.
 
 For external signing, obtain the content with `commitCreateBuffer` and pass
-the same tree, message, parents, author and committer with fixed `timeOptions`
+the same tree, message, parents, author and committer with a fixed `timestamp`
 to both calls. This method rebuilds the content and does not verify that
 `signature` matches it. Different timestamps or content invalidate the signature.
 
@@ -56,20 +56,14 @@ class Repository {
             <p class="param-description">Name on the signature.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">Timezone offset, in minutes</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Time in seconds, from epoch</p>
-              </li>
-            </ul>
+            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to <code>0</code>.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Seconds since the Unix epoch (UTC). Must be an integer from <code>0</code> to <code>4294967295</code>. Defaults to the current time.</p>
           </li>
         </ul>
       </li>
@@ -89,20 +83,14 @@ class Repository {
             <p class="param-description">Name on the signature.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">Timezone offset, in minutes</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Time in seconds, from epoch</p>
-              </li>
-            </ul>
+            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to <code>0</code>.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Seconds since the Unix epoch (UTC). Must be an integer from <code>0</code> to <code>4294967295</code>. Defaults to the current time.</p>
           </li>
         </ul>
       </li>
@@ -113,7 +101,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">signature</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">ASCII-armored signature over the exact UTF-8 commit content. It is not verified.  Use <code>commitCreateBuffer</code> to obtain the content and pass the same author and committer identities with fixed <code>timeOptions</code> to both calls. A single trailing newline is removed from the signature before storing it.</p>
+        <p class="param-description">ASCII-armored signature over the exact UTF-8 commit content. It is not verified.  Use <code>commitCreateBuffer</code> to obtain the content and pass the same author and committer identities with a fixed <code>timestamp</code> to both calls. A single trailing newline is removed from the signature before storing it.</p>
       </li>
       <li class="param-li">
         <span class="param-name">signatureField</span><span class="param-type">string</span>
