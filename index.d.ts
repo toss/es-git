@@ -3975,6 +3975,72 @@ export declare class Repository {
    */
   getObject(oid: string): GitObject
   /**
+   * Fetch a branch from a remote and integrate it into the current branch, like `git pull`.
+   *
+   * The remote and branch default to the upstream of the current branch
+   * (`branch.<name>.remote` and `branch.<name>.merge`). The strategy defaults to git config
+   * (`pull.ff`, `branch.<name>.rebase`, `pull.rebase`); with none of them set, only a
+   * fast-forward is allowed.
+   *
+   * A fast-forward never overwrites local changes: when the checkout would, it throws
+   * before the branch is moved. On a merge conflict, `MERGE_HEAD` and the conflicts in the
+   * index are left in place. On a rebase conflict, the rebase is left in progress so it can be
+   * continued with `openRebase()` or aborted. A rebase requires a clean working tree and
+   * index, and only replays local commits: the fork point is computed from the reflog of the
+   * remote-tracking branch, so commits the upstream rewrote or dropped are not replayed.
+   *
+   * The work runs on a worker thread with its own handle to the repository; do not use
+   * this repository from JavaScript until the returned promise settles. The index of this
+   * `Repository` is re-read when it settles.
+   *
+   * @category Repository/Methods
+   * @signature
+   * ```ts
+   * class Repository {
+   *   pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<PullResult>;
+   * }
+   * ```
+   *
+   * @param {PullOptions} [options] - Options for the pull.
+   * @param {AbortSignal} [signal] - Abort signal. It only cancels a pull that has not started
+   * yet; once the work has started, it runs to completion.
+   *
+   * @returns A `PullResult`: `status` says what the pull did, `head` and `previousHead` are the
+   * commit ids of HEAD after and before it (`previousHead` is not set for an unborn branch),
+   * `fetchHead` is the fetched commit id, and `strategy` is the strategy used after applying git config.
+   *
+   * @throws Throws without changing the local branch when the repository is bare, another
+   * operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and
+   * `remote` or `branch` is missing, the current branch has no upstream, `branch` is not a valid
+   * branch name, `mergeOptions.failOnConflict` is `true`, `pull.rebase` is `merges` or
+   * `interactive`, the fetch fails, the branches have diverged with the `ffOnly` strategy, a
+   * rebase is requested with uncommitted changes, a fast-forward would overwrite local changes,
+   * or a signature is needed and none is configured.
+   * @throws Throws after something changed when a later step fails; nothing is rolled back and
+   * the message says what is left: a rebase that stops with an error is still in progress, and a
+   * merge whose commit cannot be created leaves `MERGE_HEAD` and the merged index in place.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('/path/to/repo');
+   *
+   * // Pull the upstream of the current branch, following git config.
+   * const result = await repo.pull();
+   * console.log(result.status); // "fastForward"
+   *
+   * // Pull "main" from "origin" with a rebase.
+   * const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
+   * if (rebased.status === 'conflict') {
+   *   // Resolve the conflicts, then continue or abort the rebase.
+   *   const rebase = repo.openRebase();
+   *   rebase.abort();
+   * }
+   * ```
+   */
+  pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<PullResult>
+  /**
    * Initializes a rebase operation to rebase the changes in `branch`
    * relative to `upstream` onto another branch. To begin the rebase process,
    * call iterator.
@@ -8567,6 +8633,85 @@ export interface ProxyOptions {
 export interface PruneOptions {
   credential?: Credential
 }
+
+/** Options for `pull()`. */
+export interface PullOptions {
+  /**
+   * Name of the remote to fetch from.
+   *
+   * Defaults to `branch.<name>.remote` of the current branch.
+   */
+  remote?: string
+  /**
+   * Remote branch to fetch and integrate, such as `main` or `refs/heads/main`.
+   *
+   * Defaults to `branch.<name>.merge` of the current branch when `remote` is not given
+   * or is the configured remote of the current branch.
+   */
+  branch?: string
+  /**
+   * How to reconcile the local branch with the fetched branch.
+   *
+   * When omitted, git config decides with git's precedence: `pull.ff=only` first, then
+   * `branch.<name>.rebase`, then `pull.rebase`, then `pull.ff`. With none of them set,
+   * only fast-forwards are allowed and diverged branches throw.
+   */
+  strategy?: PullStrategy
+  /** Options for the fetch (credentials, proxy, depth, callbacks, ...). */
+  fetch?: FetchOptions
+  /**
+   * Signature used for the merge commit or as the committer of rebased commits.
+   *
+   * Defaults to the repository's default signature (`user.name` / `user.email`).
+   */
+  signature?: SignaturePayload
+  /**
+   * Options for the merge, or for each step of the rebase.
+   *
+   * `failOnConflict: true` is not supported and throws.
+   */
+  mergeOptions?: MergeOptions
+}
+
+/** Result of `pull()`. */
+export interface PullResult {
+  /** What `pull()` did. */
+  status: PullStatus
+  /** Commit id HEAD points to after the pull. */
+  head: string
+  /** Commit id HEAD pointed to before the pull. Not set when the branch was unborn. */
+  previousHead?: string
+  /** Commit id fetched from the remote branch. */
+  fetchHead: string
+  /** Strategy that was used, after applying git config. */
+  strategy: PullStrategy
+}
+
+/**
+ * Outcome of `pull()`.
+ *
+ * - `upToDate`: The local branch already contains the fetched commit. Nothing changed.
+ * - `fastForward`: The local branch was moved forward to the fetched commit, or created when it was unborn.
+ * - `merge`: A merge commit was created.
+ * - `rebase`: The local commits were replayed on top of the fetched commit.
+ * - `conflict`: The merge or rebase stopped on conflicts. For a merge, `MERGE_HEAD` and the conflicts in the index are left in place. For a rebase, the rebase is left in progress so it can be continued with `openRebase()` or aborted.
+ */
+export type PullStatus =  'upToDate'|
+'fastForward'|
+'merge'|
+'rebase'|
+'conflict';
+
+/**
+ * How `pull()` reconciles the local branch with the fetched branch.
+ *
+ * - `ffOnly`: Only fast-forward. Throws when the branches have diverged.
+ * - `merge`: Fast-forward when possible, otherwise create a merge commit. With `pull.ff=false` in git config, a merge commit is created even when a fast-forward is possible.
+ * - `rebase`: Fast-forward when possible, otherwise replay the local commits on top of the fetched branch.
+ */
+export type PullStrategy =  'ffOnly'|
+'merge'|
+'rebase';
 
 /** Options to control the behavior of a git push. */
 export interface PushOptions {

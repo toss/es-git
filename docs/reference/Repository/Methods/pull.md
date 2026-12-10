@@ -1,0 +1,323 @@
+# pull
+
+Fetch a branch from a remote and integrate it into the current branch, like `git pull`.
+
+The remote and branch default to the upstream of the current branch
+(`branch.<name>.remote` and `branch.<name>.merge`). The strategy defaults to git config
+(`pull.ff`, `branch.<name>.rebase`, `pull.rebase`); with none of them set, only a
+fast-forward is allowed.
+
+A fast-forward never overwrites local changes: when the checkout would, it throws
+before the branch is moved. On a merge conflict, `MERGE_HEAD` and the conflicts in the
+index are left in place. On a rebase conflict, the rebase is left in progress so it can be
+continued with `openRebase()` or aborted. A rebase requires a clean working tree and
+index, and only replays local commits: the fork point is computed from the reflog of the
+remote-tracking branch, so commits the upstream rewrote or dropped are not replayed.
+
+The work runs on a worker thread with its own handle to the repository; do not use
+this repository from JavaScript until the returned promise settles. The index of this
+`Repository` is re-read when it settles.
+
+## Signature
+
+```ts
+class Repository {
+  pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<PullResult>;
+}
+```
+
+### Parameters
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-name">options</span><span class="param-type">PullOptions | null</span>
+    <br>
+    <p class="param-description">Options for the pull.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">branch</span><span class="param-type">string</span>
+        <br>
+        <p class="param-description">Remote branch to fetch and integrate, such as <code>main</code> or <code>refs/heads/main</code>.  Defaults to <code>branch.&lt;name&gt;.merge</code> of the current branch when <code>remote</code> is not given or is the configured remote of the current branch.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">fetch</span><span class="param-type">FetchOptions</span>
+        <br>
+        <p class="param-description">Options for the fetch (credentials, proxy, depth, callbacks, ...).</p>
+        <ul class="param-ul">
+          <li class="param-li">
+            <span class="param-name">callbacks</span><span class="param-type">RemoteCallbacks</span>
+            <br>
+            <ul class="param-ul">
+              <li class="param-li">
+                <span class="param-name">packProgress</span><span class="param-type">(stage: PackBuilderStage, current: number, total: number) =&gt; void</span>
+                <br>
+                <p class="param-description">Function to call with progress information during pack building.  Be aware that this is called inline with pack building operations, so performance may be affected.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">pushNegotiation</span><span class="param-type">(update: PushUpdate[]) =&gt; void</span>
+                <br>
+                <p class="param-description">The callback is called once between the negotiation step and the upload.  The argument to the callback is a slice containing the updates which will be sent as commands to the destination.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">pushTransferProgress</span><span class="param-type">(current: number, total: number, bytes: number) =&gt; void</span>
+                <br>
+                <p class="param-description">The callback through which progress of push transfer is monitored</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">pushUpdateReference</span><span class="param-type">(refname: string, status: string | null) =&gt; void</span>
+                <br>
+                <p class="param-description">Set a callback to get invoked for each updated reference on a push.  The first argument to the callback is the name of the reference and the second is a status message sent by the server. If the status is not <code>null</code> then the push was rejected.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">sidebandProgress</span><span class="param-type">(data: Uint8Array) =&gt; void</span>
+                <br>
+                <p class="param-description">Textual progress from the remote.  Text sent over the progress side-band will be passed to this function (this is the &#39;counting objects&#39; output).</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">transferProgress</span><span class="param-type">(data: RemoteTransferProgress) =&gt; void</span>
+                <br>
+                <p class="param-description">Called with transfer progress during fetch.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">updateTips</span><span class="param-type">(refname: string, oldId: string, newId: string) =&gt; void</span>
+                <br>
+                <p class="param-description">Each time a reference is updated locally, the callback will be called with information about it.</p>
+              </li>
+            </ul>
+          </li>
+          <li class="param-li">
+            <span class="param-name">credential</span><span class="param-type">Credential</span>
+            <br>
+            <p class="param-description">A interface to represent git credentials in libgit2.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">customHeaders</span><span class="param-type">string[]</span>
+            <br>
+            <p class="param-description">Set extra headers for this fetch operation.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">depth</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Set fetch depth, a value less or equal to 0 is interpreted as pull everything (effectively the same as not declaring a limit depth).</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">downloadTags</span><span class="param-type">AutotagOption</span>
+            <br>
+            <p class="param-description">Set how to behave regarding tags on the remote, such as auto-downloading tags for objects we&#39;re downloading or downloading all of them.  The default is to auto-follow tags.</p>
+            <p class="param-description">- <code>Unspecified</code> : Use the setting from the remote&#39;s configuration<br>- <code>Auto</code> : Ask the server for tags pointing to objects we&#39;re already downloading<br>- <code>None</code> : Don&#39;t ask for any tags beyond the refspecs<br>- <code>All</code> : Ask for all the tags</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">followRedirects</span><span class="param-type">RemoteRedirect</span>
+            <br>
+            <p class="param-description">Set remote redirection settings; whether redirects to another host are permitted.  By default, git will follow a redirect on the initial request (<code>/info/refs</code>), but not subsequent requests.</p>
+            <p class="param-description">- <code>None</code> : Do not follow any off-site redirects at any stage of the fetch or push.<br>- <code>Initial</code> : Allow off-site redirects only upon the initial request. This is the default.<br>- <code>All</code> : Allow redirects at any stage in the fetch or push.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
+            <br>
+            <p class="param-description">Set the proxy options to use for the fetch operation.</p>
+            <ul class="param-ul">
+              <li class="param-li">
+                <span class="param-name">auto</span><span class="param-type">boolean</span>
+                <br>
+                <p class="param-description">Try to auto-detect the proxy from the git configuration.  Note that this will override <code>url</code> specified before.</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">url</span><span class="param-type">string</span>
+                <br>
+                <p class="param-description">Specify the exact URL of the proxy to use.  Note that this will override <code>auto</code> specified before.</p>
+              </li>
+            </ul>
+          </li>
+          <li class="param-li">
+            <span class="param-name">prune</span><span class="param-type">FetchPrune</span>
+            <br>
+            <p class="param-description">Set whether to perform a prune after the fetch.</p>
+            <p class="param-description">- <code>Unspecified</code> : Use the setting from the configuration.<br>- <code>On</code> : Force pruning on.<br>- <code>Off</code> : Force pruning off</p>
+          </li>
+        </ul>
+      </li>
+      <li class="param-li">
+        <span class="param-name">mergeOptions</span><span class="param-type">MergeOptions</span>
+        <br>
+        <p class="param-description">Options for the merge, or for each step of the rebase.  <code>failOnConflict: true</code> is not supported and throws.</p>
+        <ul class="param-ul">
+          <li class="param-li">
+            <span class="param-name">diff3Style</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Create diff3-style file</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">failOnConflict</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">If a conflict occurs, exit immediately instead of attempting to continue resolving conflicts</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
+            <br>
+            <p class="param-description">Specify a side to favor for resolving conflicts</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">findRenames</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Detect file renames</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">ignoreWhitespace</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Ignore all whitespace</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">ignoreWhitespaceChange</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Ignore changes in amount of whitespace</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">ignoreWhitespaceEol</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Ignore whitespace at end of line</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">minimal</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Take extra time to find minimal diff</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">noRecursive</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">If the commits being merged have multiple merge bases, do not build a recursive merge base (by merging the multiple merge bases), instead simply use the first base.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">patience</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Use the &quot;patience diff&quot; algorithm</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">recursionLimit</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Maximum number of times to merge common ancestors to build a virtual merge base when faced with criss-cross merges.  When this limit is reached, the next ancestor will simply be used instead of attempting to merge it.  The default is unlimited.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">renameThreshold</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Similarity to consider a file renamed (default 50)</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Do not write the REUC extension on the generated index</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
+            <br>
+            <p class="param-description">Create standard conflicted merge files</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">targetLimit</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Maximum similarity sources to examine for renames (default 200). If the number of rename candidates (add / delete pairs) is greater than this value, inexact rename detection is aborted. This setting overrides the <code>merge.renameLimit</code> configuration value.</p>
+          </li>
+        </ul>
+      </li>
+      <li class="param-li">
+        <span class="param-name">remote</span><span class="param-type">string</span>
+        <br>
+        <p class="param-description">Name of the remote to fetch from.  Defaults to <code>branch.&lt;name&gt;.remote</code> of the current branch.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">signature</span><span class="param-type">SignaturePayload</span>
+        <br>
+        <p class="param-description">Signature used for the merge commit or as the committer of rebased commits.  Defaults to the repository&#39;s default signature (<code>user.name</code> / <code>user.email</code>).</p>
+        <ul class="param-ul">
+          <li class="param-li">
+            <span class="param-name">email</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+            <br>
+            <p class="param-description">Email on the signature.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">name</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+            <br>
+            <p class="param-description">Name on the signature.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <br>
+            <ul class="param-ul">
+              <li class="param-li">
+                <span class="param-name">offset</span><span class="param-type">number</span>
+                <br>
+                <p class="param-description">Timezone offset, in minutes</p>
+              </li>
+              <li class="param-li">
+                <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
+                <br>
+                <p class="param-description">Time in seconds, from epoch</p>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </li>
+      <li class="param-li">
+        <span class="param-name">strategy</span><span class="param-type">PullStrategy</span>
+        <br>
+        <p class="param-description">How to reconcile the local branch with the fetched branch.  When omitted, git config decides with git&#39;s precedence: <code>pull.ff=only</code> first, then <code>branch.&lt;name&gt;.rebase</code>, then <code>pull.rebase</code>, then <code>pull.ff</code>. With none of them set, only fast-forwards are allowed and diverged branches throw.</p>
+        <p class="param-description">How <code>pull()</code> reconciles the local branch with the fetched branch.<br><br>- <code>ffOnly</code>: Only fast-forward. Throws when the branches have diverged.<br>- <code>merge</code>: Fast-forward when possible, otherwise create a merge commit. With <code>pull.ff=false</code> in git config, a merge commit is created even when a fast-forward is possible.<br>- <code>rebase</code>: Fast-forward when possible, otherwise replay the local commits on top of the fetched branch.</p>
+      </li>
+    </ul>
+  </li>
+  <li class="param-li param-li-root">
+    <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
+    <br>
+    <p class="param-description">Abort signal. It only cancels a pull that has not started yet; once the work has started, it runs to completion.</p>
+  </li>
+</ul>
+
+### Returns
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Promise&lt;PullResult&gt;</span>
+    <br>
+    <p class="param-description">A  <code>PullResult</code> :  <code>status</code>  says what the pull did,  <code>head</code>  and  <code>previousHead</code>  are the<br>commit ids of HEAD after and before it ( <code>previousHead</code>  is not set for an unborn branch),<br> <code>fetchHead</code>  is the fetched commit id, and  <code>strategy</code>  is the strategy used after applying git config.</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws without changing the local branch when the repository is bare, another<br>operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and<br> <code>remote</code>  or  <code>branch</code>  is missing, the current branch has no upstream,  <code>branch</code>  is not a valid<br>branch name,  <code>mergeOptions.failOnConflict</code>  is  <code>true</code> ,  <code>pull.rebase</code>  is  <code>merges</code>  or<br> <code>interactive</code> , the fetch fails, the branches have diverged with the  <code>ffOnly</code>  strategy, a<br>rebase is requested with uncommitted changes, a fast-forward would overwrite local changes,<br>or a signature is needed and none is configured.</p>
+  </li>
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws after something changed when a later step fails; nothing is rolled back and<br>the message says what is left: a rebase that stops with an error is still in progress, and a<br>merge whose commit cannot be created leaves  <code>MERGE_HEAD</code>  and the merged index in place.</p>
+  </li>
+</ul>
+
+## Examples
+
+```ts
+import { openRepository } from 'es-git';
+
+const repo = await openRepository('/path/to/repo');
+
+// Pull the upstream of the current branch, following git config.
+const result = await repo.pull();
+console.log(result.status); // "fastForward"
+
+// Pull "main" from "origin" with a rebase.
+const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
+if (rebased.status === 'conflict') {
+  // Resolve the conflicts, then continue or abort the rebase.
+  const rebase = repo.openRebase();
+  rebase.abort();
+}
+```

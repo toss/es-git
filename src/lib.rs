@@ -21,6 +21,7 @@ pub mod merge;
 pub mod note;
 pub mod object;
 pub mod oid;
+pub mod pull;
 pub mod rebase;
 pub mod reference;
 pub mod reflog;
