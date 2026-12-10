@@ -4,6 +4,7 @@ use crate::index::Index;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
+use crate::sparse_checkout::ensure_not_sparse;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::ops::Deref;
@@ -323,6 +324,13 @@ impl From<RebaseOptions> for git2::RebaseOptions<'_> {
   }
 }
 
+fn ensure_rebase_allowed(repo: &git2::Repository, options: Option<&RebaseOptions>) -> crate::Result<()> {
+  if options.and_then(|x| x.inmemory).unwrap_or(false) {
+    return Ok(());
+  }
+  ensure_not_sparse(repo, "rebase")
+}
+
 #[napi]
 impl Repository {
   #[napi]
@@ -354,6 +362,8 @@ impl Repository {
   /// @param {RebaseOptions | undefined | null} [options] - Fine-grained control of the rebase
   /// behavior, such as checkout options, merge options, and in-memory rebase.
   /// @returns The initialized rebase handle to iterate and apply steps.
+  /// @throws Throws if sparse checkout is enabled and `options.inmemory` is not `true`, because
+  /// rebasing in the working directory does not respect it. Call `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -382,6 +392,7 @@ impl Repository {
     env: Env,
     this: Reference<Repository>,
   ) -> crate::Result<Rebase> {
+    ensure_rebase_allowed(&self.inner, options.as_ref())?;
     let inner = this.share_with(env, move |repo| {
       repo
         .inner
@@ -413,12 +424,15 @@ impl Repository {
   /// behavior, such as checkout options, merge options, and in-memory rebase.
   /// @returns The initialized rebase handle to iterate and apply steps.
   /// @throws Throws if the existing rebase was not found.
+  /// @throws Throws if sparse checkout is enabled and `options.inmemory` is not `true`, because
+  /// rebasing in the working directory does not respect it. Call `sparseCheckoutDisable()` first.
   pub fn open_rebase(
     &self,
     options: Option<RebaseOptions>,
     env: Env,
     this: Reference<Repository>,
   ) -> crate::Result<Rebase> {
+    ensure_rebase_allowed(&self.inner, options.as_ref())?;
     let inner = this.share_with(env, move |repo| {
       repo
         .inner

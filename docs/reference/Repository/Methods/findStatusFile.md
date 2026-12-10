@@ -17,6 +17,10 @@ information to check renames correctly. To check file status with rename
 detection, there is no choice but to do a full `statuses` and scan
 through looking for the path that you are interested in.
 
+A file with the skip-worktree bit set that is missing from the working
+directory, such as a file outside a sparse checkout, is not reported as
+deleted, matching git.
+
 ## Signature
 
 ```ts
@@ -39,7 +43,7 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-type">null | Status</span>
+    <span class="param-type">Status | null</span>
     <br>
     <p class="param-description">The  <code>Status</code>  of this single file. If the status file does not exists, returns  <code>null</code> .</p>
     <ul class="param-ul">
@@ -93,6 +97,10 @@ class Repository {
       </li>
       <li class="param-li">
         <span class="param-name">wtTypechange</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">boolean</span>
+        <br>
+      </li>
+      <li class="param-li">
+        <span class="param-name">wtUnreadable</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">boolean</span>
         <br>
       </li>
     </ul>

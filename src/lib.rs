@@ -30,6 +30,7 @@ pub mod revert;
 pub mod revparse;
 pub mod revwalk;
 pub mod signature;
+pub mod sparse_checkout;
 pub mod stash;
 pub mod status;
 pub mod submodule;

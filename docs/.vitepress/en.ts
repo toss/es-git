@@ -54,6 +54,7 @@ function sidebar(): DefaultTheme.Sidebar {
             { text: 'Commit History', link: '/usage/history' },
             { text: 'Commit Changes', link: '/usage/commit' },
             { text: 'Tags', link: '/usage/tag' },
+            { text: 'Sparse Checkout', link: '/usage/sparse-checkout' },
           ],
         },
       ],

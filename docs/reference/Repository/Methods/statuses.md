@@ -7,6 +7,10 @@ status, then the results from rename detection (if you enable it) may
 not be accurate. To do rename detection properly, this must be called
 with no pathspec so that all files can be considered.
 
+A file with the skip-worktree bit set that is missing from the working
+directory, such as a file outside a sparse checkout, is not reported as
+deleted, matching git.
+
 ## Signature
 
 ```ts

@@ -3,6 +3,8 @@ use crate::util;
 use chrono::{DateTime, Utc};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::Path;
 
 #[napi(object)]
@@ -178,6 +180,58 @@ pub struct IndexUpdateAllOptions {
   pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, i32>>,
 }
 
+fn skip_worktree_paths(index: &git2::Index) -> HashSet<String> {
+  index
+    .iter()
+    .filter(|entry| entry.flags_extended & git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits() != 0)
+    .map(|entry| String::from_utf8_lossy(&entry.path).into_owned())
+    .collect()
+}
+
+/// Runs a libgit2 pathspec operation with a match callback that skips `skip` (the entries with
+/// the skip-worktree bit, which are absent from the working directory on purpose and would
+/// otherwise be removed from the index) and defers every other path to the user's `on_match`.
+fn with_match_callback(
+  env: Env,
+  on_match: Option<Function<'static, IndexOnMatchCallbackArgs, i32>>,
+  skip: HashSet<String>,
+  run: impl FnOnce(Option<&mut git2::IndexMatchedPath<'_>>) -> std::result::Result<(), git2::Error>,
+) -> crate::Result<()> {
+  let on_match = on_match.and_then(|js_cb| js_cb.create_ref().ok());
+  if on_match.is_none() && skip.is_empty() {
+    run(None)?;
+    return Ok(());
+  }
+  let callback_error = RefCell::new(None);
+  let callback_error_ref = &callback_error;
+  let mut callback = move |path: &Path, data: &[u8]| -> i32 {
+    let path = path.to_string_lossy().to_string();
+    if skip.contains(&path) {
+      return 1;
+    }
+    let Some(js_ref) = &on_match else {
+      return 0;
+    };
+    let pathspec = String::from_utf8_lossy(data).into_owned();
+    match js_ref
+      .borrow_back(&env)
+      .and_then(|callback| callback.call(IndexOnMatchCallbackArgs { path, pathspec }))
+    {
+      Ok(result) => result,
+      Err(e) => {
+        *callback_error_ref.borrow_mut() = Some(e);
+        -1
+      }
+    }
+  };
+  let result = run(Some(&mut callback));
+  if let Some(e) = callback_error.into_inner() {
+    return Err(e.into());
+  }
+  result?;
+  Ok(())
+}
+
 #[napi]
 /// A class to represent a git [index][1].
 ///
@@ -278,6 +332,9 @@ impl Index {
   #[napi]
   /// Add or update index entries matching files in the working directory.
   ///
+  /// Entries with the skip-worktree bit set, such as the files outside a
+  /// sparse checkout, are skipped and `onMatch` is not called for them.
+  ///
   /// @category Index/Methods
   /// @signature
   /// ```ts
@@ -311,32 +368,14 @@ impl Index {
     pathspecs: Vec<String>,
     options: Option<IndexAddAllOptions>,
   ) -> crate::Result<()> {
-    let (flag, callback) = match options {
-      Some(opts) => {
-        let flag = opts.get_flag();
-        let callback = opts.on_match.and_then(|js_cb| js_cb.create_ref().ok()).map(|js_ref| {
-          move |args: IndexOnMatchCallbackArgs| {
-            js_ref
-              .borrow_back(&env)
-              .and_then(|callback| callback.call(args))
-              .unwrap()
-          }
-        });
-        (flag, callback)
-      }
-      None => (git2::IndexAddOption::DEFAULT, None),
-    };
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.add_all(&pathspecs, flag, Some(&mut git2_cb))?;
-    } else {
-      self.inner.add_all(&pathspecs, flag, None)?;
-    }
-    Ok(())
+    let flag = options
+      .as_ref()
+      .map(IndexAddAllOptions::get_flag)
+      .unwrap_or(git2::IndexAddOption::DEFAULT);
+    let on_match = options.and_then(|x| x.on_match);
+    let skip = skip_worktree_paths(&self.inner);
+    let inner = &mut self.inner;
+    with_match_callback(env, on_match, skip, |cb| inner.add_all(&pathspecs, flag, cb))
   }
 
   #[napi]
@@ -434,6 +473,9 @@ impl Index {
   #[napi]
   /// Remove all matching index entries.
   ///
+  /// Entries with the skip-worktree bit set, such as the files outside a
+  /// sparse checkout, are skipped and `onMatch` is not called for them.
+  ///
   /// @category Index/Methods
   /// @signature
   /// ```ts
@@ -451,28 +493,10 @@ impl Index {
     pathspecs: Vec<String>,
     options: Option<IndexRemoveAllOptions>,
   ) -> crate::Result<()> {
-    let callback = options
-      .and_then(|x| x.on_match)
-      .and_then(|x| x.create_ref().ok())
-      .map(|js_ref| {
-        move |args: IndexOnMatchCallbackArgs| {
-          js_ref
-            .borrow_back(&env)
-            .and_then(|callback| callback.call(args))
-            .unwrap()
-        }
-      });
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.remove_all(&pathspecs, Some(&mut git2_cb))?;
-    } else {
-      self.inner.remove_all(&pathspecs, None)?;
-    }
-    Ok(())
+    let on_match = options.and_then(|x| x.on_match);
+    let skip = skip_worktree_paths(&self.inner);
+    let inner = &mut self.inner;
+    with_match_callback(env, on_match, skip, |cb| inner.remove_all(&pathspecs, cb))
   }
 
   #[napi]
@@ -482,6 +506,9 @@ impl Index {
   /// working directory, deleting them if the corresponding working directory
   /// file no longer exists otherwise updating the information (including
   /// adding the latest version of file to the ODB if needed).
+  ///
+  /// Entries with the skip-worktree bit set, such as the files outside a
+  /// sparse checkout, are skipped and `onMatch` is not called for them.
   ///
   /// @category Index/Methods
   /// @signature
@@ -502,28 +529,10 @@ impl Index {
     pathspecs: Vec<String>,
     options: Option<IndexUpdateAllOptions>,
   ) -> crate::Result<()> {
-    let callback = options
-      .and_then(|x| x.on_match)
-      .and_then(|x| x.create_ref().ok())
-      .map(|js_ref| {
-        move |args: IndexOnMatchCallbackArgs| {
-          js_ref
-            .borrow_back(&env)
-            .and_then(|callback| callback.call(args))
-            .unwrap()
-        }
-      });
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.update_all(&pathspecs, Some(&mut git2_cb))?;
-    } else {
-      self.inner.update_all(&pathspecs, None)?;
-    }
-    Ok(())
+    let on_match = options.and_then(|x| x.on_match);
+    let skip = skip_worktree_paths(&self.inner);
+    let inner = &mut self.inner;
+    with_match_callback(env, on_match, skip, |cb| inner.update_all(&pathspecs, cb))
   }
 
   #[napi]

@@ -1659,6 +1659,9 @@ export declare class Index {
   /**
    * Add or update index entries matching files in the working directory.
    *
+   * Entries with the skip-worktree bit set, such as the files outside a
+   * sparse checkout, are skipped and `onMatch` is not called for them.
+   *
    * @category Index/Methods
    * @signature
    * ```ts
@@ -1767,6 +1770,9 @@ export declare class Index {
   /**
    * Remove all matching index entries.
    *
+   * Entries with the skip-worktree bit set, such as the files outside a
+   * sparse checkout, are skipped and `onMatch` is not called for them.
+   *
    * @category Index/Methods
    * @signature
    * ```ts
@@ -1787,6 +1793,9 @@ export declare class Index {
    * working directory, deleting them if the corresponding working directory
    * file no longer exists otherwise updating the information (including
    * adding the latest version of file to the ODB if needed).
+   *
+   * Entries with the skip-worktree bit set, such as the files outside a
+   * sparse checkout, are skipped and `onMatch` is not called for them.
    *
    * @category Index/Methods
    * @signature
@@ -3027,6 +3036,8 @@ export declare class Repository {
    * ```
    *
    * @param {CheckoutOptions} [options] - Options for checkout.
+   * @throws Throws if sparse checkout is enabled and `force` or `recreateMissing` is set,
+   * because those write every file regardless of it. Call `sparseCheckoutDisable()` first.
    */
   checkoutHead(options?: CheckoutOptions | undefined | null): void
   /**
@@ -3045,6 +3056,8 @@ export declare class Repository {
    *
    * @param {Index} [index] - Index to checkout. If not given, the repository's index will be used.
    * @param {CheckoutOptions} [options] - Options for checkout.
+   * @throws Throws if sparse checkout is enabled and `force` or `recreateMissing` is set,
+   * because those write every file regardless of it. Call `sparseCheckoutDisable()` first.
    */
   checkoutIndex(index?: Index | undefined | null, options?: CheckoutOptions | undefined | null): void
   /**
@@ -3061,6 +3074,8 @@ export declare class Repository {
    *
    * @param {GitObject} treeish - Git object which tree pointed.
    * @param {CheckoutOptions} [options] - Options for checkout.
+   * @throws Throws if sparse checkout is enabled and `force` or `recreateMissing` is set,
+   * because those write every file regardless of it. Call `sparseCheckoutDisable()` first.
    */
   checkoutTree(treeish: GitObject, options?: CheckoutOptions | undefined | null): void
   /**
@@ -3082,6 +3097,8 @@ export declare class Repository {
    * @param {CherrypickOptions} [options] - Options for the cherrypick operation.
    * @throws {Error} If the commit is a merge commit and no mainline is specified.
    * @throws {Error} If there are conflicts during the cherrypick operation.
+   * @throws {Error} If sparse checkout is enabled, because cherrypicking does not respect it.
+   * Call `sparseCheckoutDisable()` first.
    *
    * @example
    * ```ts
@@ -3730,6 +3747,8 @@ export declare class Repository {
    * @param {AnnotatedCommit[]} annotatedCommits - Commits to merge.
    * @param {MergeOptions} [mergeOptions] - Merge options.
    * @param {CheckoutOptions} [checkoutOptions] - Checkout options.
+   * @throws Throws if sparse checkout is enabled, because merging does not respect it. Call
+   * `sparseCheckoutDisable()` first.
    */
   merge(annotatedCommits: Array<AnnotatedCommit>, mergeOptions?: MergeOptions | undefined | null, checkoutOptions?: CheckoutOptions | undefined | null): void
   /**
@@ -4003,6 +4022,8 @@ export declare class Repository {
    * @param {RebaseOptions | undefined | null} [options] - Fine-grained control of the rebase
    * behavior, such as checkout options, merge options, and in-memory rebase.
    * @returns The initialized rebase handle to iterate and apply steps.
+   * @throws Throws if sparse checkout is enabled and `options.inmemory` is not `true`, because
+   * rebasing in the working directory does not respect it. Call `sparseCheckoutDisable()` first.
    *
    * @example
    * ```ts
@@ -4040,6 +4061,8 @@ export declare class Repository {
    * behavior, such as checkout options, merge options, and in-memory rebase.
    * @returns The initialized rebase handle to iterate and apply steps.
    * @throws Throws if the existing rebase was not found.
+   * @throws Throws if sparse checkout is enabled and `options.inmemory` is not `true`, because
+   * rebasing in the working directory does not respect it. Call `sparseCheckoutDisable()` first.
    */
   openRebase(options?: RebaseOptions | undefined | null): Rebase
   /**
@@ -4489,6 +4512,8 @@ export declare class Repository {
    * @param {RevertOptions} [options] - Options for the revert operation.
    * @throws {Error} If the commit is a merge commit and no mainline is specified.
    * @throws {Error} If there are conflicts during the revert operation.
+   * @throws {Error} If sparse checkout is enabled, because reverting does not respect it. Call
+   * `sparseCheckoutDisable()` first.
    *
    * @example
    * ```ts
@@ -4597,6 +4622,148 @@ export declare class Repository {
    */
   revwalk(): Revwalk
   /**
+   * Check out only the given directories, using a cone-mode sparse checkout.
+   *
+   * This is the equivalent of `git sparse-checkout set --cone <directories>`, and writes the
+   * same state: `core.sparseCheckout` and `core.sparseCheckoutCone` in the config,
+   * `info/sparse-checkout` in the git directory, and the skip-worktree bit on every index entry
+   * outside the cone. Files at the repository root, files directly inside each ancestor of a
+   * given directory, and everything under the given directories stay checked out.
+   *
+   * The config is written to `config.worktree` when `extensions.worktreeConfig` is enabled, and
+   * to the repository config otherwise. This method never enables the extension itself.
+   *
+   * Excluded files with local modifications stay in the working directory and are returned in
+   * `keptPaths`, like git does.
+   *
+   * @category Repository/Methods
+   * @signature
+   * ```ts
+   * class Repository {
+   *   sparseCheckoutSet(directories: string[]): SparseCheckoutResult;
+   * }
+   * ```
+   *
+   * @param {string[]} directories - Directories to check out, relative to the repository root
+   * and separated by `/`. Pass an empty array to check out only the files at the root.
+   * @returns Files that were left in the working directory because they have local
+   * modifications.
+   * @throws Throws if a directory is absolute, empty, contains a backslash, or contains `.` or
+   * `..` segments.
+   * @throws Throws if the repository is bare or the index has unresolved conflicts.
+   * @throws Throws if the repository has linked worktrees and `extensions.worktreeConfig` is
+   * not enabled.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('.');
+   * const { keptPaths } = repo.sparseCheckoutSet(['packages/app', 'packages/shared']);
+   * ```
+   */
+  sparseCheckoutSet(directories: Array<string>): SparseCheckoutResult
+  /**
+   * Add directories to the current cone-mode sparse checkout.
+   *
+   * This is the equivalent of `git sparse-checkout add <directories>`.
+   *
+   * @category Repository/Methods
+   * @signature
+   * ```ts
+   * class Repository {
+   *   sparseCheckoutAdd(directories: string[]): SparseCheckoutResult;
+   * }
+   * ```
+   *
+   * @param {string[]} directories - Directories to add, relative to the repository root and
+   * separated by `/`.
+   * @returns Files that were left in the working directory because they have local
+   * modifications.
+   * @throws Throws if sparse checkout is not enabled.
+   * @throws Throws "non-cone sparse checkout is not supported" if the existing sparse checkout
+   * is not in cone mode.
+   * @throws Throws for the same reasons as `sparseCheckoutSet()`.
+   */
+  sparseCheckoutAdd(directories: Array<string>): SparseCheckoutResult
+  /**
+   * Update the working directory and the skip-worktree bits to match the current sparse
+   * checkout patterns again.
+   *
+   * This is the equivalent of `git sparse-checkout reapply`. Use it to remove files that were
+   * kept because they had local modifications, once those changes are committed or discarded.
+   *
+   * @category Repository/Methods
+   * @signature
+   * ```ts
+   * class Repository {
+   *   sparseCheckoutReapply(): SparseCheckoutResult;
+   * }
+   * ```
+   *
+   * @returns Files that were left in the working directory because they have local
+   * modifications.
+   * @throws Throws if sparse checkout is not enabled.
+   * @throws Throws "non-cone sparse checkout is not supported" if the sparse checkout is not in
+   * cone mode.
+   * @throws Throws if the repository is bare or the index has unresolved conflicts.
+   */
+  sparseCheckoutReapply(): SparseCheckoutResult
+  /**
+   * Turn off sparse checkout and check out every file.
+   *
+   * This is the equivalent of `git sparse-checkout disable`: it clears the skip-worktree bit on
+   * every index entry, checks out the files that were excluded and sets `core.sparseCheckout`
+   * to `false`. The pattern file is left in place.
+   *
+   * @category Repository/Methods
+   * @signature
+   * ```ts
+   * class Repository {
+   *   sparseCheckoutDisable(): void;
+   * }
+   * ```
+   *
+   * @throws Throws if the repository is bare or the index has unresolved conflicts.
+   * @throws Throws if the repository has linked worktrees and `extensions.worktreeConfig` is
+   * not enabled.
+   */
+  sparseCheckoutDisable(): void
+  /**
+   * List the directories of the current cone-mode sparse checkout.
+   *
+   * This is the equivalent of `git sparse-checkout list`. Ancestor directories, whose direct
+   * files are checked out implicitly, are not listed.
+   *
+   * @category Repository/Methods
+   * @signature
+   * ```ts
+   * class Repository {
+   *   sparseCheckoutList(): string[];
+   * }
+   * ```
+   *
+   * @returns Directories checked out in full, sorted.
+   * @throws Throws if sparse checkout is not enabled.
+   * @throws Throws "non-cone sparse checkout is not supported" if the sparse checkout is not in
+   * cone mode.
+   */
+  sparseCheckoutList(): Array<string>
+  /**
+   * Check whether sparse checkout is enabled, that is whether `core.sparseCheckout` is `true`.
+   *
+   * @category Repository/Methods
+   * @signature
+   * ```ts
+   * class Repository {
+   *   isSparseCheckout(): boolean;
+   * }
+   * ```
+   *
+   * @returns `true` if sparse checkout is enabled, whether es-git or git set it up.
+   */
+  isSparseCheckout(): boolean
+  /**
    * Save the local modifications to a new stash.
    *
    * This method saves your current working directory and index state to a new stash entry,
@@ -4614,6 +4781,8 @@ export declare class Repository {
    * @param {StashSaveOptions} [options] - Options for saving the stash.
    * @returns {string} The object ID (40-character SHA1) of the commit containing the stashed state.
    * @throws {Error} If there are no local changes to stash or if the stash operation fails.
+   * @throws {Error} If sparse checkout is enabled, because stashing does not respect it. Call
+   * `sparseCheckoutDisable()` first.
    *
    * @example
    * ```ts
@@ -4653,6 +4822,8 @@ export declare class Repository {
    * @param {number} index - The index of the stash to apply (0 is the most recent).
    * @param {StashApplyOptions} [options] - Options for applying the stash.
    * @throws {Error} If the stash index is invalid or if there are conflicts during application.
+   * @throws {Error} If sparse checkout is enabled, because applying a stash does not respect it.
+   * Call `sparseCheckoutDisable()` first.
    *
    * @example
    * ```ts
@@ -4718,6 +4889,8 @@ export declare class Repository {
    * @param {number} index - The index of the stash to pop (0 is the most recent).
    * @param {StashApplyOptions} [options] - Options for applying the stash.
    * @throws {Error} If the stash index is invalid or if there are conflicts during application.
+   * @throws {Error} If sparse checkout is enabled, because applying a stash does not respect it.
+   * Call `sparseCheckoutDisable()` first.
    *
    * @example
    * ```ts
@@ -4805,6 +4978,10 @@ export declare class Repository {
    * detection, there is no choice but to do a full `statuses` and scan
    * through looking for the path that you are interested in.
    *
+   * A file with the skip-worktree bit set that is missing from the working
+   * directory, such as a file outside a sparse checkout, is not reported as
+   * deleted, matching git.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -4836,6 +5013,10 @@ export declare class Repository {
    * detection, there is no choice but to do a full `statuses` and scan
    * through looking for the path that you are interested in.
    *
+   * A file with the skip-worktree bit set that is missing from the working
+   * directory, such as a file outside a sparse checkout, is not reported as
+   * deleted, matching git.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -4855,6 +5036,10 @@ export declare class Repository {
    * status, then the results from rename detection (if you enable it) may
    * not be accurate. To do rename detection properly, this must be called
    * with no pathspec so that all files can be considered.
+   *
+   * A file with the skip-worktree bit set that is missing from the working
+   * directory, such as a file outside a sparse checkout, is not reported as
+   * deleted, matching git.
    *
    * @category Repository/Methods
    * @signature
@@ -5859,6 +6044,10 @@ export declare class StatusEntry {
  *
  * Each instance appears as if it were a collection, having a length and
  * allowing indexing, as well as providing an iterator.
+ *
+ * Files with the skip-worktree bit set that are missing from the working
+ * directory, such as the files outside a sparse checkout, are not reported as
+ * deleted, matching git.
  */
 export declare class Statuses {
   /**
@@ -8838,6 +9027,17 @@ export interface RepositoryCloneOptions {
   recursive?: boolean
   /** Options which can be specified to various fetch operations. */
   fetch?: FetchOptions
+  /**
+   * Set up a cone-mode sparse checkout of these directories instead of
+   * checking out every file, like `git clone --sparse` followed by
+   * `git sparse-checkout set`. Pass an empty array to check out only the
+   * files at the root.
+   *
+   * The whole history is still fetched. Cannot be combined with `bare` or
+   * `recursive`. See `Repository.sparseCheckoutSet()` for how directories
+   * are interpreted.
+   */
+  sparseCheckout?: Array<string>
 }
 
 /** Mode options for `RepositoryInitOptions`. */
@@ -9108,6 +9308,17 @@ export interface SignatureTimeOptions {
   timestamp: number
   /** Timezone offset, in minutes */
   offset?: number
+}
+
+/** Returned by `sparseCheckoutSet()`, `sparseCheckoutAdd()` and `sparseCheckoutReapply()`. */
+export interface SparseCheckoutResult {
+  /**
+   * Tracked files outside the sparse checkout that were left in the working
+   * directory because they have local modifications. They are not marked
+   * skip-worktree. Commit or discard the changes, then call
+   * `sparseCheckoutReapply()` to remove them.
+   */
+  keptPaths: Array<string>
 }
 
 /**

@@ -17,12 +17,12 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">index</span><span class="param-type">null | Index</span>
+    <span class="param-name">index</span><span class="param-type">Index | null</span>
     <br>
     <p class="param-description">Index to checkout. If not given, the repository&#39;s index will be used.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | CheckoutOptions</span>
+    <span class="param-name">options</span><span class="param-type">CheckoutOptions | null</span>
     <br>
     <p class="param-description">Options for checkout.</p>
     <ul class="param-ul">
@@ -152,5 +152,15 @@ class Repository {
         <p class="param-description">Indicate whether the checkout should proceed on conflicts by using the stage 3 version of the file (&quot;theirs&quot;).  Defaults to false.</p>
       </li>
     </ul>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws if sparse checkout is enabled and  <code>force</code>  or  <code>recreateMissing</code>  is set,<br>because those write every file regardless of it. Call  <code>sparseCheckoutDisable()</code>  first.</p>
   </li>
 </ul>

@@ -95,6 +95,11 @@ class Repository {
     <br>
     <p class="param-description">스태시할 로컬 변경 사항이 없거나 스태시 작업이 실패한 경우.</p>
   </li>
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">스파스 체크아웃이 켜져 있으면 에러를 던져요. 스태시 저장은 스파스 체크아웃을 따르지 않기 때문이에요. 먼저 <code>sparseCheckoutDisable()</code>을 호출하세요.</p>
+  </li>
 </ul>
 
 ## 예제

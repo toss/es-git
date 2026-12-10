@@ -1,5 +1,6 @@
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
+use crate::sparse_checkout::ensure_not_sparse;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::ops::Deref;
@@ -406,6 +407,8 @@ impl Repository {
   /// @param {StashSaveOptions} [options] - Options for saving the stash.
   /// @returns {string} The object ID (40-character SHA1) of the commit containing the stashed state.
   /// @throws {Error} If there are no local changes to stash or if the stash operation fails.
+  /// @throws {Error} If sparse checkout is enabled, because stashing does not respect it. Call
+  /// `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -426,6 +429,7 @@ impl Repository {
   /// });
   /// ```
   pub fn stash_save(&mut self, options: Option<StashSaveOptions>) -> crate::Result<String> {
+    ensure_not_sparse(&self.inner, "stashSave")?;
     let options = options.unwrap_or_default();
 
     let stasher = options
@@ -470,6 +474,8 @@ impl Repository {
   /// @param {number} index - The index of the stash to apply (0 is the most recent).
   /// @param {StashApplyOptions} [options] - Options for applying the stash.
   /// @throws {Error} If the stash index is invalid or if there are conflicts during application.
+  /// @throws {Error} If sparse checkout is enabled, because applying a stash does not respect it.
+  /// Call `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -484,6 +490,7 @@ impl Repository {
   /// repo.stashApply(0, { reinstantiateIndex: true });
   /// ```
   pub fn stash_apply(&mut self, index: u32, options: Option<StashApplyOptions>) -> crate::Result<()> {
+    ensure_not_sparse(&self.inner, "stashApply")?;
     let idx = index as usize;
     match options {
       Some(o) => {
@@ -550,6 +557,8 @@ impl Repository {
   /// @param {number} index - The index of the stash to pop (0 is the most recent).
   /// @param {StashApplyOptions} [options] - Options for applying the stash.
   /// @throws {Error} If the stash index is invalid or if there are conflicts during application.
+  /// @throws {Error} If sparse checkout is enabled, because applying a stash does not respect it.
+  /// Call `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -564,6 +573,7 @@ impl Repository {
   /// repo.stashPop(0, { reinstantiateIndex: true });
   /// ```
   pub fn stash_pop(&mut self, index: u32, options: Option<StashApplyOptions>) -> crate::Result<()> {
+    ensure_not_sparse(&self.inner, "stashPop")?;
     let idx = index as usize;
     match options {
       Some(o) => {

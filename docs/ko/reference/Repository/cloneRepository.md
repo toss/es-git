@@ -197,6 +197,14 @@ function cloneRepository(
           <code>git clone --recursive</code>와 같은 동작을 해요.
         </p>
       </li>
+      <li class="param-li">
+        <span class="param-name">sparseCheckout</span><span class="param-type">string[]</span>
+        <br>
+        <p class="param-description">
+          모든 파일을 체크아웃하는 대신 이 디렉터리들로 콘 모드 스파스 체크아웃을 설정해요. <code>git clone --sparse</code> 다음에 <code>git sparse-checkout set</code>을 실행한 것과 같아요. 빈 배열을 넘기면 루트에 있는 파일만 체크아웃해요.
+          히스토리는 전부 가져와요. <code>bare</code>나 <code>recursive</code>와 함께 쓸 수 없어요. 디렉터리를 해석하는 방법은 <code>Repository.sparseCheckoutSet()</code>을 참고하세요.
+        </p>
+      </li>
     </ul>
   </li>
   <li class="param-li param-li-root">

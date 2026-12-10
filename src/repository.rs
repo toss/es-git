@@ -1,6 +1,7 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
 use crate::remote::FetchOptions;
+use crate::sparse_checkout::{setup_cloned_repository, Cone};
 use crate::util;
 use crate::worktree::Worktree;
 use napi::bindgen_prelude::*;
@@ -226,6 +227,15 @@ pub struct RepositoryCloneOptions {
   pub recursive: Option<bool>,
   /// Options which can be specified to various fetch operations.
   pub fetch: Option<FetchOptions>,
+  /// Set up a cone-mode sparse checkout of these directories instead of
+  /// checking out every file, like `git clone --sparse` followed by
+  /// `git sparse-checkout set`. Pass an empty array to check out only the
+  /// files at the root.
+  ///
+  /// The whole history is still fetched. Cannot be combined with `bare` or
+  /// `recursive`. See `Repository.sparseCheckoutSet()` for how directories
+  /// are interpreted.
+  pub sparse_checkout: Option<Vec<String>>,
 }
 
 #[napi(object)]
@@ -762,7 +772,18 @@ impl Task for CloneRepositoryTask {
   fn compute(&mut self) -> Result<Self::Output> {
     let mut builder = git2::build::RepoBuilder::new();
     let mut recursive = false;
+    let sparse_cone = self
+      .options
+      .as_ref()
+      .and_then(|opts| opts.sparse_checkout.as_deref())
+      .map(Cone::from_directories)
+      .transpose()?;
     if let Some(opts) = &self.options {
+      if sparse_cone.is_some() && (opts.bare == Some(true) || opts.recursive == Some(true)) {
+        return Err(
+          crate::Error::SparseCheckout("sparseCheckout cannot be combined with bare or recursive".to_string()).into(),
+        );
+      }
       if let Some(bare) = opts.bare {
         builder.bare(bare);
       }
@@ -777,9 +798,17 @@ impl Task for CloneRepositoryTask {
         recursive = true;
       }
     }
+    if sparse_cone.is_some() {
+      let mut no_checkout = git2::build::CheckoutBuilder::new();
+      no_checkout.dry_run();
+      builder.with_checkout(no_checkout);
+    }
     let inner = builder
       .clone(&self.url, Path::new(&self.path))
       .map_err(crate::Error::from)?;
+    if let Some(cone) = &sparse_cone {
+      setup_cloned_repository(&inner, cone)?;
+    }
     if recursive {
       update_submodules(&inner)?;
     }

@@ -23,7 +23,7 @@ class Repository {
     <p class="param-description">The commit to cherrypick.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | CherrypickOptions</span>
+    <span class="param-name">options</span><span class="param-type">CherrypickOptions | null</span>
     <br>
     <p class="param-description">Options for the cherrypick operation.</p>
     <ul class="param-ul">
@@ -267,6 +267,11 @@ class Repository {
     <span class="param-type">Error</span>
     <br>
     <p class="param-description">If there are conflicts during the cherrypick operation.</p>
+  </li>
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">If sparse checkout is enabled, because cherrypicking does not respect it.<br>Call  <code>sparseCheckoutDisable()</code>  first.</p>
   </li>
 </ul>
 

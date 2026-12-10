@@ -53,6 +53,18 @@ describe('index', () => {
     expect(calls).toEqual(expect.arrayContaining([[{ path: 'A', pathspec: '*' }], [{ path: 'B', pathspec: '*' }]]));
   });
 
+  it('rethrows an error thrown from onMatch', async () => {
+    const p = await useFixture('empty');
+    const repo = await openRepository(p);
+    const index = repo.index();
+    await fs.writeFile(path.join(p, 'A'), 'A');
+    const onMatch = () => {
+      throw new Error('onMatch failed');
+    };
+    expect(() => index.addAll(['*'], { onMatch })).toThrow('onMatch failed');
+    expect(index.count()).toBe(0);
+  });
+
   it('remove all with pathspecs', async () => {
     const p = await useFixture('empty');
     const repo = await openRepository(p);
