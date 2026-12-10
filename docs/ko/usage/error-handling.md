@@ -1,0 +1,129 @@
+# 에러 처리
+
+## GitError
+
+libgit2가 보고하는 모든 실패는 `GitError`로 던져져요. 동기 메서드에서 던지는 에러도, 비동기 메서드(`openRepository()`,
+`cloneRepository()`, `Remote.fetch()`, `Remote.push()`, 서브모듈 작업 등)가 반환한 Promise가 거부될 때의 에러도 모두
+`GitError`예요.
+
+`GitError`는 `Error`를 상속하므로 `message`와 `stack`을 그대로 쓸 수 있어요. 어떻게 처리할지는 `code`로 판단하고,
+에러인지 확인할 때는 [`isGitError()`](../reference/Error/isGitError.md)나 `instanceof GitError`를 사용하세요.
+
+```ts
+import { GitError, isGitError, openRepository } from 'es-git';
+
+const repo = await openRepository('/path/to/repo');
+
+try {
+  repo.head();
+} catch (e) {
+  if (isGitError(e) && e.code === 'unbornBranch') {
+    console.log('아직 커밋이 없어요');
+  } else {
+    throw e;
+  }
+}
+
+try {
+  await repo.getRemote('origin').push(['refs/heads/main:refs/heads/main']);
+} catch (e) {
+  if (e instanceof GitError && e.code === 'notFastForward') {
+    console.log('먼저 pull 하세요');
+  } else {
+    throw e;
+  }
+}
+```
+
+| 속성         | 타입            | 설명                                                                    |
+| ------------ | --------------- | ----------------------------------------------------------------------- |
+| `name`       | `'GitError'`    | 항상 `'GitError'`예요.                                                  |
+| `message`    | `string`        | libgit2의 메시지 그대로예요. 예: `reference 'refs/heads/main' not found` |
+| `code`       | `GitErrorCode`  | 무엇이 잘못되었는지 나타내요. 아래 표를 참고하세요.                     |
+| `errorClass` | `GitErrorClass` | 에러가 발생한 libgit2 영역이에요. 예: `'reference'`, `'odb'`, `'net'`   |
+| `rawCode`    | `number`        | libgit2의 숫자 에러 코드(`git_error_code`)예요. 예: `-3`                |
+| `rawClass`   | `number`        | libgit2의 숫자 에러 클래스(`git_error_t`)예요. 예: `4`                  |
+
+## 에러 코드
+
+`GitErrorCode`는 libgit2의 `git_error_code`와 같아요.
+
+| `code`              | 의미                                                   |
+| ------------------- | ------------------------------------------------------ |
+| `'genericError'`    | 일반 에러예요. `errorClass`와 `message`를 확인하세요.  |
+| `'notFound'`        | 요청한 객체를 찾을 수 없어요.                          |
+| `'exists'`          | 객체가 이미 있어서 작업할 수 없어요.                   |
+| `'ambiguous'`       | 둘 이상의 객체가 일치해요.                             |
+| `'bufSize'`         | 출력 버퍼가 데이터를 담기에 너무 작아요.               |
+| `'user'`            | 사용자가 발생시킨 에러예요.                            |
+| `'bareRepo'`        | bare 리포지토리에서는 할 수 없는 작업이에요.           |
+| `'unbornBranch'`    | HEAD가 커밋이 없는 브랜치를 가리켜요.                  |
+| `'unmerged'`        | 병합이 진행 중이어서 작업할 수 없어요.                 |
+| `'notFastForward'`  | 레퍼런스를 fast-forward 할 수 없어요.                  |
+| `'invalidSpec'`     | 이름이나 refspec의 형식이 올바르지 않아요.             |
+| `'conflict'`        | 체크아웃 충돌 때문에 작업할 수 없어요.                 |
+| `'locked'`          | 잠금 파일 때문에 작업할 수 없어요.                     |
+| `'modified'`        | 레퍼런스 값이 예상과 달라요.                           |
+| `'auth'`            | 인증 에러예요.                                         |
+| `'certificate'`     | 서버 인증서가 올바르지 않아요.                         |
+| `'applied'`         | 패치나 병합이 이미 적용되어 있어요.                    |
+| `'peel'`            | 요청한 peel 작업을 할 수 없어요.                       |
+| `'eof'`             | 예상하지 못한 EOF예요.                                 |
+| `'invalid'`         | 올바르지 않은 작업이나 입력이에요.                     |
+| `'uncommitted'`     | 인덱스에 커밋하지 않은 변경 사항이 있어서 작업할 수 없어요. |
+| `'directory'`       | 디렉터리에는 할 수 없는 작업이에요.                    |
+| `'mergeConflict'`   | 병합 충돌이 있어서 계속할 수 없어요.                   |
+| `'hashsumMismatch'` | 객체의 해시가 일치하지 않아요.                         |
+| `'indexDirty'`      | 저장하지 않은 인덱스 변경 사항을 덮어쓰게 돼요.        |
+| `'applyFail'`       | 패치를 적용하지 못했어요.                              |
+| `'owner'`           | 현재 사용자가 소유한 객체가 아니에요.                  |
+| `'timeout'`         | 시간이 초과되었어요.                                   |
+
+`GitErrorClass`는 libgit2의 `git_error_t`와 같아요: `'none'`, `'noMemory'`, `'os'`, `'invalid'`, `'reference'`,
+`'zlib'`, `'repository'`, `'config'`, `'regex'`, `'odb'`, `'index'`, `'object'`, `'net'`, `'tag'`, `'tree'`,
+`'indexer'`, `'ssl'`, `'submodule'`, `'thread'`, `'stash'`, `'checkout'`, `'fetchHead'`, `'merge'`, `'ssh'`,
+`'filter'`, `'revert'`, `'callback'`, `'cherryPick'`, `'describe'`, `'rebase'`, `'filesystem'`, `'patch'`,
+`'worktree'`, `'sha1'`, `'http'`.
+
+## 그 밖의 에러
+
+libgit2가 아니라 es-git이 직접 발생시키는 에러는 일반 `Error`예요. `isGitError()`는 이 에러에 대해 `false`를 반환하고,
+각 에러에는 바뀌지 않는 문자열 `code`가 있어요.
+
+| `code`                | 발생하는 경우                                                                  |
+| --------------------- | ------------------------------------------------------------------------------ |
+| `'InvalidArg'`        | es-git이 인자를 거부했어요. 예: 올바르지 않은 서명 필드나 인덱스                |
+| `'StringExpected'`, … | 인자의 JavaScript 타입이 잘못되었어요. 이 코드는 napi-rs가 정해요.             |
+| `'InvalidUtf8'`       | 커밋 메시지처럼 리포지토리에서 읽은 데이터가 올바른 UTF-8이 아니에요.          |
+| `'InvalidTime'`       | 리포지토리에 저장된 시각을 `Date`로 나타낼 수 없어요.                          |
+| `'SignatureNotFound'` | 서명을 넘기지 않았고, 설정된 서명(`user.name`, `user.email`)도 없어요.         |
+| `'GenericFailure'`    | es-git 내부의 그 밖의 실패예요.                                                |
+
+비동기 작업이 시작되기 전에 `AbortSignal`로 취소되면, `name`이 `'AbortError'`이고 `code`가 `'Cancelled'`인 `Error`로
+거부돼요.
+
+## 메시지 파싱에서 옮겨 오기
+
+이전에는 모든 에러의 `code`가 `'GenericFailure'`였고, 메시지가
+`libgit2 error: reference 'refs/heads/main' not found; class=Reference (4); code=NotFound (-3)` 같은 형태라서 에러를
+구분하려면 메시지를 파싱해야 했어요. 이제 메시지에는 libgit2의 문장만 남고, 에러의 종류는 `code`와 `errorClass`에 담겨요.
+
+```ts
+// 이전
+try {
+  repo.getReference('refs/heads/main');
+} catch (e) {
+  if (e instanceof Error && /code=NotFound/.test(e.message)) {
+    // ...
+  }
+}
+
+// 이후
+try {
+  repo.getReference('refs/heads/main');
+} catch (e) {
+  if (isGitError(e) && e.code === 'notFound') {
+    // ...
+  }
+}
+```

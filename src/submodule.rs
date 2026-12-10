@@ -200,6 +200,10 @@ impl Task for SubmoduleInitTask {
     Ok(())
   }
 
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
+  }
+
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
     Ok(())
   }
@@ -220,6 +224,10 @@ impl Task for SubmoduleRepoInitTask {
   fn compute(&mut self) -> Result<Self::Output> {
     let repo = self.inner.repo_init(self.use_gitlink).map_err(crate::Error::from)?;
     Ok(Repository { inner: repo })
+  }
+
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -243,6 +251,10 @@ impl Task for SubmoduleOpenTask {
     Ok(Repository { inner: repo })
   }
 
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
+  }
+
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
     Ok(output)
   }
@@ -262,6 +274,10 @@ impl Task for SubmoduleSyncTask {
   fn compute(&mut self) -> Result<Self::Output> {
     self.inner.sync().map_err(crate::Error::from)?;
     Ok(())
+  }
+
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
   }
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
@@ -284,6 +300,10 @@ impl Task for SubmoduleReloadTask {
   fn compute(&mut self) -> Result<Self::Output> {
     self.inner.reload(self.force).map_err(crate::Error::from)?;
     Ok(())
+  }
+
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
   }
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
@@ -336,6 +356,10 @@ impl Task for SubmoduleUpdateTask {
     Ok(())
   }
 
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
+  }
+
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
     Ok(())
   }
@@ -372,6 +396,10 @@ impl Task for SubmoduleCloneTask {
       .clone(Some(&mut opts))
       .map_err(crate::Error::from)?;
     Ok(Repository { inner })
+  }
+
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {

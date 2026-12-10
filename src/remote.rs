@@ -553,6 +553,10 @@ impl Task for FetchRemoteTask {
     Ok(())
   }
 
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
+  }
+
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
     Ok(())
   }
@@ -582,6 +586,10 @@ impl Task for PushRemoteTask {
       .push(&self.refspecs, push_options.as_mut())
       .map_err(crate::Error::from)?;
     Ok(())
+  }
+
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
   }
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
@@ -620,6 +628,10 @@ impl Task for PruneRemoteTask {
     Ok(())
   }
 
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
+  }
+
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
     Ok(())
   }
@@ -649,6 +661,10 @@ impl Task for GetRemoteDefaultBranchTask {
     let branch = std::str::from_utf8(&buf).map_err(crate::Error::from)?.to_string();
     remote.inner.disconnect().map_err(crate::Error::from)?;
     Ok(branch)
+  }
+
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+    Err(crate::error::reject(env, err))
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {

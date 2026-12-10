@@ -274,7 +274,7 @@ describe('commit', () => {
         committer: signature,
         signature: gpgSignature,
       })
-    ).toThrowError(/current tip is not the first parent/);
+    ).toThrowError(expect.objectContaining({ code: 'modified' }));
     const revwalk = repo.revwalk();
     revwalk.pushHead();
     revwalk.next();
@@ -287,7 +287,7 @@ describe('commit', () => {
         parents: [older],
         signature: gpgSignature,
       })
-    ).toThrowError(/current tip is not the first parent/);
+    ).toThrowError(expect.objectContaining({ code: 'modified' }));
     expect(repo.head().target()).toEqual(headBefore);
   });
 
@@ -346,7 +346,7 @@ describe('commit', () => {
         parents: [repo.head().target()!],
         signature: gpgSignature,
       })
-    ).toThrowError(/not valid/);
+    ).toThrowError(expect.objectContaining({ code: 'invalidSpec' }));
   });
 
   it('signed commit updates detached HEAD', async () => {

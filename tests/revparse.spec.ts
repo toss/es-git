@@ -29,6 +29,6 @@ describe('revparse', () => {
     const repo = await openRepository(p);
     const oid = repo.revparseSingle('HEAD');
     expect(oid).toEqual('ecec200b27c181b64545bd03f99e995768289d4f');
-    expect(() => repo.revparseSingle('main..other')).toThrowError(/libgit2 error: failed to parse revision specifier/);
+    expect(() => repo.revparseSingle('main..other')).toThrowError(expect.objectContaining({ code: 'invalidSpec' }));
   });
 });
