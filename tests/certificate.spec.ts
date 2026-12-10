@@ -43,7 +43,8 @@ async function serveOverHttps() {
 describe.skipIf(tls == null)('certificate check callback (needs openssl and git http-backend)', () => {
   it('accepts a self-signed certificate only when the callback returns true', async () => {
     const { head, url } = await serveOverHttps();
-    const untrusted = /class=Ssl/;
+    // SecureTransport and OpenSSL report class Ssl; WinHTTP reports class Http with code Certificate.
+    const untrusted = /class=Ssl|code=Certificate/;
     await expect(cloneRepository(url, await makeTmpDir('clone'))).rejects.toThrow(untrusted);
     await expect(
       cloneRepository(url, await makeTmpDir('clone'), { fetch: { callbacks: { certificateCheck: () => undefined } } })
