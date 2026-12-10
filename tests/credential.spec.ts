@@ -215,17 +215,27 @@ describe('credential callback', () => {
   it('is called by submodule update', async () => {
     const server = await createRejectingServer();
     const url = `${server.url}/repo.git`;
-    const repo = await openRepository(await useFixture('commits'));
+    const parentPath = await useFixture('commits');
+    const parent = await openRepository(parentPath);
     const source = pathToFileURL(await useFixture('commits')).toString();
-    const added = repo.submodule(source, 'sub', true);
+    const added = parent.submodule(source, 'sub', true);
     await added.clone();
     added.addToIndex(true);
     added.addFinalize();
-    repo.submoduleSetUrl('sub', url);
-    // A checked-out superproject has an empty directory for a submodule that is not cloned yet.
-    await fs.rm(path.join(repo.workdir()!, 'sub'), { recursive: true });
-    await fs.mkdir(path.join(repo.workdir()!, 'sub'));
-    await fs.rm(path.join(repo.path(), 'modules', 'sub'), { recursive: true });
+    parent.submoduleSetUrl('sub', url);
+    const index = parent.index();
+    index.addPath('.gitmodules');
+    index.write();
+    const signature = { name: 'es-git', email: 'es-git@example.com' };
+    parent.commit(parent.getTree(index.writeTree()), 'add sub', {
+      updateRef: 'HEAD',
+      author: signature,
+      committer: signature,
+      parents: [parent.head().target()!],
+    });
+    // Cloning leaves the submodule uninitialized without deleting files the cloned submodule repository
+    // still holds open, which Windows refuses to unlink.
+    const repo = await cloneRepository(pathToFileURL(parentPath).toString(), await makeTmpDir('superproject'));
 
     const submodule = repo.getSubmodule('sub');
     await submodule.sync();
