@@ -16,13 +16,13 @@ class GitObject {
   <li class="param-li param-li-root">
     <span class="param-name">objType</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">ObjectType</span>
     <br>
-    <p class="param-description">만약 대상 타입으로 <code>Any</code>를 전달하면, 타입이 바뀔 때까지 (예: 태그인 경우 참조된 개체가 더 이상 태그가 아닐 때까지) 개체를 풀어요.</p>
+    <p class="param-description">만약 대상 타입으로 <code>any</code>를 전달하면, 타입이 바뀔 때까지 (예: 태그인 경우 참조된 개체가 더 이상 태그가 아닐 때까지) 개체를 풀어요.</p>
     <p class="param-description">
-  - <code>Any</code> : 모든 종류의 Git 개체<br>
-  - <code>Commit</code> : Git 커밋에 해당하는 개체<br>
-  - <code>Tree</code> : Git 트리에 해당하는 개체<br>
-  - <code>Blob</code> : Git 블롭(blob)에 해당하는 개체<br>
-  - <code>Tag</code> : Git 태그에 해당하는 개체
+  - <code>any</code> : 모든 종류의 Git 개체<br>
+  - <code>commit</code> : Git 커밋에 해당하는 개체<br>
+  - <code>tree</code> : Git 트리에 해당하는 개체<br>
+  - <code>blob</code> : Git 블롭(blob)에 해당하는 개체<br>
+  - <code>tag</code> : Git 태그에 해당하는 개체
 </p>
   </li>
 </ul>

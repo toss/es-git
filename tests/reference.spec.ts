@@ -24,7 +24,7 @@ describe('reference', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     const ref = repo.getReference('HEAD');
-    expect(ref.type()).toEqual('Symbolic');
+    expect(ref.type()).toEqual('symbolic');
     expect(ref.target()).toBeNull();
     expect(ref.isBranch()).toBe(false);
     expect(ref.symbolicTarget()).toEqual('refs/heads/main');
@@ -36,7 +36,7 @@ describe('reference', () => {
     const ref = repo.getReference('HEAD').resolve();
     expect(ref.name()).toEqual('refs/heads/main');
     expect(ref.shorthand()).toEqual('main');
-    expect(ref.type()).toEqual('Direct');
+    expect(ref.type()).toEqual('direct');
     expect(ref.target()).toEqual('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
     expect(ref.isBranch()).toBe(true);
     expect(ref.symbolicTarget()).toBeNull();

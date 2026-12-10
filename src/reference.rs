@@ -3,9 +3,9 @@ use crate::tree::{Tree, TreeInner};
 use napi::Env;
 use napi_derive::napi;
 
-#[napi(string_enum)]
-/// - `Direct` : A reference which points at an object id.
-/// - `Symbolic` : A reference which points at another reference.
+#[napi(string_enum = "camelCase")]
+/// - `direct` : A reference which points at an object id.
+/// - `symbolic` : A reference which points at another reference.
 pub enum ReferenceType {
   Direct,
   Symbolic,

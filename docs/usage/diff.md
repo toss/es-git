@@ -27,7 +27,7 @@ const headTree = repo.head().peelToTree();
 const diff = repo.diffTreeToWorkdirWithIndex(headTree);
 const deltas = [...diff.deltas()];
 
-console.assert(deltas[0].status()); // "Added"
+console.assert(deltas[0].status()); // "added"
 console.assert(deltas[0].newFile().path()); // "newfile"
 ```
 
@@ -99,7 +99,7 @@ Since git does not explicitly manage changes in file names or file movements, yo
 
 By using the [`findSimilar()`](../reference/Diff/Methods/findSimilar.md) method, you can configure various options while tracking changes.
 
-In the example below, enabling the `renames` option demonstrates that files that have been renamed are marked with a `"Renamed"` status when comparing changes.
+In the example below, enabling the `renames` option demonstrates that files that have been renamed are marked with a `"renamed"` status when comparing changes.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -117,7 +117,7 @@ const diff = repo.diffTreeToWorkdirWithIndex(headTree);
 diff.findSimilar({ renames: true });
 
 for (const delta of diff.deltas()) {
-  if (detla.status() === 'Renamed') {
+  if (detla.status() === 'renamed') {
     const status = delta.status().toUpperCase();
     const oldPath = detla.oldFile().path();
     const newPath = detla.newFile().path();

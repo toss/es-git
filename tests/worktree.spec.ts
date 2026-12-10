@@ -68,7 +68,7 @@ describe('worktree', () => {
 
     const lockStatus = worktree.isLocked();
     expect(lockStatus).toBeDefined();
-    expect(lockStatus.status).toBe('Locked');
+    expect(lockStatus.status).toBe('locked');
 
     // Open test-worktree repository(reference based)
     const worktreeRepo = openRepositoryFromWorktree(worktree);
@@ -103,19 +103,19 @@ describe('worktree', () => {
 
     // Initially unlocked
     let lockStatus = worktree.isLocked();
-    expect(lockStatus.status).toBe('Unlocked');
+    expect(lockStatus.status).toBe('unlocked');
 
     // Lock with reason
     const lockReason = 'test reason';
     worktree.lock(lockReason);
     lockStatus = worktree.isLocked();
-    expect(lockStatus.status).toBe('Locked');
+    expect(lockStatus.status).toBe('locked');
     expect(lockStatus.reason).toBe(lockReason);
 
     // Unlock
     worktree.unlock();
     lockStatus = worktree.isLocked();
-    expect(lockStatus.status).toBe('Unlocked');
+    expect(lockStatus.status).toBe('unlocked');
   });
 
   it('lock worktree without reason', async () => {
@@ -123,7 +123,7 @@ describe('worktree', () => {
     const worktree = repo.worktree('test-worktree', worktreePath);
     worktree.lock(null);
     const lockStatus = worktree.isLocked();
-    expect(lockStatus.status).toBe('Locked');
+    expect(lockStatus.status).toBe('locked');
     expect(lockStatus.reason).toBeUndefined();
   });
 

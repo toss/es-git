@@ -44,7 +44,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
       {
         flags: 0,
         numFiles: 2,
-        status: 'Modified',
+        status: 'modified',
         oldFile: {
           id: 'f70f10e4db19068f79bc43844b49f3eece45c4e8',
           path: 'A',
@@ -52,7 +52,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
           isBinary: false,
           isValidId: true,
           exists: true,
-          mode: 'Blob',
+          mode: 'blob',
         },
         newFile: {
           id: '0000000000000000000000000000000000000000',
@@ -61,13 +61,13 @@ describe.skipIf(isTarget('win32'))('diff', () => {
           isBinary: false,
           isValidId: false,
           exists: true,
-          mode: 'Blob',
+          mode: 'blob',
         },
       },
       {
         flags: 0,
         numFiles: 1,
-        status: 'Deleted',
+        status: 'deleted',
         oldFile: {
           id: '223b7836fb19fdf64ba2d3cd6173c6a283141f78',
           path: 'B',
@@ -75,7 +75,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
           isBinary: false,
           isValidId: true,
           exists: true,
-          mode: 'Blob',
+          mode: 'blob',
         },
         newFile: {
           id: '0000000000000000000000000000000000000000',
@@ -84,13 +84,13 @@ describe.skipIf(isTarget('win32'))('diff', () => {
           isBinary: false,
           isValidId: true,
           exists: false,
-          mode: 'Unreadable',
+          mode: 'unreadable',
         },
       },
       {
         flags: 0,
         numFiles: 1,
-        status: 'Added',
+        status: 'added',
         oldFile: {
           id: '0000000000000000000000000000000000000000',
           path: 'D',
@@ -98,7 +98,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
           isBinary: false,
           isValidId: true,
           exists: false,
-          mode: 'Unreadable',
+          mode: 'unreadable',
         },
         newFile: {
           id: '99f203cbf201fb268d8c2e5a695033551383cb53',
@@ -107,7 +107,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
           isBinary: false,
           isValidId: true,
           exists: true,
-          mode: 'Blob',
+          mode: 'blob',
         },
       },
     ];
@@ -127,7 +127,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
       {
         flags: 0,
         numFiles: 1,
-        status: 'Untracked',
+        status: 'untracked',
         oldFile: {
           id: '0000000000000000000000000000000000000000',
           path: 'D',
@@ -135,7 +135,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
           isBinary: false,
           isValidId: true,
           exists: false,
-          mode: 'Unreadable',
+          mode: 'unreadable',
         },
         newFile: {
           id: '0000000000000000000000000000000000000000',
@@ -144,7 +144,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
           isBinary: false,
           isValidId: false,
           exists: true,
-          mode: 'Blob',
+          mode: 'blob',
         },
       },
     ];
@@ -174,7 +174,7 @@ index 223b783..0000000
 @@ -1 +0,0 @@
 B
 `);
-    expect(diff.print({ format: 'PatchHeader' })).toEqual(`diff --git a/A b/A
+    expect(diff.print({ format: 'patchHeader' })).toEqual(`diff --git a/A b/A
 index f70f10e..784f93d 100644
 --- a/A
 +++ b/A
@@ -184,10 +184,10 @@ index 223b783..0000000
 --- a/B
 +++ /dev/null
 `);
-    expect(diff.print({ format: 'NameOnly' })).toEqual(`A
+    expect(diff.print({ format: 'nameOnly' })).toEqual(`A
 B
 `);
-    expect(diff.print({ format: 'Raw' })).toEqual(`:100644 100644 f70f10e... 784f93d... M\tA
+    expect(diff.print({ format: 'raw' })).toEqual(`:100644 100644 f70f10e... 784f93d... M\tA
 :100644 000000 223b783... 0000000... D\tB
 `);
   });
@@ -207,7 +207,7 @@ B
       {
         flags: 0,
         numFiles: 2,
-        status: 'Renamed',
+        status: 'renamed',
         oldFile: {
           id: 'f70f10e4db19068f79bc43844b49f3eece45c4e8',
           path: 'A',
@@ -215,7 +215,7 @@ B
           isBinary: false,
           isValidId: true,
           exists: true,
-          mode: 'Blob',
+          mode: 'blob',
         },
         newFile: {
           id: 'f70f10e4db19068f79bc43844b49f3eece45c4e8',
@@ -224,7 +224,7 @@ B
           isBinary: false,
           isValidId: true,
           exists: true,
-          mode: 'Blob',
+          mode: 'blob',
         },
       },
     ];

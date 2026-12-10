@@ -5,12 +5,12 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::ops::Deref;
 
-#[napi(string_enum)]
-/// - `Any` : Any kind of git object
-/// - `Commit` : An object which corresponds to a git commit
-/// - `Tree` : An object which corresponds to a git tree
-/// - `Blob` : An object which corresponds to a git blob
-/// - `Tag` : An object which corresponds to a git tag
+#[napi(string_enum = "camelCase")]
+/// - `any` : Any kind of git object
+/// - `commit` : An object which corresponds to a git commit
+/// - `tree` : An object which corresponds to a git tree
+/// - `blob` : An object which corresponds to a git blob
+/// - `tag` : An object which corresponds to a git tag
 pub enum ObjectType {
   Any,
   Commit,
@@ -112,7 +112,7 @@ impl GitObject {
   /// }
   /// ```
   ///
-  /// @param {ObjectType} objType - If you pass `Any` as the target type, then the object will be
+  /// @param {ObjectType} objType - If you pass `any` as the target type, then the object will be
   /// peeled until the type changes (e.g. a tag will be chased until the
   /// referenced object is no longer a tag).
   ///

@@ -22,7 +22,7 @@ class Repository {
         <span class="param-name">type</span><span class="param-type">BranchType</span>
         <br>
         <p class="param-description">Branch type to filter.</p>
-        <p class="param-description">- <code>Local</code> : A local branch not on a remote.<br>- <code>Remote</code> : A branch for a remote.</p>
+        <p class="param-description">- <code>local</code> : A local branch not on a remote.<br>- <code>remote</code> : A branch for a remote.</p>
       </li>
     </ul>
   </li>
@@ -46,7 +46,7 @@ import { openRepository } from 'es-git';
 const repo = await openRepository('/path/to/repo');
 
 for (const branch of repo.branches()) {
-  console.log(branch.type); // "Local"
+  console.log(branch.type); // "local"
   console.log(branch.name); // "main"
 }
 ```

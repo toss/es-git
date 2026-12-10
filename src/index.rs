@@ -126,13 +126,13 @@ impl IndexAddAllOptions {
   }
 }
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 #[derive(Default)]
-/// - `Any` : Match any index stage.
-/// - `Normal` : A normal staged file in the index.
-/// - `Ancestor` : The ancestor side of a conflict.
-/// - `Ours` : The "ours" side of a conflict.
-/// - `Theirs` : The "theirs" side of a conflict.
+/// - `any` : Match any index stage.
+/// - `normal` : A normal staged file in the index.
+/// - `ancestor` : The ancestor side of a conflict.
+/// - `ours` : The "ours" side of a conflict.
+/// - `theirs` : The "theirs" side of a conflict.
 pub enum IndexStage {
   Any,
   #[default]

@@ -94,13 +94,13 @@ class Remote {
             <span class="param-name">downloadTags</span><span class="param-type">AutotagOption</span>
             <br>
             <p class="param-description">Set how to behave regarding tags on the remote, such as auto-downloading tags for objects we&#39;re downloading or downloading all of them.  The default is to auto-follow tags.</p>
-            <p class="param-description">- <code>Unspecified</code> : Use the setting from the remote&#39;s configuration<br>- <code>Auto</code> : Ask the server for tags pointing to objects we&#39;re already downloading<br>- <code>None</code> : Don&#39;t ask for any tags beyond the refspecs<br>- <code>All</code> : Ask for all the tags</p>
+            <p class="param-description">- <code>unspecified</code> : Use the setting from the remote&#39;s configuration<br>- <code>auto</code> : Ask the server for tags pointing to objects we&#39;re already downloading<br>- <code>none</code> : Don&#39;t ask for any tags beyond the refspecs<br>- <code>all</code> : Ask for all the tags</p>
           </li>
           <li class="param-li">
             <span class="param-name">followRedirects</span><span class="param-type">RemoteRedirect</span>
             <br>
             <p class="param-description">Set remote redirection settings; whether redirects to another host are permitted.  By default, git will follow a redirect on the initial request (<code>/info/refs</code>), but not subsequent requests.</p>
-            <p class="param-description">- <code>None</code> : Do not follow any off-site redirects at any stage of the fetch or push.<br>- <code>Initial</code> : Allow off-site redirects only upon the initial request. This is the default.<br>- <code>All</code> : Allow redirects at any stage in the fetch or push.</p>
+            <p class="param-description">- <code>none</code> : Do not follow any off-site redirects at any stage of the fetch or push.<br>- <code>initial</code> : Allow off-site redirects only upon the initial request. This is the default.<br>- <code>all</code> : Allow redirects at any stage in the fetch or push.</p>
           </li>
           <li class="param-li">
             <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
@@ -123,7 +123,7 @@ class Remote {
             <span class="param-name">prune</span><span class="param-type">FetchPrune</span>
             <br>
             <p class="param-description">Set whether to perform a prune after the fetch.</p>
-            <p class="param-description">- <code>Unspecified</code> : Use the setting from the configuration.<br>- <code>On</code> : Force pruning on.<br>- <code>Off</code> : Force pruning off</p>
+            <p class="param-description">- <code>unspecified</code> : Use the setting from the configuration.<br>- <code>on</code> : Force pruning on.<br>- <code>off</code> : Force pruning off</p>
           </li>
         </ul>
       </li>

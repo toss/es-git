@@ -37,7 +37,7 @@ class Config {
         <span class="param-name">level</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">ConfigLevel</span>
         <br>
         <p class="param-description">이 항목의 구성 수준.</p>
-        <p class="param-description">- <code>ProgramData</code> : 이식 가능한 git과의 호환성을 위해 Windows에서 시스템 전체에 적용돼요.<br>- <code>System</code> : 시스템 전체 구성 파일이에요. (예: <code>/etc/gitconfig</code>)<br>- <code>XDG</code> : XDG 호환 구성 파일이에요. (예: <code>~/.config/git/config</code>)<br>- <code>Global</code> : 사용자별 구성이에요. (예: <code>~/.gitconfig</code>)<br>- <code>Local</code> : 리포지토리별 구성이에요. (예: <code>$PWD/.git/config</code>)<br>- <code>Worktree</code> : 워크트리별 구성 파일이에요. (예: <code>$GIT_DIR/config.worktree</code>)<br>- <code>App</code> : 애플리케이션별 구성 파일이에요.<br>- <code>Highest</code> : 사용 가능한 가장 높은 수준이에요.</p>
+        <p class="param-description">- <code>programData</code> : 이식 가능한 git과의 호환성을 위해 Windows에서 시스템 전체에 적용돼요.<br>- <code>system</code> : 시스템 전체 구성 파일이에요. (예: <code>/etc/gitconfig</code>)<br>- <code>xdg</code> : XDG 호환 구성 파일이에요. (예: <code>~/.config/git/config</code>)<br>- <code>global</code> : 사용자별 구성이에요. (예: <code>~/.gitconfig</code>)<br>- <code>local</code> : 리포지토리별 구성이에요. (예: <code>$PWD/.git/config</code>)<br>- <code>worktree</code> : 워크트리별 구성 파일이에요. (예: <code>$GIT_DIR/config.worktree</code>)<br>- <code>app</code> : 애플리케이션별 구성 파일이에요.<br>- <code>highest</code> : 사용 가능한 가장 높은 수준이에요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">name</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">string</span>

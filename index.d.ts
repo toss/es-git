@@ -1317,7 +1317,7 @@ export declare class DiffFile {
    * Returns the Oid of this item.
    *
    * If this entry represents an absent side of a diff (e.g. the `oldFile`
-   * of a `Added` delta), then the oid returned will be zeroes.
+   * of an `added` delta), then the oid returned will be zeroes.
    *
    * @category Diff/DiffFile
    * @signature
@@ -1525,7 +1525,7 @@ export declare class GitObject {
    * }
    * ```
    *
-   * @param {ObjectType} objType - If you pass `Any` as the target type, then the object will be
+   * @param {ObjectType} objType - If you pass `any` as the target type, then the object will be
    * peeled until the type changes (e.g. a tag will be chased until the
    * referenced object is no longer a tag).
    *
@@ -2655,7 +2655,7 @@ export declare class Remote {
    * console.log(refspecs[0]);
    * // For the "+refs/heads/*:refs/remotes/origin/*" Refspec
    * // {
-   * //   "direction": "Fetch",
+   * //   "direction": "fetch",
    * //   "src": "refs/heads/*",
    * //   "dst": "refs/remotes/origin/*",
    * //   "force": true
@@ -2734,7 +2734,7 @@ export declare class Remote {
    * // Push with credential.
    * await remote.push(['refs/heads/main:refs/heads/other'], {
    *   credential: {
-   *     type: 'Plain',
+   *     type: 'plain',
    *     password: '<personal access token>',
    *   },
    * });
@@ -3008,7 +3008,7 @@ export declare class Repository {
    * const repo = await openRepository('/path/to/repo');
    *
    * for (const branch of repo.branches()) {
-   *   console.log(branch.type); // "Local"
+   *   console.log(branch.type); // "local"
    *   console.log(branch.name); // "main"
    * }
    * ```
@@ -4289,9 +4289,9 @@ export declare class Repository {
    * import { openRepository } from 'es-git';
    *
    * const repo = await openRepository('./repo');
-   * console.log(repo.state()); // e.g., 'Clean'
-   * // After a revert/merge/cherry-pick, state can be 'Revert'/'Merge' etc.
-   * // Use repo.cleanupState() to return to 'Clean' when done handling.
+   * console.log(repo.state()); // e.g., 'clean'
+   * // After a revert/merge/cherry-pick, state can be 'revert'/'merge' etc.
+   * // Use repo.cleanupState() to return to 'clean' when done handling.
    * ```
    */
   state(): RepositoryState
@@ -4464,7 +4464,7 @@ export declare class Repository {
    *
    * const repo = await openRepository('./repo');
    * // After revert or merge operations:
-   * if (repo.state() !== 'Clean') {
+   * if (repo.state() !== 'clean') {
    *   repo.cleanupState();
    * }
    * ```
@@ -4975,7 +4975,7 @@ export declare class Repository {
    * import { openRepository, submoduleStatusContains, SubmoduleStatus } from 'es-git';
    *
    * const repo = await openRepository('...');
-   * const status = repo.submoduleStatus('mysubmodule', 'None');
+   * const status = repo.submoduleStatus('mysubmodule', 'none');
    *
    * console.log(
    *   submoduleStatusContains(status, SubmoduleStatus.InHead | SubmoduleStatus.InIndex)
@@ -6785,11 +6785,11 @@ export interface AmendOptions {
  * see <https://libgit2.org/libgit2/#HEAD/type/git_apply_options>
  */
 export type ApplyLocation = /** Apply the patch to the workdir */
-'WorkDir'|
+'workdir'|
 /** Apply the patch to the index */
-'Index'|
+'index'|
 /** Apply the patch to both the working directory and the index */
-'Both';
+'both';
 
 /** Options to specify when applying a diff */
 export interface ApplyOptions {
@@ -6809,15 +6809,15 @@ export interface AttrOptions {
 }
 
 /**
- * - `Unspecified` : Use the setting from the remote's configuration
- * - `Auto` : Ask the server for tags pointing to objects we're already downloading
- * - `None` : Don't ask for any tags beyond the refspecs
- * - `All` : Ask for all the tags
+ * - `unspecified` : Use the setting from the remote's configuration
+ * - `auto` : Ask the server for tags pointing to objects we're already downloading
+ * - `none` : Don't ask for any tags beyond the refspecs
+ * - `all` : Ask for all the tags
  */
-export type AutotagOption =  'Unspecified'|
-'Auto'|
-'None'|
-'All';
+export type AutotagOption =  'unspecified'|
+'auto'|
+'none'|
+'all';
 
 /**
  * Represents a hunk of a blame operation, which is a range of lines
@@ -6906,11 +6906,11 @@ export interface BranchRenameOptions {
 }
 
 /**
- * - `Local` : A local branch not on a remote.
- * - `Remote` : A branch for a remote.
+ * - `local` : A local branch not on a remote.
+ * - `remote` : A branch for a remote.
  */
-export type BranchType =  'Local'|
-'Remote';
+export type BranchType =  'local'|
+'remote';
 
 export interface CheckoutOptions {
   /**
@@ -7127,7 +7127,7 @@ export interface CherrypickOptions {
  * const repo = await cloneRepository('git@github.com:toss/es-git', '.', {
  *   fetch: {
  *     credential: {
- *       type: 'SSHKeyFromAgent',
+ *       type: 'sshKeyFromAgent',
  *     },
  *   },
  * });
@@ -7199,23 +7199,23 @@ export interface ConfigEntry {
 }
 
 /**
- * - `ProgramData` : System-wide on Windows, for compatibility with portable git.
- * - `System` : System-wide configuration file. (e.g. `/etc/gitconfig`)
- * - `XDG` : XDG-compatible configuration file. (e.g. `~/.config/git/config`)
- * - `Global` : User-specific configuration. (e.g. `~/.gitconfig`)
- * - `Local` : Repository specific config. (e.g. `$PWD/.git/config`)
- * - `Worktree` : Worktree specific configuration file. (e.g. `$GIT_DIR/config.worktree`)
- * - `App` : Application specific configuration file.
- * - `Highest` : Highest level available.
+ * - `programData` : System-wide on Windows, for compatibility with portable git.
+ * - `system` : System-wide configuration file. (e.g. `/etc/gitconfig`)
+ * - `xdg` : XDG-compatible configuration file. (e.g. `~/.config/git/config`)
+ * - `global` : User-specific configuration. (e.g. `~/.gitconfig`)
+ * - `local` : Repository specific config. (e.g. `$PWD/.git/config`)
+ * - `worktree` : Worktree specific configuration file. (e.g. `$GIT_DIR/config.worktree`)
+ * - `app` : Application specific configuration file.
+ * - `highest` : Highest level available.
  */
-export type ConfigLevel =  'ProgramData'|
-'System'|
-'XDG'|
-'Global'|
-'Local'|
-'Worktree'|
-'App'|
-'Highest';
+export type ConfigLevel =  'programData'|
+'system'|
+'xdg'|
+'global'|
+'local'|
+'worktree'|
+'app'|
+'highest';
 
 export interface CreateAnnotationTagOptions {
   /**
@@ -7336,33 +7336,33 @@ export interface CreateTagOptions {
 
 /** A interface to represent git credentials in libgit2. */
 export type Credential = {
- type: 'Default';
+ type: 'default';
 } | {
- type: 'SSHKeyFromAgent';
+ type: 'sshKeyFromAgent';
  username?: string;
 } | {
- type: 'SSHKeyFromPath';
+ type: 'sshKeyFromPath';
  username?: string;
  publicKeyPath?: string;
  privateKeyPath: string;
  passphrase?: string;
 } | {
- type: 'SSHKey';
+ type: 'sshKey';
  username?: string;
  publicKey?: string;
  privateKey: string;
  passphrase?: string;
 } | {
- type: 'Plain';
+ type: 'plain';
  username?: string;
  password: string;
 };
 
-export type CredentialType =  'Default'|
-'SSHKeyFromAgent'|
-'SSHKeyFromPath'|
-'SSHKey'|
-'Plain';
+export type CredentialType =  'default'|
+'sshKeyFromAgent'|
+'sshKeyFromPath'|
+'sshKey'|
+'plain';
 
 export interface DeleteNoteOptions {
   /**
@@ -7388,29 +7388,29 @@ export interface DeleteNoteOptions {
 }
 
 /**
- * - `Unmodified` : No changes.
- * - `Added` : Entry does not exist in an old version.
- * - `Deleted` : Entry does not exist in a new version.
- * - `Modified` : Entry content changed between old and new.
- * - `Renamed` : Entry was renamed between old and new.
- * - `Copied` : Entry was copied from another old entry.
- * - `Ignored` : Entry is ignored item in workdir.
- * - `Untracked` : Entry is untracked item in workdir.
- * - `Typechange` : Type of entry changed between old and new.
- * - `Unreadable` : Entry is unreadable.
- * - `Conflicted` : Entry in the index is conflicted.
+ * - `unmodified` : No changes.
+ * - `added` : Entry does not exist in an old version.
+ * - `deleted` : Entry does not exist in a new version.
+ * - `modified` : Entry content changed between old and new.
+ * - `renamed` : Entry was renamed between old and new.
+ * - `copied` : Entry was copied from another old entry.
+ * - `ignored` : Entry is ignored item in workdir.
+ * - `untracked` : Entry is untracked item in workdir.
+ * - `typechange` : Type of entry changed between old and new.
+ * - `unreadable` : Entry is unreadable.
+ * - `conflicted` : Entry in the index is conflicted.
  */
-export type DeltaType =  'Unmodified'|
-'Added'|
-'Deleted'|
-'Modified'|
-'Renamed'|
-'Copied'|
-'Ignored'|
-'Untracked'|
-'Typechange'|
-'Unreadable'|
-'Conflicted';
+export type DeltaType =  'unmodified'|
+'added'|
+'deleted'|
+'modified'|
+'renamed'|
+'copied'|
+'ignored'|
+'untracked'|
+'typechange'|
+'unreadable'|
+'conflicted';
 
 export interface DescribeFormatOptions {
   /**
@@ -7573,19 +7573,19 @@ export declare function diffFlagsContains(source: number, target: number): boole
 /**
  * Possible output formats for diff data.
  *
- * - `Patch`: Full `git diff` (default)
- * - `PatchHeader` : Just the headers of the patch
- * - `Raw` : Like `git diff --raw` the headers of the patch
- * - `NameOnly` : Like `git diff --name-only`
- * - `NameStatus` : Like `git diff --name-status`
- * - `PatchId` : `git diff` as used by `git patch-id`
+ * - `patch`: Full `git diff` (default)
+ * - `patchHeader` : Just the headers of the patch
+ * - `raw` : Like `git diff --raw` the headers of the patch
+ * - `nameOnly` : Like `git diff --name-only`
+ * - `nameStatus` : Like `git diff --name-status`
+ * - `patchId` : `git diff` as used by `git patch-id`
  */
-export type DiffFormat =  'Patch'|
-'PatchHeader'|
-'Raw'|
-'NameOnly'|
-'NameStatus'|
-'PatchId';
+export type DiffFormat =  'patch'|
+'patchHeader'|
+'raw'|
+'nameOnly'|
+'nameStatus'|
+'patchId';
 
 export interface DiffOptions {
   /** Flag indicating whether the sides of the diff will be reversed. */
@@ -7603,7 +7603,7 @@ export interface DiffOptions {
   recurseUntrackedDirs?: boolean
   /** Flag indicating whether unmodified files are in the diff. */
   includeUnmodified?: boolean
-  /** If enabled, then Typechange delta records are generated. */
+  /** If enabled, then `typechange` delta records are generated. */
   includeTypechange?: boolean
   /**
    * Event with `includeTypechange`, the tree returned generally shows a
@@ -7740,11 +7740,11 @@ export interface DiffPrintOptions {
 }
 
 /**
- * - `Fetch` : Fetch direction.
- * - `Push` : Push direction.
+ * - `fetch` : Fetch direction.
+ * - `push` : Push direction.
  */
-export type Direction =  'Fetch'|
-'Push';
+export type Direction =  'fetch'|
+'push';
 
 /**
  * Attempt to open an already-existing repository at or above `path`.
@@ -7804,13 +7804,13 @@ export interface FetchOptions {
 }
 
 /**
- * - `Unspecified` : Use the setting from the configuration.
- * - `On` : Force pruning on.
- * - `Off` : Force pruning off
+ * - `unspecified` : Use the setting from the configuration.
+ * - `on` : Force pruning on.
+ * - `off` : Force pruning off
  */
-export type FetchPrune =  'Unspecified'|
-'On'|
-'Off';
+export type FetchPrune =  'unspecified'|
+'on'|
+'off';
 
 export interface FetchRemoteOptions {
   /** Options which can be specified to various fetch operations. */
@@ -7823,34 +7823,34 @@ export type FileFavor = /**
  * recorded in the index so that git_checkout can produce a merge file with
  * conflict markers in the working directory. This is the default.
  */
-'Normal'|
+'normal'|
 /**
  * When a region of a file is changed in both branches| the file created
  * in the index will contain the "ours" side of any conflicting region.
  * The index will not record a conflict.
  */
-'Ours'|
+'ours'|
 /**
  * When a region of a file is changed in both branches| the file created
  * in the index will contain the "theirs" side of any conflicting region.
  * The index will not record a conflict.
  */
-'Theirs'|
+'theirs'|
 /**
  * When a region of a file is changed in both branches| the file created
  * in the index will contain each unique line from each side| which has
  * the result of combining both files. The index will not record a conflict.
  */
-'Union';
+'union';
 
 /** Valid modes for index and tree entries. */
-export type FileMode =  'Unreadable'|
-'Tree'|
-'Blob'|
-'BlobGroupWritable'|
-'BlobExecutable'|
-'Link'|
-'Commit';
+export type FileMode =  'unreadable'|
+'tree'|
+'blob'|
+'blobGroupWritable'|
+'blobExecutable'|
+'link'|
+'commit';
 
 /**
  * Locate the path to the global configuration file.
@@ -8023,17 +8023,17 @@ export interface IndexRemoveOptions {
 }
 
 /**
- * - `Any` : Match any index stage.
- * - `Normal` : A normal staged file in the index.
- * - `Ancestor` : The ancestor side of a conflict.
- * - `Ours` : The "ours" side of a conflict.
- * - `Theirs` : The "theirs" side of a conflict.
+ * - `any` : Match any index stage.
+ * - `normal` : A normal staged file in the index.
+ * - `ancestor` : The ancestor side of a conflict.
+ * - `ours` : The "ours" side of a conflict.
+ * - `theirs` : The "theirs" side of a conflict.
  */
-export type IndexStage =  'Any'|
-'Normal'|
-'Ancestor'|
-'Ours'|
-'Theirs';
+export type IndexStage =  'any'|
+'normal'|
+'ancestor'|
+'ours'|
+'theirs';
 
 export interface IndexUpdateAllOptions {
   /**
@@ -8357,17 +8357,17 @@ export interface NoteIterItem {
 }
 
 /**
- * - `Any` : Any kind of git object
- * - `Commit` : An object which corresponds to a git commit
- * - `Tree` : An object which corresponds to a git tree
- * - `Blob` : An object which corresponds to a git blob
- * - `Tag` : An object which corresponds to a git tag
+ * - `any` : Any kind of git object
+ * - `commit` : An object which corresponds to a git commit
+ * - `tree` : An object which corresponds to a git tree
+ * - `blob` : An object which corresponds to a git blob
+ * - `tag` : An object which corresponds to a git tag
  */
-export type ObjectType =  'Any'|
-'Commit'|
-'Tree'|
-'Blob'|
-'Tag';
+export type ObjectType =  'any'|
+'commit'|
+'tree'|
+'blob'|
+'tag';
 
 /**
  * Create a new config instance containing a single on-disk file
@@ -8501,7 +8501,7 @@ export declare function openRepositoryFromWorktree(worktree: Worktree): Reposito
  */
 export declare function openWorktreeFromRepository(repo: Repository): Worktree
 
-export type PackBuilderStage =  'adding_objects'|
+export type PackBuilderStage =  'addingObjects'|
 'deltafication';
 
 /**
@@ -8636,7 +8636,7 @@ export interface RebaseOperation {
   id: string
   /**
    * The executable the user has requested be run.  This will only
-   *  be populated for operations of type `Exec`.
+   *  be populated for operations of type `exec`.
    */
   exec?: string
 }
@@ -8646,25 +8646,25 @@ export interface RebaseOperation {
  * Describes a single instruction/operation to be performed during the
  * rebase.
  *
- * - `Pick` : The given commit is to be cherry-picked. The client should commit the
+ * - `pick` : The given commit is to be cherry-picked. The client should commit the
  * changes and continue if there are no conflicts.
- * - `Reword` : The given commit is to be cherry-picked, but the client should prompt
+ * - `reword` : The given commit is to be cherry-picked, but the client should prompt
  * the user to provide an updated commit message.
- * - `Edit` : The given commit is to be cherry-picked, but the client should stop to
+ * - `edit` : The given commit is to be cherry-picked, but the client should stop to
  * allow the user to edit the changes before committing them.
- * - `Squash` : The given commit is to be squashed into the previous commit. The commit
+ * - `squash` : The given commit is to be squashed into the previous commit. The commit
  * message will be merged with the previous message.
- * - `Fixup` : The given commit is to be squashed into the previous commit. The commit
+ * - `fixup` : The given commit is to be squashed into the previous commit. The commit
  * message from this commit will be discarded.
- * - `Exec` : No commit will be cherry-picked. The client should run the given command
+ * - `exec` : No commit will be cherry-picked. The client should run the given command
  * and (if successful) continue.
  */
-export type RebaseOperationType =  'Pick'|
-'Reword'|
-'Edit'|
-'Squash'|
-'Fixup'|
-'Exec';
+export type RebaseOperationType =  'pick'|
+'reword'|
+'edit'|
+'squash'|
+'fixup'|
+'exec';
 
 export interface RebaseOptions {
   /**
@@ -8725,11 +8725,11 @@ export declare enum ReferenceFormat {
 }
 
 /**
- * - `Direct` : A reference which points at an object id.
- * - `Symbolic` : A reference which points at another reference.
+ * - `direct` : A reference which points at an object id.
+ * - `symbolic` : A reference which points at another reference.
  */
-export type ReferenceType =  'Direct'|
-'Symbolic';
+export type ReferenceType =  'direct'|
+'symbolic';
 
 /**
  * A data object to represent a git [refspec][1].
@@ -8790,13 +8790,13 @@ export interface RemoteCallbacks {
 }
 
 /**
- * - `None` : Do not follow any off-site redirects at any stage of the fetch or push.
- * - `Initial` : Allow off-site redirects only upon the initial request. This is the default.
- * - `All` : Allow redirects at any stage in the fetch or push.
+ * - `none` : Do not follow any off-site redirects at any stage of the fetch or push.
+ * - `initial` : Allow off-site redirects only upon the initial request. This is the default.
+ * - `all` : Allow redirects at any stage in the fetch or push.
  */
-export type RemoteRedirect =  'None'|
-'Initial'|
-'All';
+export type RemoteRedirect =  'none'|
+'initial'|
+'all';
 
 export interface RemoteTransferProgress {
   totalObjects: number
@@ -8970,22 +8970,22 @@ export interface RepositoryOpenOptions {
 }
 
 /**
- * Available states are `Clean`, `Merge`, `Revert`, `RevertSequence`, `CherryPick`,
- * `CherryPickSequence`, `Bisect`, `Rebase`, `RebaseInteractive`, `RebaseMerge`,
- * `ApplyMailbox`, `ApplyMailboxOrRebase`.
+ * Available states are `clean`, `merge`, `revert`, `revertSequence`, `cherryPick`,
+ * `cherryPickSequence`, `bisect`, `rebase`, `rebaseInteractive`, `rebaseMerge`,
+ * `applyMailbox`, `applyMailboxOrRebase`.
  */
-export type RepositoryState =  'Clean'|
-'Merge'|
-'Revert'|
-'RevertSequence'|
-'CherryPick'|
-'CherryPickSequence'|
-'Bisect'|
-'Rebase'|
-'RebaseInteractive'|
-'RebaseMerge'|
-'ApplyMailbox'|
-'ApplyMailboxOrRebase';
+export type RepositoryState =  'clean'|
+'merge'|
+'revert'|
+'revertSequence'|
+'cherryPick'|
+'cherryPickSequence'|
+'bisect'|
+'rebase'|
+'rebaseInteractive'|
+'rebaseMerge'|
+'applyMailbox'|
+'applyMailboxOrRebase';
 
 /**
  * Options for revert behavior.
@@ -9245,16 +9245,16 @@ export interface StatusOptions {
 }
 
 /**
- * - `Index` : Only gives status based on HEAD to index comparison, not looking at
+ * - `index` : Only gives status based on HEAD to index comparison, not looking at
  * working directory changes.
- * - `Workdir` : Only gives status based on index to working directory comparison, not
+ * - `workdir` : Only gives status based on index to working directory comparison, not
  * comparing the index to the HEAD.
- * - `IndexAndWorkdi` : The default, this roughly matches `git status --porcelain` regarding
+ * - `indexAndWorkdir` : The default, this roughly matches `git status --porcelain` regarding
  * which files are included and in what order.
  */
-export type StatusShow =  'Index'|
-'Workdir'|
-'IndexAndWorkdir';
+export type StatusShow =  'index'|
+'workdir'|
+'indexAndWorkdir';
 
 /**
  * Submodule ignore values
@@ -9264,15 +9264,15 @@ export type StatusShow =  'Index'|
  * directory when getting the submodule status.
  */
 export type SubmoduleIgnore = /** Use the submodule's configuration */
-'Unspecified'|
+'unspecified'|
 /** Any change or untracked file is considered dirty */
-'None'|
+'none'|
 /** Only dirty if tracked files have changed */
-'Untracked'|
+'untracked'|
 /** Only dirty if HEAD has moved */
-'Dirty'|
+'dirty'|
 /** Never dirty */
-'All';
+'all';
 
 /**
  * Return codes for submodule status.
@@ -9360,27 +9360,27 @@ export type SubmoduleUpdate = /**
  * The default; when a submodule is updated| checkout the new detached
  * HEAD to the submodule directory.
  */
-'Checkout'|
+'checkout'|
 /**
  * Update by rebasing the current checked out branch onto the commit from
  * the superproject.
  */
-'Rebase'|
+'rebase'|
 /**
  * Update by merging the commit in the superproject into the current
  * checkout out branch of the submodule.
  */
-'Merge'|
+'merge'|
 /**
  * Do not update this submodule even when the commit in the superproject
  * is updated.
  */
-'None'|
+'none'|
 /**
  * Not used except as static initializer when we don't want any particular
  * update rule to be specified.
  */
-'Default';
+'default';
 
 /** Options to update a submodule. */
 export interface SubmoduleUpdateOptions {
@@ -9410,13 +9410,13 @@ export declare function traceClear(): void
  * Available tracing levels. When tracing is set to a particular level,
  * callers will be provided tracing at the given level and all lower levels.
  */
-export type TraceLevel =  'None'|
-'Fatal'|
-'Error'|
-'Warn'|
-'Info'|
-'Debug'|
-'Trace';
+export type TraceLevel =  'none'|
+'fatal'|
+'error'|
+'warn'|
+'info'|
+'debug'|
+'trace';
 
 /**
  * Set the global subscriber called when libgit2 produces a tracing message.
@@ -9436,11 +9436,11 @@ export type TraceLevel =  'None'|
 export declare function traceSet(level: TraceLevel, callback: (level: TraceLevel, message: string) => void): void
 
 /**
- * - `PreOrder` : Runs the traversal in pre-order.
- * - `PostOrder` : Runs the traversal in post-order.
+ * - `preOrder` : Runs the traversal in pre-order.
+ * - `postOrder` : Runs the traversal in post-order.
  */
-export type TreeWalkMode =  'PreOrder'|
-'PostOrder';
+export type TreeWalkMode =  'preOrder'|
+'postOrder';
 
 /** Options for adding a worktree. */
 export interface WorktreeAddOptions {
@@ -9474,9 +9474,9 @@ export interface WorktreeLockStatus {
 
 /** Lock Status of a worktree */
 export type WorktreeLockStatusType = /** Worktree is Unlocked */
-'Unlocked'|
+'unlocked'|
 /** Worktree is locked with the optional message */
-'Locked';
+'locked';
 
 /** Options to configure how worktree pruning is performed. */
 export interface WorktreePruneOptions {

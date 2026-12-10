@@ -35,7 +35,7 @@ const refspecs = remote.refspecs();
 console.log(refspecs[0]);
 // For the "+refs/heads/*:refs/remotes/origin/*" Refspec
 // {
-//   "direction": "Fetch",
+//   "direction": "fetch",
 //   "src": "refs/heads/*",
 //   "dst": "refs/remotes/origin/*",
 //   "force": true

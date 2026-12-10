@@ -62,7 +62,7 @@ describe('rebase', () => {
     const rebase = repo.rebase(featureHead, mainHead);
     expect(rebase.len()).toEqual(1n);
     const ids = [o2];
-    const types = ['Pick'];
+    const types = ['pick'];
     let i = 0;
     let op: RebaseOperation | null = null;
     do {
@@ -144,7 +144,7 @@ describe('rebase', () => {
 
     // next operation should apply and produce conflict
     const first = rebase.next();
-    expect(first!.type).toEqual('Pick');
+    expect(first!.type).toEqual('pick');
     expect(first!.id).toEqual(conflictOid);
 
     // conflict expected
@@ -166,7 +166,7 @@ describe('rebase', () => {
 
     // finish rebase
     rebase.finish(sig);
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
 
     // feature tip should be rebased atop main
     const featureTip = repo.getReference('refs/heads/feature').target()!;
@@ -234,7 +234,7 @@ describe('rebase', () => {
     expect(step).not.toBeNull();
 
     rebase.abort(); // abort rebase
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
 
     // feature branch should still point to original (un-rebased) tip
     const featureTipAfterAbort = repo.getReference('refs/heads/feature').target()!;
@@ -314,6 +314,6 @@ describe('rebase', () => {
     } while (op != null);
     resumed.finish(sig);
 
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
   });
 });

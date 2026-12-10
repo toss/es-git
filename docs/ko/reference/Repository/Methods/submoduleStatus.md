@@ -44,7 +44,7 @@ class Repository {
 import { openRepository, submoduleStatusContains, SubmoduleStatus } from 'es-git';
 
 const repo = await openRepository('...');
-const status = repo.submoduleStatus('mysubmodule', 'None');
+const status = repo.submoduleStatus('mysubmodule', 'none');
 
 console.log(
   submoduleStatusContains(status, SubmoduleStatus.InHead | SubmoduleStatus.InIndex)

@@ -18,8 +18,8 @@ class Repository {
     <br>
     <p class="param-description">현재 리포지토리의 상태를 반환해요.</p>
     <p class="param-description">사용 가능한 상태는 다음과 같아요:
-      <code>Clean</code>, <code>Merge</code>, <code>Revert</code>, <code>RevertSequence</code>, <code>CherryPick</code>,<br>
-      <code>CherryPickSequence</code>, <code>Bisect</code>, <code>Rebase</code>, <code>RebaseInteractive</code>, <code>RebaseMerge</code>,<br>
-      <code>ApplyMailbox</code>, <code>ApplyMailboxOrRebase</code>.</p>
+      <code>clean</code>, <code>merge</code>, <code>revert</code>, <code>revertSequence</code>, <code>cherryPick</code>,<br>
+      <code>cherryPickSequence</code>, <code>bisect</code>, <code>rebase</code>, <code>rebaseInteractive</code>, <code>rebaseMerge</code>,<br>
+      <code>applyMailbox</code>, <code>applyMailboxOrRebase</code>.</p>
   </li>
 </ul>

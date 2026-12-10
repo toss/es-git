@@ -6,9 +6,9 @@ use napi_derive::napi;
 use std::ops::Deref;
 use std::path::Path;
 
-#[napi(string_enum)]
-/// - `PreOrder` : Runs the traversal in pre-order.
-/// - `PostOrder` : Runs the traversal in post-order.
+#[napi(string_enum = "camelCase")]
+/// - `preOrder` : Runs the traversal in pre-order.
+/// - `postOrder` : Runs the traversal in post-order.
 pub enum TreeWalkMode {
   PreOrder,
   PostOrder,

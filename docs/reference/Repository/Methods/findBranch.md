@@ -22,7 +22,7 @@ class Repository {
     <span class="param-name">branchType</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">BranchType</span>
     <br>
     <p class="param-description">Branch type to lookup.</p>
-    <p class="param-description">- <code>Local</code> : A local branch not on a remote.<br>- <code>Remote</code> : A branch for a remote.</p>
+    <p class="param-description">- <code>local</code> : A local branch not on a remote.<br>- <code>remote</code> : A branch for a remote.</p>
   </li>
 </ul>
 

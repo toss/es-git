@@ -17,7 +17,7 @@ class Tree {
     <span class="param-name">mode</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">TreeWalkMode</span>
     <br>
     <p class="param-description">A indicator of whether a tree walk should be performed in pre-order or post-order.</p>
-    <p class="param-description">- <code>PreOrder</code> : Runs the traversal in pre-order.<br>- <code>PostOrder</code> : Runs the traversal in post-order.</p>
+    <p class="param-description">- <code>preOrder</code> : Runs the traversal in pre-order.<br>- <code>postOrder</code> : Runs the traversal in post-order.</p>
   </li>
   <li class="param-li param-li-root">
     <span class="param-name">callback</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">(entry: TreeEntry) =&gt; number</span>

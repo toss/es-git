@@ -12,7 +12,7 @@ pub struct WorktreeLockStatus {
   /// Worktree is locked with the optional message
   pub reason: Option<String>,
 }
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 /// Lock Status of a worktree
 pub enum WorktreeLockStatusType {
   /// Worktree is Unlocked

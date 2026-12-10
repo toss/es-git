@@ -184,13 +184,13 @@ class Submodule {
             <span class="param-name">downloadTags</span><span class="param-type">AutotagOption</span>
             <br>
             <p class="param-description">리모트의 태그에 대해 어떻게 동작할지 설정해요(예: 다운로드 중인 개체에 대한 태그를 자동으로 다운로드하거나, 모두 다운로드). 기본값은 태그 자동 추적이에요.</p>
-            <p class="param-description">- <code>Unspecified</code> : 리모트 구성의 설정을 사용<br>- <code>Auto</code> : 이미 다운로드 중인 개체를 가리키는 태그를 서버에 요청<br>- <code>None</code> : refspec을 넘어서는 어떤 태그도 요청하지 않음<br>- <code>All</code> : 모든 태그를 요청</p>
+            <p class="param-description">- <code>unspecified</code> : 리모트 구성의 설정을 사용<br>- <code>auto</code> : 이미 다운로드 중인 개체를 가리키는 태그를 서버에 요청<br>- <code>none</code> : refspec을 넘어서는 어떤 태그도 요청하지 않음<br>- <code>all</code> : 모든 태그를 요청</p>
           </li>
           <li class="param-li">
             <span class="param-name">followRedirects</span><span class="param-type">RemoteRedirect</span>
             <br>
             <p class="param-description">리모트 리디렉션 설정(다른 호스트로의 리디렉션 허용 여부) 설정. 기본적으로 git은 초기 요청(<code>/info/refs</code>)에서는 리디렉션을 따르지만 이후 요청에서는 따르지 않아요.</p>
-            <p class="param-description">- <code>None</code> : fetch 또는 push의 어떤 단계에서도 오프사이트 리디렉션을 따르지 않음<br>- <code>Initial</code> : 초기 요청에서만 오프사이트 리디렉션을 허용. 기본값<br>- <code>All</code> : fetch 또는 push의 모든 단계에서 리디렉션을 허용</p>
+            <p class="param-description">- <code>none</code> : fetch 또는 push의 어떤 단계에서도 오프사이트 리디렉션을 따르지 않음<br>- <code>initial</code> : 초기 요청에서만 오프사이트 리디렉션을 허용. 기본값<br>- <code>all</code> : fetch 또는 push의 모든 단계에서 리디렉션을 허용</p>
           </li>
           <li class="param-li">
             <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
@@ -213,7 +213,7 @@ class Submodule {
             <span class="param-name">prune</span><span class="param-type">FetchPrune</span>
             <br>
             <p class="param-description">fetch 이후 prune 수행 여부 설정</p>
-            <p class="param-description">- <code>Unspecified</code> : 구성의 설정을 사용<br>- <code>On</code> : prune을 강제로 켬<br>- <code>Off</code> : prune을 강제로 끔</p>
+            <p class="param-description">- <code>unspecified</code> : 구성의 설정을 사용<br>- <code>on</code> : prune을 강제로 켬<br>- <code>off</code> : prune을 강제로 끔</p>
           </li>
         </ul>
       </li>

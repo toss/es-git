@@ -32,7 +32,7 @@ import { cloneRepository } from 'es-git';
 const cloneWithSshAgent = await cloneRepository('git@github.com:toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'SSHKeyFromAgent',
+      type: 'sshKeyFromAgent',
     },
   },
 });
@@ -41,7 +41,7 @@ const cloneWithSshAgent = await cloneRepository('git@github.com:toss/es-git', '.
 const cloneWithSshKeyFromPath = await cloneRepository('git@github.com:toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'SSHKeyFromPath',
+      type: 'sshKeyFromPath',
       privateKeyPath: '/path/to/ssh/private/key',
     },
   },
@@ -51,7 +51,7 @@ const cloneWithSshKeyFromPath = await cloneRepository('git@github.com:toss/es-gi
 const cloneWithSshKey = await cloneRepository('git@github.com:toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'SSHKey',
+      type: 'sshKey',
       privateKey: 'MY_PRIVATE_SSH_KEY',
     },
   },
@@ -61,7 +61,7 @@ const cloneWithSshKey = await cloneRepository('git@github.com:toss/es-git', '.',
 const cloneWithPlain = await cloneRepository('https://github.com/toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'Plain',
+      type: 'plain',
       password: 'MY_PASSWORD',
     },
   },
@@ -69,7 +69,7 @@ const cloneWithPlain = await cloneRepository('https://github.com/toss/es-git', '
 ```
 
 GitHub [개인용 액세스 토큰](https://docs.github.com/ko/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
-을 사용중이라면, "Plain" 유형의 `credential` 옵션을 지정해 비공개 리포지토리를 클론받을 수 있어요.
+을 사용중이라면, "plain" 유형의 `credential` 옵션을 지정해 비공개 리포지토리를 클론받을 수 있어요.
 
 ```ts
 import { cloneRepository } from 'es-git';
@@ -77,7 +77,7 @@ import { cloneRepository } from 'es-git';
 const repo = await cloneRepository('https://github.com/<owner>/<repo>', '.', {
   fetch: {
     credential: {
-      type: 'Plain',
+      type: 'plain',
       password: '<personal access token>',
     },
   },

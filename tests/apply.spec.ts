@@ -19,7 +19,7 @@ describe('apply', () => {
 
     const diff = repo.diffTreeToTree(headTree, treeId);
     repo.checkoutHead({ force: true });
-    repo.apply(diff, 'WorkDir');
+    repo.apply(diff, 'workdir');
 
     const content = await fs.readFile(path.join(p, 'A'), 'utf-8');
     expect(content).toEqual('A modified');
@@ -39,7 +39,7 @@ describe('apply', () => {
 
     const diff = repo.diffTreeToTree(headTree, treeId);
     repo.checkoutHead({ force: true });
-    repo.apply(diff, 'WorkDir', { check: true });
+    repo.apply(diff, 'workdir', { check: true });
 
     const content = await fs.readFile(path.join(p, 'A'), 'utf-8');
     expect(content).not.toEqual('A modified');

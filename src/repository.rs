@@ -7,10 +7,10 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::path::Path;
 
-#[napi(string_enum)]
-/// Available states are `Clean`, `Merge`, `Revert`, `RevertSequence`, `CherryPick`,
-/// `CherryPickSequence`, `Bisect`, `Rebase`, `RebaseInteractive`, `RebaseMerge`,
-/// `ApplyMailbox`, `ApplyMailboxOrRebase`.
+#[napi(string_enum = "camelCase")]
+/// Available states are `clean`, `merge`, `revert`, `revertSequence`, `cherryPick`,
+/// `cherryPickSequence`, `bisect`, `rebase`, `rebaseInteractive`, `rebaseMerge`,
+/// `applyMailbox`, `applyMailboxOrRebase`.
 pub enum RepositoryState {
   Clean,
   Merge,
@@ -331,9 +331,9 @@ impl Repository {
   /// import { openRepository } from 'es-git';
   ///
   /// const repo = await openRepository('./repo');
-  /// console.log(repo.state()); // e.g., 'Clean'
-  /// // After a revert/merge/cherry-pick, state can be 'Revert'/'Merge' etc.
-  /// // Use repo.cleanupState() to return to 'Clean' when done handling.
+  /// console.log(repo.state()); // e.g., 'clean'
+  /// // After a revert/merge/cherry-pick, state can be 'revert'/'merge' etc.
+  /// // Use repo.cleanupState() to return to 'clean' when done handling.
   /// ```
   pub fn state(&self) -> RepositoryState {
     self.inner.state().into()
@@ -541,7 +541,7 @@ impl Repository {
   ///
   /// const repo = await openRepository('./repo');
   /// // After revert or merge operations:
-  /// if (repo.state() !== 'Clean') {
+  /// if (repo.state() !== 'clean') {
   ///   repo.cleanupState();
   /// }
   /// ```
@@ -848,7 +848,7 @@ impl Task for CloneRepositoryTask {
 /// const repo = await cloneRepository('git@github.com:toss/es-git', '.', {
 ///   fetch: {
 ///     credential: {
-///       type: 'SSHKeyFromAgent',
+///       type: 'sshKeyFromAgent',
 ///     },
 ///   },
 /// });

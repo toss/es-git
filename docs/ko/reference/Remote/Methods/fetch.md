@@ -99,10 +99,10 @@ class Remote {
             <br>
             <p class="param-description">태그 다운로드 방식을 설정해요.</p>
             <p class="param-description">
-              - <code>Unspecified</code> : 리모트 설정을 따름<br>
-              - <code>Auto</code> : 다운로드하는 개체에 연결된 태그만 가져옴 (기본값)<br>
-              - <code>None</code> : refspec에서 지정된 태그 외에는 가져오지 않음<br>
-              - <code>All</code> : 모든 태그를 가져옴
+              - <code>unspecified</code> : 리모트 설정을 따름<br>
+              - <code>auto</code> : 다운로드하는 개체에 연결된 태그만 가져옴 (기본값)<br>
+              - <code>none</code> : refspec에서 지정된 태그 외에는 가져오지 않음<br>
+              - <code>all</code> : 모든 태그를 가져옴
             </p>
           </li>
           <li class="param-li">
@@ -110,9 +110,9 @@ class Remote {
             <br>
             <p class="param-description">리모트 리디렉션(다른 URL로 이동) 허용 여부를 설정해요.</p>
             <p class="param-description">
-              - <code>None</code> : 어떤 경우에도 리디렉션을 따르지 않음<br>
-              - <code>Initial</code> : 초기 요청(<code>/info/refs</code>)에서만 리디렉션 허용 (기본값)<br>
-              - <code>All</code> : 모든 요청에서 리디렉션 허용
+              - <code>none</code> : 어떤 경우에도 리디렉션을 따르지 않음<br>
+              - <code>initial</code> : 초기 요청(<code>/info/refs</code>)에서만 리디렉션 허용 (기본값)<br>
+              - <code>all</code> : 모든 요청에서 리디렉션 허용
             </p>
           </li>
           <li class="param-li">
@@ -143,9 +143,9 @@ class Remote {
             <br>
             <p class="param-description">fetch 이후 불필요한 브랜치를 정리(prune)할지 설정해요.</p>
             <p class="param-description">
-              - <code>Unspecified</code> : 설정값을 따름<br>
-              - <code>On</code> : 정리를 강제 수행<br>
-              - <code>Off</code> : 정리를 강제 비활성화
+              - <code>unspecified</code> : 설정값을 따름<br>
+              - <code>on</code> : 정리를 강제 수행<br>
+              - <code>off</code> : 정리를 강제 비활성화
             </p>
           </li>
         </ul>

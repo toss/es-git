@@ -27,7 +27,7 @@ const refspecs = remote.refspecs();
 console.log(refspecs[0]);
 // For the "+refs/heads/*:refs/remotes/origin/*" Refspec
 // {
-//   "direction": "Fetch",
+//   "direction": "fetch",
 //   "src": "refs/heads/*",
 //   "dst": "refs/remotes/origin/*",
 //   "force": true
@@ -75,7 +75,7 @@ a GitHub [Personal Access Token](https://docs.github.com/en/authentication/keepi
 ```ts
 await remote.push(['refs/heads/main:refs/heads/other'], {
   credential: {
-    type: 'Plain',
+    type: 'plain',
     password: '<personal access token>',
   },
 });

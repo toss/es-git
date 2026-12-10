@@ -5,12 +5,12 @@ use crate::tree::Tree;
 use napi_derive::napi;
 
 #[derive(Debug, Copy, Clone)]
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 /// Possible application locations for git_apply
 /// see <https://libgit2.org/libgit2/#HEAD/type/git_apply_options>
 pub enum ApplyLocation {
   /// Apply the patch to the workdir
-  WorkDir,
+  Workdir,
   /// Apply the patch to the index
   Index,
   /// Apply the patch to both the working directory and the index
@@ -22,7 +22,7 @@ impl From<ApplyLocation> for git2::ApplyLocation {
     match value {
       ApplyLocation::Both => Self::Both,
       ApplyLocation::Index => Self::Index,
-      ApplyLocation::WorkDir => Self::WorkDir,
+      ApplyLocation::Workdir => Self::WorkDir,
     }
   }
 }

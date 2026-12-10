@@ -54,7 +54,7 @@ describe('Repository', () => {
   it('clone from remote', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
     const p = await makeTmpDir('clone');
     const repo = await cloneRepository('https://github.com/seokju-na/dummy-repo', p);
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
   });
 
   it('clone from remote with callbacks', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
@@ -78,7 +78,7 @@ describe('Repository', () => {
     const ref = repo.head();
     expect(ref.name()).toEqual('refs/heads/main');
     expect(ref.shorthand()).toEqual('main');
-    expect(ref.type()).toEqual('Direct');
+    expect(ref.type()).toEqual('direct');
     expect(ref.target()).toEqual('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
     expect(ref.isBranch()).toBe(true);
     expect(ref.symbolicTarget()).toBeNull();
@@ -91,7 +91,7 @@ describe('Repository', () => {
     const ref = repo.head();
     expect(ref.name()).toEqual('refs/heads/other');
     expect(ref.shorthand()).toEqual('other');
-    expect(ref.type()).toEqual('Direct');
+    expect(ref.type()).toEqual('direct');
     expect(ref.target()).toEqual('b580e5f5030f508a3658a4155f44cdd9754950c5');
     expect(ref.isBranch()).toBe(true);
     expect(ref.symbolicTarget()).toBeNull();

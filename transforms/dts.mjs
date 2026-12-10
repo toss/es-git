@@ -165,31 +165,31 @@ function transformCredentialUnion(source, j) {
         declaration: j.tsTypeAliasDeclaration.from({
           id: j.identifier('Credential'),
           typeAnnotation: j.tsUnionType([
-            // Default
+            // default
             j.tsTypeLiteral.from({
               members: [
                 j.tsPropertySignature(
                   j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('Default')))
+                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('default')))
                 ),
               ],
             }),
-            // SSHKeyFromAgent
+            // sshKeyFromAgent
             j.tsTypeLiteral.from({
               members: [
                 j.tsPropertySignature(
                   j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('SSHKeyFromAgent')))
+                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('sshKeyFromAgent')))
                 ),
                 j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
               ],
             }),
-            // SSHKeyFromPath
+            // sshKeyFromPath
             j.tsTypeLiteral.from({
               members: [
                 j.tsPropertySignature(
                   j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('SSHKeyFromPath')))
+                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('sshKeyFromPath')))
                 ),
                 j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
                 j.tsPropertySignature(j.identifier('publicKeyPath'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
@@ -197,12 +197,12 @@ function transformCredentialUnion(source, j) {
                 j.tsPropertySignature(j.identifier('passphrase'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
               ],
             }),
-            // SSHKey
+            // sshKey
             j.tsTypeLiteral.from({
               members: [
                 j.tsPropertySignature(
                   j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('SSHKey')))
+                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('sshKey')))
                 ),
                 j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
                 j.tsPropertySignature(j.identifier('publicKey'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
@@ -210,12 +210,12 @@ function transformCredentialUnion(source, j) {
                 j.tsPropertySignature(j.identifier('passphrase'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
               ],
             }),
-            // Plain
+            // plain
             j.tsTypeLiteral.from({
               members: [
                 j.tsPropertySignature(
                   j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('Plain')))
+                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('plain')))
                 ),
                 j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
                 j.tsPropertySignature(j.identifier('password'), j.tsTypeAnnotation(j.tsStringKeyword())),

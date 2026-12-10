@@ -46,6 +46,10 @@ function sidebar(): DefaultTheme.Sidebar {
           link: '/performance',
         },
         {
+          text: 'Migrating to 1.0',
+          link: '/migration/1.0',
+        },
+        {
           text: 'Usage',
           items: [
             { text: 'Repository', link: '/usage/repository' },

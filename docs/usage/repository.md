@@ -32,7 +32,7 @@ import { cloneRepository } from 'es-git';
 const cloneWithSshAgent = await cloneRepository('git@github.com:toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'SSHKeyFromAgent',
+      type: 'sshKeyFromAgent',
     },
   },
 });
@@ -41,7 +41,7 @@ const cloneWithSshAgent = await cloneRepository('git@github.com:toss/es-git', '.
 const cloneWithSshKeyFromPath = await cloneRepository('git@github.com:toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'SSHKeyFromPath',
+      type: 'sshKeyFromPath',
       privateKeyPath: '/path/to/ssh/private/key',
     },
   },
@@ -51,7 +51,7 @@ const cloneWithSshKeyFromPath = await cloneRepository('git@github.com:toss/es-gi
 const cloneWithSshKey = await cloneRepository('git@github.com:toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'SSHKey',
+      type: 'sshKey',
       privateKey: 'MY_PRIVATE_SSH_KEY',
     },
   },
@@ -61,14 +61,14 @@ const cloneWithSshKey = await cloneRepository('git@github.com:toss/es-git', '.',
 const cloneWithPlain = await cloneRepository('https://github.com/toss/es-git', '.', {
   fetch: {
     credential: {
-      type: 'Plain',
+      type: 'plain',
       password: 'MY_PASSWORD',
     },
   },
 });
 ```
 
-If you're using a GitHub [Personal Access Token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), you can clone private repositories by specifying the `Plain` credential type.
+If you're using a GitHub [Personal Access Token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens), you can clone private repositories by specifying the `plain` credential type.
 
 ```ts
 import { cloneRepository } from 'es-git';
@@ -76,7 +76,7 @@ import { cloneRepository } from 'es-git';
 const repo = await cloneRepository('https://github.com/<owner>/<repo>', '.', {
   fetch: {
     credential: {
-      type: 'Plain',
+      type: 'plain',
       password: '<personal access token>',
     },
   },

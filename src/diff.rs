@@ -46,18 +46,18 @@ pub fn diff_flags_contains(source: u32, target: u32) -> bool {
   )
 }
 
-#[napi(string_enum)]
-/// - `Unmodified` : No changes.
-/// - `Added` : Entry does not exist in an old version.
-/// - `Deleted` : Entry does not exist in a new version.
-/// - `Modified` : Entry content changed between old and new.
-/// - `Renamed` : Entry was renamed between old and new.
-/// - `Copied` : Entry was copied from another old entry.
-/// - `Ignored` : Entry is ignored item in workdir.
-/// - `Untracked` : Entry is untracked item in workdir.
-/// - `Typechange` : Type of entry changed between old and new.
-/// - `Unreadable` : Entry is unreadable.
-/// - `Conflicted` : Entry in the index is conflicted.
+#[napi(string_enum = "camelCase")]
+/// - `unmodified` : No changes.
+/// - `added` : Entry does not exist in an old version.
+/// - `deleted` : Entry does not exist in a new version.
+/// - `modified` : Entry content changed between old and new.
+/// - `renamed` : Entry was renamed between old and new.
+/// - `copied` : Entry was copied from another old entry.
+/// - `ignored` : Entry is ignored item in workdir.
+/// - `untracked` : Entry is untracked item in workdir.
+/// - `typechange` : Type of entry changed between old and new.
+/// - `unreadable` : Entry is unreadable.
+/// - `conflicted` : Entry in the index is conflicted.
 pub enum DeltaType {
   Unmodified,
   Added,
@@ -108,16 +108,16 @@ impl From<DeltaType> for git2::Delta {
   }
 }
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 #[derive(Default)]
 /// Possible output formats for diff data.
 ///
-/// - `Patch`: Full `git diff` (default)
-/// - `PatchHeader` : Just the headers of the patch
-/// - `Raw` : Like `git diff --raw` the headers of the patch
-/// - `NameOnly` : Like `git diff --name-only`
-/// - `NameStatus` : Like `git diff --name-status`
-/// - `PatchId` : `git diff` as used by `git patch-id`
+/// - `patch`: Full `git diff` (default)
+/// - `patchHeader` : Just the headers of the patch
+/// - `raw` : Like `git diff --raw` the headers of the patch
+/// - `nameOnly` : Like `git diff --name-only`
+/// - `nameStatus` : Like `git diff --name-status`
+/// - `patchId` : `git diff` as used by `git patch-id`
 pub enum DiffFormat {
   #[default]
   Patch,
@@ -594,7 +594,7 @@ impl DiffDelta {
   }
 }
 
-#[napi(string_enum)]
+#[napi(string_enum = "camelCase")]
 /// Valid modes for index and tree entries.
 pub enum FileMode {
   Unreadable,
@@ -650,7 +650,7 @@ impl DiffFile {
   /// Returns the Oid of this item.
   ///
   /// If this entry represents an absent side of a diff (e.g. the `oldFile`
-  /// of a `Added` delta), then the oid returned will be zeroes.
+  /// of an `added` delta), then the oid returned will be zeroes.
   ///
   /// @category Diff/DiffFile
   /// @signature
@@ -778,7 +778,7 @@ pub struct DiffOptions {
   pub recurse_untracked_dirs: Option<bool>,
   /// Flag indicating whether unmodified files are in the diff.
   pub include_unmodified: Option<bool>,
-  /// If enabled, then Typechange delta records are generated.
+  /// If enabled, then `typechange` delta records are generated.
   pub include_typechange: Option<bool>,
   /// Event with `includeTypechange`, the tree returned generally shows a
   /// deleted blob. This flag correctly labels the tree transitions as a

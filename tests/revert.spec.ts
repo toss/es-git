@@ -42,7 +42,7 @@ describe('revert', () => {
     expect(content).toBe('initial content');
 
     repo.cleanupState();
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
   });
 
   it('revert with options', async () => {
@@ -195,16 +195,16 @@ describe('revert', () => {
       parents: [firstOid],
     });
 
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
 
     const commitToRevert = repo.getCommit(secondOid);
     repo.revert(commitToRevert);
 
     repo.cleanupState();
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
 
     repo.cleanupState();
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
   });
 
   it('revert keeps HEAD unchanged', async () => {
@@ -632,9 +632,9 @@ describe('revert', () => {
 
     const content = await fs.readFile(path.join(p, 'dry.txt'), 'utf-8');
     expect(content).toBe('v2');
-    expect(repo.state()).toBe('Revert');
+    expect(repo.state()).toBe('revert');
     repo.cleanupState();
-    expect(repo.state()).toBe('Clean');
+    expect(repo.state()).toBe('clean');
   });
 
   // revertCommit usage

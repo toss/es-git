@@ -22,7 +22,7 @@ class Repository {
         <span class="param-name">type</span><span class="param-type">BranchType</span>
         <br>
         <p class="param-description">필터할 브랜치 유형이에요.</p>
-        <p class="param-description">- <code>Local</code> : 원격에 없는 로컬 브랜치에요.<br>- <code>Remote</code> : 원격 브랜치에요.</p>
+        <p class="param-description">- <code>local</code> : 원격에 없는 로컬 브랜치에요.<br>- <code>remote</code> : 원격 브랜치에요.</p>
       </li>
     </ul>
   </li>
@@ -46,7 +46,7 @@ import { openRepository } from 'es-git';
 const repo = await openRepository('/path/to/repo');
 
 for (const branch of repo.branches()) {
-  console.log(branch.type); // "Local"
+  console.log(branch.type); // "local"
   console.log(branch.name); // "main"
 }
 ```
