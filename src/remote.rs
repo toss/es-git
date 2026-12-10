@@ -224,7 +224,8 @@ impl CredentialOption {
           attempts += 1;
           if attempts > MAX_CREDENTIAL_ATTEMPTS {
             return Err(credential_error(format!(
-              "credential callback was called {MAX_CREDENTIAL_ATTEMPTS} times for {url} without a successful authentication; giving up"
+              "credential callback was called {MAX_CREDENTIAL_ATTEMPTS} times for {} without a successful authentication; giving up",
+              without_userinfo(url)
             )));
           }
           request_credential(callback, url, username_from_url, allowed)
@@ -271,9 +272,12 @@ fn request_credential(
       }
     }
   };
-  let cred = answer
-    .map_err(credential_error)?
-    .ok_or_else(|| credential_error(format!("credential callback returned no credential for {url}")))?;
+  let cred = answer.map_err(credential_error)?.ok_or_else(|| {
+    credential_error(format!(
+      "credential callback returned no credential for {}",
+      without_userinfo(url)
+    ))
+  })?;
   if !allowed.intersects(cred.r#type.to_git2()) {
     if allowed.contains(git2::CredentialType::USERNAME) {
       return git2::Cred::username(cred.username.as_deref().unwrap_or("git"));
@@ -287,8 +291,9 @@ fn request_credential(
       false => format!("only {}", accepted.join(", ")),
     };
     return Err(credential_error(format!(
-      "credential callback returned a {:?} credential, but {url} accepts {accepted}",
-      cred.r#type
+      "credential callback returned a {:?} credential, but {} accepts {accepted}",
+      cred.r#type,
+      without_userinfo(url)
     )));
   }
   if let Some(field) = missing_required_field(&cred) {
@@ -391,7 +396,28 @@ fn to_credential_answer(value: Unknown) -> CredentialAnswer {
     Ok(ValueType::Null | ValueType::Undefined) => Ok(None),
     _ => unsafe { Credential::from_napi_value(value.value().env, value.raw()) }
       .map(Some)
-      .map_err(|e| format!("credential callback returned an invalid credential: {}", e.reason)),
+      .map_err(|e| invalid_credential_message(&e.reason)),
+  }
+}
+
+/// Name the offending field without the napi reason, which quotes the value and may hold a secret.
+fn invalid_credential_message(reason: &str) -> String {
+  match reason.rsplit_once(" on Credential.") {
+    Some((_, field)) => format!("credential callback returned an invalid credential: invalid value for `{field}`"),
+    None => "credential callback returned an invalid credential".to_string(),
+  }
+}
+
+/// The URL with its `user:password@` part removed, for error messages.
+fn without_userinfo(url: &str) -> String {
+  let Some((scheme, rest)) = url.split_once("://") else {
+    return url.to_string();
+  };
+  let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+  let path = rest.strip_prefix(authority).unwrap_or_default();
+  match authority.rsplit_once('@') {
+    Some((_, host)) => format!("{scheme}://{host}{path}"),
+    None => url.to_string(),
   }
 }
 
@@ -420,7 +446,9 @@ fn clear_pending_exception(raw_env: napi::sys::napi_env) {
 }
 
 fn credential_error(message: impl AsRef<str>) -> git2::Error {
-  git2::Error::new(git2::ErrorCode::Auth, git2::ErrorClass::Callback, message.as_ref())
+  // git2 turns the message into a C string with `unwrap()`, and a panic there aborts the process.
+  let message = message.as_ref().replace('\0', "\\0");
+  git2::Error::new(git2::ErrorCode::Auth, git2::ErrorClass::Callback, message)
 }
 
 #[napi(object)]

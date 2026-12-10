@@ -114,6 +114,15 @@ describe('credential callback', () => {
         },
       })
     ).rejects.toThrow(/credential callback threw: no token/);
+    await expect(
+      cloneRepository(`${server.url}/repo.git`, await makeTmpDir('clone'), {
+        fetch: {
+          credential: () => {
+            throw 'no\0token';
+          },
+        },
+      })
+    ).rejects.toThrow(/credential callback threw: no\\0token/);
   });
 
   it('aborts when the thrown or rejected value cannot be turned into a string', async () => {
@@ -154,6 +163,22 @@ describe('credential callback', () => {
         fetch: { credential: () => ({ type: 'Unknown' }) as any },
       })
     ).rejects.toThrow(/credential callback returned an invalid credential/);
+  });
+
+  it.each([
+    ['returns no credential', () => null],
+    ['returns a type the remote does not accept', () => ({ type: 'SSHKeyFromAgent' })],
+    ['keeps returning a rejected credential', () => ({ type: 'Plain', username: 'bob', password: 'wrong' })],
+    ['returns a password of the wrong type', () => ({ type: 'Plain', username: 'bob', password: 987654 })],
+  ])('keeps secrets out of the error when the callback %s', async (_, credential) => {
+    const server = await createRejectingServer();
+    const url = `${server.url.replace('http://', 'http://bob:hunter2@')}/repo.git`;
+    const error = await cloneRepository(url, await makeTmpDir('clone'), {
+      fetch: { credential: credential as any },
+    }).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/credential callback/);
+    expect((error as Error).message).not.toMatch(/hunter2|987654/);
   });
 
   it('gives up after 10 rejected credentials', async () => {
