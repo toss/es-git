@@ -117,10 +117,10 @@ const diff = repo.diffTreeToWorkdirWithIndex(headTree);
 diff.findSimilar({ renames: true });
 
 for (const delta of diff.deltas()) {
-  if (detla.status() === 'Renamed') {
+  if (delta.status() === 'Renamed') {
     const status = delta.status().toUpperCase();
-    const oldPath = detla.oldFile().path();
-    const newPath = detla.newFile().path();
+    const oldPath = delta.oldFile().path();
+    const newPath = delta.newFile().path();
     console.log(`[${status}] ${oldPath} -> ${newPath}`);
   }
 }
