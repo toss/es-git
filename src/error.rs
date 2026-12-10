@@ -10,6 +10,8 @@ pub enum Error {
   InvalidTime,
   #[error("signature not found")]
   SignatureNotFound,
+  #[error("invalid signature: {0}")]
+  InvalidSignature(String),
 }
 
 impl From<Error> for napi::Error {
@@ -20,6 +22,7 @@ impl From<Error> for napi::Error {
       Error::Utf8Error(e) => napi::Error::new(napi::Status::GenericFailure, format!("utf8 error: {e}")),
       Error::InvalidTime => napi::Error::new(napi::Status::GenericFailure, format!("{value}")),
       Error::SignatureNotFound => napi::Error::new(napi::Status::GenericFailure, format!("{value}")),
+      Error::InvalidSignature(_) => napi::Error::new(napi::Status::InvalidArg, format!("{value}")),
     }
   }
 }

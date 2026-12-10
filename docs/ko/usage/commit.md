@@ -46,9 +46,9 @@ const index = repo.index();
 const treeOid = index.writeTree();
 const tree = repo.getTree(treeOid);
 
-const timeOptions = { timestamp: Math.floor(Date.now() / 1000), offset: 0 };
-const author = { name: 'Seokju Na', email: 'seokju.me@toss.im', timeOptions };
-const committer = { name: 'Seokju Na', email: 'seokju.me@toss.im', timeOptions };
+const timestamp = Math.floor(Date.now() / 1000);
+const author = { name: 'Seokju Na', email: 'seokju.me@toss.im', timestamp };
+const committer = { name: 'Seokju Na', email: 'seokju.me@toss.im', timestamp };
 const parents = [repo.head().target()!];
 const message = 'signed commit';
 
@@ -66,7 +66,7 @@ const oid = repo.commit(tree, message, {
 });
 ```
 
-`commit()`은 서명을 첨부하기 전에 서명되지 않은 커밋 내용을 다시 만들어요. 두 메서드에 같은 트리, 메시지, 작성자, 커미터, 부모 커밋을 전달해야 해요. 위 예제처럼 작성자와 커미터의 `timeOptions`를 모두 고정하세요. 타임스탬프를 지정하지 않으면 호출할 때마다 현재 시간을 사용하므로 서로 다른 바이트가 만들어질 수 있어요. `commitCreateBuffer()`가 반환한 UTF-8 바이트를 그대로 서명하고, 공백이나 줄바꿈을 변경하지 마세요.
+`commit()`은 서명을 첨부하기 전에 서명되지 않은 커밋 내용을 다시 만들어요. 두 메서드에 같은 트리, 메시지, 작성자, 커미터, 부모 커밋을 전달해야 해요. 위 예제처럼 작성자와 커미터의 `timestamp`를 모두 고정하세요. 타임스탬프를 지정하지 않으면 호출할 때마다 현재 시간을 사용하므로 서로 다른 바이트가 만들어질 수 있어요. `commitCreateBuffer()`가 반환한 UTF-8 바이트를 그대로 서명하고, 공백이나 줄바꿈을 변경하지 마세요.
 
 서명은 Git의 기본 `gpgsig` 필드에 저장돼요. 두 서명 커밋 메서드는 전달된 서명이 LF(`\n`)로 끝나면 마지막 LF 하나를 제거해요. GPG 출력의 마지막 줄바꿈 때문에 저장된 헤더에 빈 줄이 추가되는 것을 막기 위해서예요. 커밋 내용은 변경하지 않아요. libgit2는 서명을 암호학적으로 검증하지 않으므로, 서명을 저장하거나 추출하는 데 성공해도 유효한 서명이라는 뜻은 아니에요.
 

@@ -1,5 +1,5 @@
 use crate::repository::Repository;
-use crate::signature::{Signature, SignaturePayload};
+use crate::signature::SignaturePayload;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::ops::Deref;
@@ -428,12 +428,7 @@ impl Repository {
   pub fn stash_save(&mut self, options: Option<StashSaveOptions>) -> crate::Result<String> {
     let options = options.unwrap_or_default();
 
-    let stasher = options
-      .stasher
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let stasher = self.resolve_signature(options.stasher)?;
 
     let mut flags = git2::StashFlags::empty();
     if options.include_untracked.unwrap_or(false) {

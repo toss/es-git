@@ -1,56 +1,20 @@
 # createSignature
 
-Create a new action signature.
+Create a signature from a payload, filling in the defaults.
 
 ## Signature
 
 ```ts
-function createSignature(
-  name: string,
-  email: string,
-  timeOptions?: SignatureTimeOptions | null | undefined,
-): Signature;
+function createSignature(payload: SignaturePayload): Signature;
 ```
 
 ### Parameters
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">name</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+    <span class="param-name">payload</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">SignaturePayload</span>
     <br>
-    <p class="param-description">Name on the signature.</p>
-  </li>
-  <li class="param-li param-li-root">
-    <span class="param-name">email</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
-    <br>
-    <p class="param-description">Email on the signature.</p>
-  </li>
-  <li class="param-li param-li-root">
-    <span class="param-name">timeOptions</span><span class="param-type">null | SignatureTimeOptions</span>
-    <br>
-    <p class="param-description">Time options for signature.</p>
-    <ul class="param-ul">
-      <li class="param-li">
-        <span class="param-name">offset</span><span class="param-type">number</span>
-        <br>
-        <p class="param-description">Timezone offset, in minutes</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-        <br>
-        <p class="param-description">Time in seconds, from epoch</p>
-      </li>
-    </ul>
-  </li>
-</ul>
-
-### Returns
-
-<ul class="param-ul">
-  <li class="param-li param-li-root">
-    <span class="param-type">Signature</span>
-    <br>
-    <p class="param-description"></p>
+    <p class="param-description">Name, email and optional time of the signature.</p>
     <ul class="param-ul">
       <li class="param-li">
         <span class="param-name">email</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
@@ -63,11 +27,58 @@ function createSignature(
         <p class="param-description">Name on the signature.</p>
       </li>
       <li class="param-li">
-        <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
+        <span class="param-name">offset</span><span class="param-type">number</span>
         <br>
-        <p class="param-description">Time in seconds, from epoch</p>
+        <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to <code>0</code>.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">timestamp</span><span class="param-type">number</span>
+        <br>
+        <p class="param-description">Seconds since the Unix epoch (UTC). Must be an integer from <code>0</code> to <code>4294967295</code>. Defaults to the current time.</p>
       </li>
     </ul>
+  </li>
+</ul>
+
+### Returns
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Signature</span>
+    <br>
+    <p class="param-description">The signature, with  <code>timestamp</code>  defaulting to the current time and  <code>offset</code>  to  <code>0</code> .</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">email</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+        <br>
+        <p class="param-description">Email on the signature.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">name</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+        <br>
+        <p class="param-description">Name on the signature.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">offset</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
+        <br>
+        <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
+        <br>
+        <p class="param-description">Seconds since the Unix epoch (UTC).</p>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">If  <code>timestamp</code>  is not an integer from  <code>0</code>  to  <code>4294967295</code> , or  <code>offset</code>  is not an integer from  <code>-899</code>  to  <code>899</code> .</p>
   </li>
 </ul>
 
@@ -76,8 +87,10 @@ function createSignature(
 ```ts
 import { createSignature } from 'es-git';
 
-const author = createSignature(
-  'Seokju Na',
-  'seokju.me@toss.im',
-);
+const author = createSignature({
+  name: 'Seokju Na',
+  email: 'seokju.me@toss.im',
+  timestamp: 1734280068,
+  offset: 540,
+});
 ```

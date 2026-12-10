@@ -71,21 +71,14 @@ class Repository {
             <p class="param-description">태그 작성자의 이름이에요.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">timeOptions</span><span class="param-type">SignatureTimeOptions</span>
+            <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <p class="param-description">시간 설정 옵션이에요.</p>
-            <ul class="param-ul">
-              <li class="param-li">
-                <span class="param-name">offset</span><span class="param-type">number</span>
-                <br>
-                <p class="param-description">시간대 오프셋(분 단위)이에요.</p>
-              </li>
-              <li class="param-li">
-                <span class="param-name">timestamp</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
-                <br>
-                <p class="param-description">Unix epoch(초 단위) 기준의 시간이에요.</p>
-              </li>
-            </ul>
+            <p class="param-description">UTC 기준 동쪽으로 앞선 시간대 오프셋(분 단위)이에요. 예를 들어 <code>+09:00</code>은 <code>540</code>, <code>-05:00</code>은 <code>-300</code>이에요. <code>-899</code>부터 <code>899</code>(<code>-14:59</code>부터 <code>+14:59</code>)까지의 정수여야 해요. 기본값은 <code>0</code>이에요.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Unix epoch(UTC) 기준 초 단위 시간이에요. <code>0</code>부터 <code>4294967295</code>까지의 정수여야 해요. 기본값은 현재 시각이에요.</p>
           </li>
         </ul>
       </li>

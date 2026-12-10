@@ -1,17 +1,27 @@
 use napi_derive::napi;
+use std::ops::RangeInclusive;
+
+/// libgit2 reads a stored offset back as `0` unless its hours are at most 14 and its minutes at most 59.
+const MAX_OFFSET_MINUTES: f64 = (14 * 60 + 59) as f64;
+const OFFSET_RANGE: RangeInclusive<f64> = -MAX_OFFSET_MINUTES..=MAX_OFFSET_MINUTES;
+/// libgit2 writes the timestamp as an unsigned 32-bit integer.
+const TIMESTAMP_RANGE: RangeInclusive<f64> = 0.0..=u32::MAX as f64;
 
 #[napi(object)]
 #[derive(Clone)]
-/// A Signature is used to indicate authorship of various actions throughout the
-/// library.
-/// Signatures contain a name, email, and timestamp.
+/// A signature read from the repository: who performed an action and when.
+///
+/// Every `Signature` is also a valid `SignaturePayload`, so a signature read from
+/// one object can be passed as-is to write another with the same time and offset.
 pub struct Signature {
   /// Name on the signature.
   pub name: String,
   /// Email on the signature.
   pub email: String,
-  /// Time in seconds, from epoch
+  /// Seconds since the Unix epoch (UTC).
   pub timestamp: i64,
+  /// Timezone offset in minutes east of UTC, e.g. `540` for `+09:00` and `-300` for `-05:00`.
+  pub offset: i32,
 }
 
 impl<'a> TryFrom<git2::Signature<'a>> for Signature {
@@ -21,103 +31,107 @@ impl<'a> TryFrom<git2::Signature<'a>> for Signature {
     let name = std::str::from_utf8(value.name_bytes())?.to_string();
     let email = std::str::from_utf8(value.email_bytes())?.to_string();
     let timestamp = value.when().seconds();
-    Ok(Self { name, email, timestamp })
-  }
-}
-
-impl TryFrom<Signature> for git2::Signature<'static> {
-  type Error = crate::Error;
-
-  fn try_from(value: Signature) -> Result<Self, Self::Error> {
-    let signature = git2::Signature::new(&value.name, &value.email, &git2::Time::new(value.timestamp, 0))?;
-    Ok(signature)
+    let offset = value.when().offset_minutes();
+    Ok(Self {
+      name,
+      email,
+      timestamp,
+      offset,
+    })
   }
 }
 
 #[napi(object)]
 #[derive(Clone)]
-pub struct SignatureTimeOptions {
-  /// Time in seconds, from epoch
-  pub timestamp: i64,
-  /// Timezone offset, in minutes
-  pub offset: Option<i32>,
-}
-
-#[napi]
-/// Create a new action signature.
+/// A signature to write: who performs an action and when.
 ///
-/// @category Signature
-/// @signature
-/// ```ts
-/// function createSignature(
-///   name: string,
-///   email: string,
-///   timeOptions?: SignatureTimeOptions | null | undefined,
-/// ): Signature;
-/// ```
-///
-/// @param {string} name - Name on the signature.
-/// @param {string} email - Email on the signature.
-/// @param {SignatureTimeOptions} [timeOptions] - Time options for signature.
-///
-/// @returns
-///
-/// @example
-/// ```ts
-/// import { createSignature } from 'es-git';
-///
-/// const author = createSignature(
-///   'Seokju Na',
-///   'seokju.me@toss.im',
-/// );
-/// ```
-pub fn create_signature(
-  name: String,
-  email: String,
-  time_options: Option<SignatureTimeOptions>,
-) -> crate::Result<Signature> {
-  let git_signature = match time_options {
-    Some(opts) => git2::Signature::new(
-      &name,
-      &email,
-      &git2::Time::new(opts.timestamp, opts.offset.unwrap_or(0)),
-    ),
-    None => git2::Signature::now(&name, &email),
-  }?;
-  let signature = Signature::try_from(git_signature)?;
-  Ok(signature)
-}
-
-#[napi(object)]
+/// `timestamp` and `offset` are optional; a `Signature` read from the repository is always a valid payload.
 pub struct SignaturePayload {
   /// Name on the signature.
   pub name: String,
   /// Email on the signature.
   pub email: String,
-  pub time_options: Option<SignatureTimeOptions>,
+  /// Seconds since the Unix epoch (UTC). Must be an integer from `0` to `4294967295`. Defaults to the current time.
+  pub timestamp: Option<f64>,
+  /// Timezone offset in minutes east of UTC, e.g. `540` for `+09:00` and `-300` for `-05:00`.
+  /// Must be an integer from `-899` to `899` (`-14:59` to `+14:59`). Defaults to `0`.
+  pub offset: Option<f64>,
 }
 
-impl TryFrom<SignaturePayload> for Signature {
-  type Error = crate::Error;
-
-  fn try_from(value: SignaturePayload) -> Result<Self, Self::Error> {
-    let signature = create_signature(value.name, value.email, value.time_options)?;
-    Ok(signature)
-  }
+/// `value` as an integer, or `None` when it has a fractional part, is not finite, or lies outside `range`.
+#[allow(
+  clippy::cast_possible_truncation,
+  reason = "the value is an integer within range, which fits i64, before the cast"
+)]
+fn checked_integer(value: f64, range: RangeInclusive<f64>) -> Option<i64> {
+  (value.fract() == 0.0 && range.contains(&value)).then_some(value as i64)
 }
 
 impl TryFrom<SignaturePayload> for git2::Signature<'static> {
   type Error = crate::Error;
 
   fn try_from(value: SignaturePayload) -> Result<Self, Self::Error> {
-    let signature = match value.time_options {
-      Some(options) => git2::Signature::new(
-        &value.name,
-        &value.email,
-        &git2::Time::new(options.timestamp, options.offset.unwrap_or(0)),
-      ),
-      None => git2::Signature::now(&value.name, &value.email),
-    }?;
+    let timestamp = match value.timestamp {
+      Some(timestamp) => checked_integer(timestamp, TIMESTAMP_RANGE).ok_or_else(|| {
+        crate::Error::InvalidSignature(format!(
+          "timestamp must be an integer number of seconds from 0 to {}, got {timestamp}",
+          u32::MAX
+        ))
+      })?,
+      None => chrono::Utc::now().timestamp(),
+    };
+    let offset = match value.offset {
+      Some(offset) => checked_integer(offset, OFFSET_RANGE)
+        .and_then(|minutes| i32::try_from(minutes).ok())
+        .ok_or_else(|| {
+          crate::Error::InvalidSignature(format!(
+            "offset must be an integer number of minutes from -{MAX_OFFSET_MINUTES} to {MAX_OFFSET_MINUTES}, got {offset}"
+          ))
+        })?,
+      None => 0,
+    };
+    let signature = git2::Signature::new(&value.name, &value.email, &git2::Time::new(timestamp, offset))?;
     Ok(signature)
   }
+}
+
+impl TryFrom<SignaturePayload> for Signature {
+  type Error = crate::Error;
+
+  fn try_from(value: SignaturePayload) -> Result<Self, Self::Error> {
+    Signature::try_from(git2::Signature::try_from(value)?)
+  }
+}
+
+pub(crate) fn to_git_signature(payload: Option<SignaturePayload>) -> crate::Result<Option<git2::Signature<'static>>> {
+  payload.map(git2::Signature::try_from).transpose()
+}
+
+#[napi]
+/// Create a signature from a payload, filling in the defaults.
+///
+/// @category Signature
+/// @signature
+/// ```ts
+/// function createSignature(payload: SignaturePayload): Signature;
+/// ```
+///
+/// @param {SignaturePayload} payload - Name, email and optional time of the signature.
+///
+/// @returns The signature, with `timestamp` defaulting to the current time and `offset` to `0`.
+/// @throws If `timestamp` is not an integer from `0` to `4294967295`, or `offset` is not an integer from `-899` to `899`.
+///
+/// @example
+/// ```ts
+/// import { createSignature } from 'es-git';
+///
+/// const author = createSignature({
+///   name: 'Seokju Na',
+///   email: 'seokju.me@toss.im',
+///   timestamp: 1734280068,
+///   offset: 540,
+/// });
+/// ```
+pub fn create_signature(payload: SignaturePayload) -> crate::Result<Signature> {
+  Signature::try_from(payload)
 }

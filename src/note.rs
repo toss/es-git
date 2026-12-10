@@ -181,18 +181,8 @@ impl Repository {
   pub fn note(&self, oid: String, note: String, options: Option<CreateNoteOptions>) -> crate::Result<String> {
     let opts = options.unwrap_or_default();
     let oid = Oid::from_str(&oid)?;
-    let author = opts
-      .author
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
-    let committer = opts
-      .committer
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let author = self.resolve_signature(opts.author)?;
+    let committer = self.resolve_signature(opts.committer)?;
     let notes_ref = opts.notes_ref;
     let force = opts.force.unwrap_or_default();
     let note_oid = self
@@ -347,18 +337,8 @@ impl Repository {
   pub fn delete_note(&self, id: String, options: Option<DeleteNoteOptions>) -> crate::Result<()> {
     let opts = options.unwrap_or_default();
     let id = Oid::from_str(&id)?;
-    let author = opts
-      .author
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
-    let committer = opts
-      .committer
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let author = self.resolve_signature(opts.author)?;
+    let committer = self.resolve_signature(opts.committer)?;
     let notes_ref = opts.notes_ref;
     self.inner.note_delete(id, notes_ref.as_deref(), &author, &committer)?;
     Ok(())

@@ -29,9 +29,14 @@ class ReflogEntry {
         <p class="param-description">서명에 있는 이름</p>
       </li>
       <li class="param-li">
+        <span class="param-name">offset</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
+        <br>
+        <p class="param-description">UTC 기준 동쪽으로 앞선 시간대 오프셋(분 단위)이에요. 예를 들어 <code>+09:00</code>은 <code>540</code>, <code>-05:00</code>은 <code>-300</code>이에요.</p>
+      </li>
+      <li class="param-li">
         <span class="param-name">timestamp</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
         <br>
-        <p class="param-description">epoch 기준으로 초 단위의 시간</p>
+        <p class="param-description">Unix epoch(UTC) 기준 초 단위 시간이에요.</p>
       </li>
     </ul>
   </li>
