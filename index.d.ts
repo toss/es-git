@@ -4860,13 +4860,27 @@ export declare class Repository {
    * @signature
    * ```ts
    * class Repository {
-   *   statuses(): Statuses;
+   *   statuses(options?: StatusOptions | null): Statuses;
    * }
    * ```
    *
+   * @param {StatusOptions} [options] - Which files to report and how. Without options, reports
+   * the index and working directory, including untracked and ignored files, without rename detection.
    * @returns A container for a list of status information about a repository.
+   * @throws If two options that cannot be combined are both `true`, or `renameThreshold` is above 100.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('.');
+   * const statuses = repo.statuses({ includeIgnored: false, renamesHeadToIndex: true });
+   * for (const entry of statuses.iter()) {
+   *   console.log(entry.path(), entry.status());
+   * }
+   * ```
    */
-  statuses(): Statuses
+  statuses(options?: StatusOptions | undefined | null): Statuses
   /**
    * Set up a new git submodule for checkout.
    *
@@ -9207,40 +9221,118 @@ export interface Status {
   conflicted: boolean
 }
 
+/**
+ * Options for `Repository.statuses()`. With no options, or with every field
+ * left out, the result is the same as `git status` with ignored files listed:
+ * index and working directory, untracked files and the files inside untracked
+ * directories, ignored files, no rename detection.
+ */
 export interface StatusOptions {
   /**
-   * Select the files on which to report status.
-   * The default, if unspecified, is to show the index and the working directory.
+   * Which comparisons to report: `Index` (HEAD to index only), `Workdir`
+   * (index to working directory only) or `IndexAndWorkdir`.
+   * Default: `IndexAndWorkdir`.
    */
   show?: StatusShow
   /**
-   * Path patterns to match (using fnmatch-style matching).
-   * If the `disablePathspecMatch` option is given, then this is a literal
-   * path to match. If this is not called, then there will be no patterns to
-   * match and the entire directory will be used.
+   * Only report paths matching one of these fnmatch-style patterns, or with
+   * `disablePathspecMatch`, equal to one of these paths.
+   * Default: every path.
    */
   pathspecs?: Array<string>
   /**
-   * Flag whether untracked files will be included.
-   * Untracked files will only be included if the workdir files are included
-   * in the status "show" option.
+   * Report untracked files. Only applies when the working directory is shown.
+   * Default: `true`.
    */
   includeUntracked?: boolean
+  /**
+   * Report ignored files. Only applies when the working directory is shown.
+   * Default: `true`.
+   */
   includeIgnored?: boolean
+  /**
+   * Report unmodified files too.
+   * Default: `false`.
+   */
   includeUnmodified?: boolean
+  /**
+   * Skip submodules unless their type changed.
+   * Default: `false`.
+   */
   excludeSubmodules?: boolean
+  /**
+   * Report each file inside an untracked directory instead of the directory
+   * alone (with a trailing slash).
+   * Default: `true`.
+   */
   recurseUntrackedDirs?: boolean
+  /**
+   * Treat `pathspecs` as literal paths instead of patterns.
+   * Default: `false`.
+   */
   disablePathspecMatch?: boolean
+  /**
+   * Report each file inside an ignored directory instead of the directory
+   * alone, like `git ls-files -o -i --exclude-standard`.
+   * Default: `false`.
+   */
   recurseIgnoredDirs?: boolean
+  /**
+   * Detect renames between HEAD and the index, reported as `indexRenamed`.
+   * Default: `false`.
+   */
   renamesHeadToIndex?: boolean
+  /**
+   * Detect renames between the index and the working directory, reported as
+   * `wtRenamed`. Default: `false`.
+   */
   renamesIndexToWorkdir?: boolean
+  /**
+   * Sort paths case-sensitively regardless of the file system.
+   * Cannot be combined with `sortCaseInsensitively`.
+   * Default: `false`, which sorts as the file system does.
+   */
   sortCaseSensitively?: boolean
+  /**
+   * Sort paths case-insensitively regardless of the file system.
+   * Cannot be combined with `sortCaseSensitively`.
+   * Default: `false`, which sorts as the file system does.
+   */
   sortCaseInsensitively?: boolean
+  /**
+   * Let rename detection also consider files rewritten in place.
+   * Default: `false`.
+   */
   renamesFromRewrites?: boolean
+  /**
+   * Do not reload the index from disk when it changed outside this process.
+   * Cannot be combined with `updateIndex`.
+   * Default: `false`.
+   */
   noRefresh?: boolean
+  /**
+   * Write refreshed stat information for unchanged files back to the index
+   * file, which speeds up later calls. Cannot be combined with `noRefresh`.
+   * Default: `false`.
+   */
   updateIndex?: boolean
+  /**
+   * Report files that cannot be read, as `wtUnreadable`, instead of skipping them.
+   * Cannot be combined with `includeUnreadableAsUntracked`.
+   * Default: `false`.
+   */
   includeUnreadable?: boolean
+  /**
+   * Report files that cannot be read as untracked (`wtNew`) instead of skipping them.
+   * Cannot be combined with `includeUnreadable`.
+   * Default: `false`.
+   */
   includeUnreadableAsUntracked?: boolean
+  /**
+   * Similarity, from 0 to 100, at which a pair of files counts as a rename
+   * when rename detection is on. `0` uses the default.
+   * Default: `50`.
+   */
   renameThreshold?: number
 }
 
@@ -9249,7 +9341,7 @@ export interface StatusOptions {
  * working directory changes.
  * - `Workdir` : Only gives status based on index to working directory comparison, not
  * comparing the index to the HEAD.
- * - `IndexAndWorkdi` : The default, this roughly matches `git status --porcelain` regarding
+ * - `IndexAndWorkdir` : The default, this roughly matches `git status --porcelain` regarding
  * which files are included and in what order.
  */
 export type StatusShow =  'Index'|
