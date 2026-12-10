@@ -179,13 +179,77 @@ impl From<StatusOptions> for git2::StatusOptions {
   }
 }
 
+fn is_skip_worktree(index: &git2::Index, path: &[u8]) -> bool {
+  std::str::from_utf8(path)
+    .ok()
+    .and_then(|path| index.get_path(Path::new(path), 0))
+    .is_some_and(|entry| entry.flags_extended & git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits() != 0)
+}
+
+/// Removes the `WT_DELETED` libgit2 reports for skip-worktree entries that are missing from the
+/// working directory (libgit2#5813). git treats them as unmodified.
+fn hide_skip_worktree_deletion(
+  status: git2::Status,
+  is_skip_worktree: impl FnOnce() -> crate::Result<bool>,
+) -> crate::Result<(git2::Status, bool)> {
+  if status.contains(git2::Status::WT_DELETED) && is_skip_worktree()? {
+    Ok((status - git2::Status::WT_DELETED, true))
+  } else {
+    Ok((status, false))
+  }
+}
+
+/// The path of the entry in the index, which differs from `path_bytes()` for staged renames.
+fn index_path<'a>(entry: &'a git2::StatusEntry) -> &'a [u8] {
+  entry
+    .index_to_workdir()
+    .and_then(|delta| delta.old_file().path_bytes())
+    .unwrap_or_else(|| entry.path_bytes())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct VisibleStatus {
+  position: usize,
+  skip_worktree: bool,
+}
+
+fn visible_statuses(repo: &git2::Repository, statuses: &git2::Statuses) -> crate::Result<Vec<VisibleStatus>> {
+  let mut index = None;
+  let mut visible = Vec::with_capacity(statuses.len());
+  for (position, entry) in statuses.iter().enumerate() {
+    let (status, skip_worktree) = hide_skip_worktree_deletion(entry.status(), || {
+      if index.is_none() {
+        index = Some(repo.index()?);
+      }
+      Ok(
+        index
+          .as_ref()
+          .is_some_and(|index| is_skip_worktree(index, index_path(&entry))),
+      )
+    })?;
+    if skip_worktree && status.is_empty() {
+      continue;
+    }
+    visible.push(VisibleStatus {
+      position,
+      skip_worktree,
+    });
+  }
+  Ok(visible)
+}
+
 #[napi]
 /// A container for a list of status information about a repository.
 ///
 /// Each instance appears as if it were a collection, having a length and
 /// allowing indexing, as well as providing an iterator.
+///
+/// Files with the skip-worktree bit set that are missing from the working
+/// directory, such as the files outside a sparse checkout, are not reported as
+/// deleted, matching git.
 pub struct Statuses {
   pub(crate) inner: SharedReference<Repository, git2::Statuses<'static>>,
+  pub(crate) visible: Vec<VisibleStatus>,
 }
 
 #[napi]
@@ -205,16 +269,18 @@ impl Statuses {
   /// @returns A status entry from this list at the specified index. Returns `null` if the status
   /// entry does not exist.
   pub fn get(&self, index: u32, this: Reference<Statuses>, env: Env) -> Option<StatusEntry> {
+    let visible = *self.visible.get(index as usize)?;
     this
-      .share_with(env, move |repo| {
-        repo
+      .share_with(env, move |statuses| {
+        statuses
           .inner
-          .get(index as usize)
+          .get(visible.position)
           .ok_or(Error::new(napi::Status::GenericFailure, "not found"))
       })
       .ok()
       .map(|entry| StatusEntry {
         inner: StatusEntryInner::Statuses(entry),
+        skip_worktree: visible.skip_worktree,
       })
   }
 
@@ -232,7 +298,7 @@ impl Statuses {
   /// @returns If there are no changes in status (according to the options given
   /// when the status list was created), this should return 0.
   pub fn len(&self) -> usize {
-    self.inner.len()
+    self.visible.len()
   }
 
   #[napi]
@@ -246,20 +312,31 @@ impl Statuses {
   ///
   /// @returns Return `true` if there is no status entry in this list.
   pub fn is_empty(&self) -> bool {
-    self.inner.is_empty()
+    self.visible.is_empty()
   }
 
   #[napi]
   /// Returns an iterator over the statuses in this list.
   pub fn iter(&self, this: Reference<Statuses>, env: Env) -> crate::Result<StatusesIter> {
-    let inner = this.share_with(env, move |statuses| Ok(statuses.inner.iter()))?;
+    let inner = this.share_with(env, move |statuses| {
+      let statuses: &'static Statuses = statuses;
+      Ok(VisibleStatusIter {
+        statuses: &statuses.inner,
+        visible: statuses.visible.iter(),
+      })
+    })?;
     Ok(StatusesIter { inner })
   }
 }
 
+pub(crate) struct VisibleStatusIter {
+  statuses: &'static git2::Statuses<'static>,
+  visible: std::slice::Iter<'static, VisibleStatus>,
+}
+
 #[napi(iterator)]
 pub struct StatusesIter {
-  pub(crate) inner: SharedReference<Statuses, git2::StatusIter<'static>>,
+  pub(crate) inner: SharedReference<Statuses, VisibleStatusIter>,
 }
 
 #[napi]
@@ -269,8 +346,10 @@ impl Generator for StatusesIter {
   type Return = ();
 
   fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().map(|entry| StatusEntry {
+    let visible = *self.inner.visible.next()?;
+    self.inner.statuses.get(visible.position).map(|entry| StatusEntry {
       inner: StatusEntryInner::Owned(entry),
+      skip_worktree: visible.skip_worktree,
     })
   }
 }
@@ -295,6 +374,7 @@ impl Deref for StatusEntryInner {
 /// A structure representing an entry in the `Statuses` structure.
 pub struct StatusEntry {
   pub(crate) inner: StatusEntryInner,
+  pub(crate) skip_worktree: bool,
 }
 
 #[napi]
@@ -329,7 +409,12 @@ impl StatusEntry {
   ///
   /// @returns Status data for this entry.
   pub fn status(&self) -> Status {
-    Status::from(self.inner.status())
+    let status = self.inner.status();
+    if self.skip_worktree {
+      Status::from(status - git2::Status::WT_DELETED)
+    } else {
+      Status::from(status)
+    }
   }
 
   #[napi]
@@ -363,6 +448,9 @@ impl StatusEntry {
   ///
   /// @returns Differences between the file in the index and the file in the working directory.
   pub fn index_to_workdir(&self) -> Option<DiffDelta> {
+    if self.skip_worktree {
+      return None;
+    }
     self.inner.index_to_workdir().map(|inner| DiffDelta { inner })
   }
 }
@@ -411,6 +499,10 @@ impl Repository {
   /// detection, there is no choice but to do a full `statuses` and scan
   /// through looking for the path that you are interested in.
   ///
+  /// A file with the skip-worktree bit set that is missing from the working
+  /// directory, such as a file outside a sparse checkout, is not reported as
+  /// deleted, matching git.
+  ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
@@ -423,8 +515,10 @@ impl Repository {
   /// @returns The `Status` of this single file.
   /// @throws Throws error if the status file does not exist.
   pub fn get_status_file(&self, path: String) -> crate::Result<Status> {
-    let status: Status = self.inner.status_file(Path::new(&path))?.into();
-    Ok(status)
+    let status = self.inner.status_file(Path::new(&path))?;
+    let (status, _) =
+      hide_skip_worktree_deletion(status, || Ok(is_skip_worktree(&self.inner.index()?, path.as_bytes())))?;
+    Ok(status.into())
   }
 
   #[napi]
@@ -444,6 +538,10 @@ impl Repository {
   /// information to check renames correctly. To check file status with rename
   /// detection, there is no choice but to do a full `statuses` and scan
   /// through looking for the path that you are interested in.
+  ///
+  /// A file with the skip-worktree bit set that is missing from the working
+  /// directory, such as a file outside a sparse checkout, is not reported as
+  /// deleted, matching git.
   ///
   /// @category Repository/Methods
   /// @signature
@@ -467,6 +565,10 @@ impl Repository {
   /// not be accurate. To do rename detection properly, this must be called
   /// with no pathspec so that all files can be considered.
   ///
+  /// A file with the skip-worktree bit set that is missing from the working
+  /// directory, such as a file outside a sparse checkout, is not reported as
+  /// deleted, matching git.
+  ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
@@ -484,6 +586,7 @@ impl Repository {
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
-    Ok(Statuses { inner })
+    let visible = visible_statuses(&self.inner, &inner)?;
+    Ok(Statuses { inner, visible })
   }
 }

@@ -15,7 +15,7 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | RebaseOptions</span>
+    <span class="param-name">options</span><span class="param-type">RebaseOptions | null</span>
     <br>
     <p class="param-description">Fine-grained control of the rebase behavior, such as checkout options, merge options, and in-memory rebase.</p>
     <ul class="param-ul">
@@ -274,5 +274,10 @@ class Repository {
     <span class="param-type">Error</span>
     <br>
     <p class="param-description">Throws if the existing rebase was not found.</p>
+  </li>
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws if sparse checkout is enabled and  <code>options.inmemory</code>  is not  <code>true</code> , because<br>rebasing in the working directory does not respect it. Call  <code>sparseCheckoutDisable()</code>  first.</p>
   </li>
 </ul>

@@ -288,6 +288,16 @@ class Repository {
   </li>
 </ul>
 
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">스파스 체크아웃이 켜져 있고 <code>options.inmemory</code>가 <code>true</code>가 아니면 에러를 던져요. 작업 디렉터리에서 하는 리베이스는 스파스 체크아웃을 따르지 않기 때문이에요. 먼저 <code>sparseCheckoutDisable()</code>을 호출하세요.</p>
+  </li>
+</ul>
+
 ## 예제
 
 ```ts

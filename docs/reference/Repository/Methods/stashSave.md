@@ -97,6 +97,11 @@ class Repository {
     <br>
     <p class="param-description">If there are no local changes to stash or if the stash operation fails.</p>
   </li>
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">If sparse checkout is enabled, because stashing does not respect it. Call<br> <code>sparseCheckoutDisable()</code>  first.</p>
+  </li>
 </ul>
 
 ## Examples

@@ -147,6 +147,11 @@ function cloneRepository(
         <br>
         <p class="param-description">Clone a remote repository, initialize and update its submodules recursively.  This is similar to <code>git clone --recursive</code>.</p>
       </li>
+      <li class="param-li">
+        <span class="param-name">sparseCheckout</span><span class="param-type">string[]</span>
+        <br>
+        <p class="param-description">Set up a cone-mode sparse checkout of these directories instead of checking out every file, like <code>git clone --sparse</code> followed by <code>git sparse-checkout set</code>. Pass an empty array to check out only the files at the root.  The whole history is still fetched. Cannot be combined with <code>bare</code> or <code>recursive</code>. See <code>Repository.sparseCheckoutSet()</code> for how directories are interpreted.</p>
+      </li>
     </ul>
   </li>
   <li class="param-li param-li-root">

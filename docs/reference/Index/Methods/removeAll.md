@@ -2,6 +2,9 @@
 
 Remove all matching index entries.
 
+Entries with the skip-worktree bit set, such as the files outside a
+sparse checkout, are skipped and `onMatch` is not called for them.
+
 ## Signature
 
 ```ts
@@ -19,7 +22,7 @@ class Index {
     <p class="param-description">A List of file names of shell glob patterns that will matched against files in the repository&#39;s working directory</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | IndexRemoveAllOptions</span>
+    <span class="param-name">options</span><span class="param-type">IndexRemoveAllOptions | null</span>
     <br>
     <p class="param-description">Options for remove all matching index entry.</p>
     <ul class="param-ul">

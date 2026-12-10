@@ -10,6 +10,10 @@ pub enum Error {
   InvalidTime,
   #[error("signature not found")]
   SignatureNotFound,
+  #[error(transparent)]
+  Io(#[from] std::io::Error),
+  #[error("{0}")]
+  SparseCheckout(String),
 }
 
 impl From<Error> for napi::Error {
@@ -20,6 +24,8 @@ impl From<Error> for napi::Error {
       Error::Utf8Error(e) => napi::Error::new(napi::Status::GenericFailure, format!("utf8 error: {e}")),
       Error::InvalidTime => napi::Error::new(napi::Status::GenericFailure, format!("{value}")),
       Error::SignatureNotFound => napi::Error::new(napi::Status::GenericFailure, format!("{value}")),
+      Error::Io(e) => napi::Error::new(napi::Status::GenericFailure, format!("io error: {e}")),
+      Error::SparseCheckout(message) => napi::Error::new(napi::Status::GenericFailure, message),
     }
   }
 }

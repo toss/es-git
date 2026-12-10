@@ -3,6 +3,7 @@ use crate::commit::Commit;
 use crate::index::Index;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
+use crate::sparse_checkout::ensure_not_sparse;
 use napi_derive::napi;
 
 /// Options for cherrypick behavior.
@@ -57,6 +58,8 @@ impl Repository {
   /// @param {CherrypickOptions} [options] - Options for the cherrypick operation.
   /// @throws {Error} If the commit is a merge commit and no mainline is specified.
   /// @throws {Error} If there are conflicts during the cherrypick operation.
+  /// @throws {Error} If sparse checkout is enabled, because cherrypicking does not respect it.
+  /// Call `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -82,6 +85,7 @@ impl Repository {
   /// repo.cleanupState();
   /// ```
   pub fn cherrypick(&self, commit: &Commit, options: Option<CherrypickOptions>) -> crate::Result<()> {
+    ensure_not_sparse(&self.inner, "cherrypick")?;
     let mut git2_cherrypick_options = options.map(Into::into);
     self
       .inner

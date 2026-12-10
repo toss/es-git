@@ -21,22 +21,22 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">branch</span><span class="param-type">null | AnnotatedCommit</span>
+    <span class="param-name">branch</span><span class="param-type">AnnotatedCommit | null</span>
     <br>
     <p class="param-description">Annotated commit representing the branch to rebase. Typically, the branch&#39;s head commit. If omitted, the currently checked-out branch is used.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">upstream</span><span class="param-type">null | AnnotatedCommit</span>
+    <span class="param-name">upstream</span><span class="param-type">AnnotatedCommit | null</span>
     <br>
     <p class="param-description">Annotated commit that defines the &quot;original base&quot; of the commits to be rebased. If omitted, the repository will typically try to use the branch&#39;s configured upstream.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">onto</span><span class="param-type">null | AnnotatedCommit</span>
+    <span class="param-name">onto</span><span class="param-type">AnnotatedCommit | null</span>
     <br>
     <p class="param-description">Specified the &quot;new base&quot; onto which the selected commits will be reapplied.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | RebaseOptions</span>
+    <span class="param-name">options</span><span class="param-type">RebaseOptions | null</span>
     <br>
     <p class="param-description">Fine-grained control of the rebase behavior, such as checkout options, merge options, and in-memory rebase.</p>
     <ul class="param-ul">
@@ -285,6 +285,16 @@ class Repository {
     <span class="param-type">Rebase</span>
     <br>
     <p class="param-description">The initialized rebase handle to iterate and apply steps.</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws if sparse checkout is enabled and  <code>options.inmemory</code>  is not  <code>true</code> , because<br>rebasing in the working directory does not respect it. Call  <code>sparseCheckoutDisable()</code>  first.</p>
   </li>
 </ul>
 
