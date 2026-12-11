@@ -1,5 +1,6 @@
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 
 #[napi]
@@ -29,6 +30,36 @@ impl Revwalk {
       }
       None => Ok(None),
     }
+  }
+
+  #[napi]
+  /// Returns an iterator over the commit IDs of this revwalk.
+  ///
+  /// The iterator advances this revwalk: `next()` and the iterator share the
+  /// same position. A `Revwalk` is itself iterable, so `for (const oid of revwalk)`
+  /// is equivalent to `for (const oid of revwalk.iter())`.
+  ///
+  /// @category Revwalk/Methods
+  /// @signature
+  /// ```ts
+  /// class Revwalk {
+  ///   iter(): RevwalkIter;
+  /// }
+  /// ```
+  ///
+  /// @returns Iterator over commit IDs. It throws if the walk fails.
+  ///
+  /// @example
+  /// ```ts
+  /// import { openRepository } from 'es-git';
+  ///
+  /// const repo = await openRepository('.');
+  /// for (const oid of repo.revwalk().pushHead()) {
+  ///   console.log(oid);
+  /// }
+  /// ```
+  pub fn iter(&self, this: Reference<Revwalk>) -> RevwalkIter {
+    RevwalkIter { revwalk: this }
   }
 
   #[napi]
@@ -312,6 +343,25 @@ impl Revwalk {
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
     Ok(self)
+  }
+}
+
+#[napi(iterator)]
+pub struct RevwalkIter {
+  revwalk: Reference<Revwalk>,
+}
+
+#[napi]
+impl<'env> ScopedGenerator<'env> for RevwalkIter {
+  type Yield = String;
+  type Next = ();
+  type Return = ();
+
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    match self.revwalk.get_next() {
+      Ok(oid) => oid,
+      Err(err) => crate::iterable::throw_from_generator(env, err),
+    }
   }
 }
 

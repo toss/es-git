@@ -1,11 +1,27 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openRepository, type RebaseOperation } from '../index';
+import { openRepository, type Rebase, type RebaseOperation } from '../index';
 import { useFixture } from './fixtures';
 
 describe('rebase', () => {
-  it('rebase (no-conflict): feature onto main', async () => {
+  const iterateWithNext = function* (rebase: Rebase) {
+    let op: RebaseOperation | null = rebase.next();
+    while (op != null) {
+      yield op;
+      op = rebase.next();
+    }
+  };
+  const iterateWithForOf = function* (rebase: Rebase) {
+    for (const op of rebase) {
+      yield op;
+    }
+  };
+
+  it.each([
+    ['next()', iterateWithNext],
+    ['for...of', iterateWithForOf],
+  ])('rebase (no-conflict): feature onto main, iterating with %s', async (_, iterate) => {
     const p = await useFixture('empty');
     const repo = await openRepository(p);
     const sig = { name: 'Test User', email: 'test@example.com' };
@@ -64,16 +80,13 @@ describe('rebase', () => {
     const ids = [o2];
     const types = ['Pick'];
     let i = 0;
-    let op: RebaseOperation | null = null;
-    do {
-      op = rebase.next();
-      if (op != null) {
-        expect(op.id).toEqual(ids[i]);
-        expect(op.type).toEqual(types[i]);
-        rebase.commit({ committer: sig });
-        i += 1;
-      }
-    } while (op != null);
+    for (const op of iterate(rebase)) {
+      expect(op.id).toEqual(ids[i]);
+      expect(op.type).toEqual(types[i]);
+      rebase.commit({ committer: sig });
+      i += 1;
+    }
+    expect(i).toEqual(ids.length);
     rebase.finish(sig);
 
     const featureAfter = repo.getReference('refs/heads/feature').target()!;

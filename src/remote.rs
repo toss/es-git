@@ -1,10 +1,10 @@
-use crate::js::{AwaitedAnswer, AwaitedCallback, JsCallback, JsCallbackExt};
+use crate::js::{AwaitedAnswer, AwaitedCallback, WaitableCallback};
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
 use napi::{JsValue, ValueType};
 use napi_derive::napi;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 #[napi(string_enum)]
 /// - `Fetch` : Fetch direction.
@@ -105,15 +105,31 @@ impl CredentialType {
 
 #[napi(object)]
 #[derive(Clone)]
-/// A interface to represent git credentials in libgit2.
+/// An interface to represent git credentials in libgit2.
+///
+/// `SSHKeyFromPath` requires `privateKeyPath`, `SSHKey` requires `privateKey`,
+/// `Plain` requires `password` (an empty password is allowed), and `Username` requires
+/// `username`. Other types default the username to `"git"`, or to the username in the URL for
+/// `CredentialHelper`. Public keys and passphrases are optional.
+///
+/// Credentials are validated before connecting, even for public or local remotes
+/// that do not require authentication. Omit `credential` when authentication is not needed.
 pub struct Credential {
   pub r#type: CredentialType,
+  /// Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  /// `CredentialHelper`.
   pub username: Option<String>,
+  /// Path to the public key. Optional for `SSHKeyFromPath`.
   pub public_key_path: Option<String>,
+  /// Public key contents. Optional for `SSHKey`.
   pub public_key: Option<String>,
+  /// Path to the private key. Required for `SSHKeyFromPath`.
   pub private_key_path: Option<String>,
+  /// Private key contents. Required for `SSHKey`.
   pub private_key: Option<String>,
+  /// Passphrase for the private key, if it is encrypted. Optional for SSH keys.
   pub passphrase: Option<String>,
+  /// Password or personal access token. Required for `Plain`; an empty string is allowed.
   pub password: Option<String>,
 }
 
@@ -135,17 +151,42 @@ impl CredentialRequest<'_> {
 }
 
 impl Credential {
-  pub(crate) fn to_git2_cred(&self, request: &CredentialRequest<'_>) -> std::result::Result<git2::Cred, git2::Error> {
-    // The match below unwraps the required fields, and a panic there would abort the process.
+  fn username(&self) -> &str {
+    self.username.as_deref().unwrap_or("git")
+  }
+
+  fn validate(&self) -> Result<()> {
     if let Some((field_name, credential_type)) = self.missing_required_field() {
-      return Err(git2::Error::from_str(&required_credential_field_message(
-        field_name,
-        credential_type,
-      )));
+      return Err(Error::new(
+        Status::InvalidArg,
+        required_credential_field_message(field_name, credential_type),
+      ));
     }
-    let fallback = "git".to_string();
+    Ok(())
+  }
+
+  fn missing_required_field(&self) -> Option<(&'static str, &'static str)> {
+    match self.r#type {
+      CredentialType::SSHKeyFromPath if self.private_key_path.is_none() => {
+        Some(("credential.privateKeyPath", "SSHKeyFromPath"))
+      }
+      CredentialType::SSHKey if self.private_key.is_none() => Some(("credential.privateKey", "SSHKey")),
+      CredentialType::Plain if self.password.is_none() => Some(("credential.password", "Plain")),
+      CredentialType::Username if self.username.is_none() => Some(("credential.username", "Username")),
+      _ => None,
+    }
+  }
+
+  // Static credentials are validated before connecting; these checks catch a credential
+  // returned by a credential callback, with the same messages.
+  pub(crate) fn to_git2_cred(&self, request: &CredentialRequest<'_>) -> std::result::Result<git2::Cred, git2::Error> {
+    let username = self.username();
     let cred = match self.r#type {
-      CredentialType::Username => git2::Cred::username(self.username.as_deref().unwrap_or("git")),
+      CredentialType::Username => git2::Cred::username(required_credential_field(
+        &self.username,
+        "credential.username",
+        "Username",
+      )?),
       CredentialType::CredentialHelper => {
         let config = request.open_config()?;
         let username = self.username.as_deref().or(request.username_from_url);
@@ -157,24 +198,26 @@ impl Credential {
         })
       }
       CredentialType::Default => git2::Cred::default(),
-      CredentialType::SSHKeyFromAgent => {
-        git2::Cred::ssh_key_from_agent(self.username.to_owned().unwrap_or(fallback).as_ref())
-      }
+      CredentialType::SSHKeyFromAgent => git2::Cred::ssh_key_from_agent(username),
       CredentialType::SSHKeyFromPath => git2::Cred::ssh_key(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
+        username,
         self.public_key_path.as_ref().map(Path::new),
-        Path::new(&self.private_key_path.to_owned().unwrap()),
+        Path::new(required_credential_field(
+          &self.private_key_path,
+          "credential.privateKeyPath",
+          "SSHKeyFromPath",
+        )?),
         self.passphrase.as_ref().map(String::as_ref),
       ),
       CredentialType::SSHKey => git2::Cred::ssh_key_from_memory(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
+        username,
         self.public_key.as_ref().map(String::as_ref),
-        &self.private_key.to_owned().unwrap(),
+        required_credential_field(&self.private_key, "credential.privateKey", "SSHKey")?,
         self.passphrase.as_ref().map(String::as_ref),
       ),
       CredentialType::Plain => git2::Cred::userpass_plaintext(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
-        &self.password.to_owned().unwrap(),
+        username,
+        required_credential_field(&self.password, "credential.password", "Plain")?,
       ),
     }?;
     Ok(cred)
@@ -247,6 +290,15 @@ impl FromNapiValue for CredentialOption {
 }
 
 impl CredentialOption {
+  /// Rejects a static credential missing a required field. A credential returned by a callback is
+  /// checked when the callback answers.
+  pub(crate) fn validate(&self) -> Result<()> {
+    match self {
+      Self::Static(cred) => cred.validate(),
+      Self::Callback(_) => Ok(()),
+    }
+  }
+
   /// Answer the credential requests of `callbacks`. `repo_path` is the git directory whose config a
   /// `CredentialHelper` credential reads; `None` reads the global config.
   pub(crate) fn install<'a>(&'a self, callbacks: &mut git2::RemoteCallbacks<'a>, repo_path: Option<&'a Path>) {
@@ -326,18 +378,14 @@ fn request_credential(
   cred.to_git2_cred(request)
 }
 
-impl Credential {
-  fn missing_required_field(&self) -> Option<(&'static str, &'static str)> {
-    match self.r#type {
-      CredentialType::SSHKeyFromPath if self.private_key_path.is_none() => {
-        Some(("credential.privateKeyPath", "SSHKeyFromPath"))
-      }
-      CredentialType::SSHKey if self.private_key.is_none() => Some(("credential.privateKey", "SSHKey")),
-      CredentialType::Plain if self.password.is_none() => Some(("credential.password", "Plain")),
-      CredentialType::Username if self.username.is_none() => Some(("credential.username", "Username")),
-      _ => None,
-    }
-  }
+fn required_credential_field<'a>(
+  value: &'a Option<String>,
+  field_name: &str,
+  credential_type: &str,
+) -> std::result::Result<&'a str, git2::Error> {
+  value
+    .as_deref()
+    .ok_or_else(|| git2::Error::from_str(&required_credential_field_message(field_name, credential_type)))
 }
 
 fn required_credential_field_message(field_name: &str, credential_type: &str) -> String {
@@ -570,6 +618,88 @@ fn check_certificate(
   }
 }
 
+#[cfg(test)]
+mod credential_tests {
+  use super::{Credential, CredentialRequest, CredentialType};
+
+  fn convert(credential: &Credential) -> Result<git2::Cred, git2::Error> {
+    credential.to_git2_cred(&CredentialRequest {
+      url: "https://example.com/repo.git",
+      username_from_url: None,
+      repo_path: None,
+    })
+  }
+
+  fn credential(r#type: CredentialType) -> Credential {
+    Credential {
+      r#type,
+      username: None,
+      public_key_path: None,
+      public_key: None,
+      private_key_path: None,
+      private_key: None,
+      passphrase: None,
+      password: None,
+    }
+  }
+
+  fn assert_missing_field_error(credential: Credential, message: &str) {
+    let git2_error = match convert(&credential) {
+      Ok(_) => panic!("credential conversion should fail"),
+      Err(error) => error,
+    };
+    assert_eq!(git2_error.message(), message);
+  }
+
+  #[test]
+  fn missing_private_key_path_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::SSHKeyFromPath),
+      "credential.privateKeyPath is required for SSHKeyFromPath credentials",
+    );
+  }
+
+  #[test]
+  fn missing_private_key_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::SSHKey),
+      "credential.privateKey is required for SSHKey credentials",
+    );
+  }
+
+  #[test]
+  fn missing_password_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::Plain),
+      "credential.password is required for Plain credentials",
+    );
+  }
+
+  #[test]
+  fn defaults_username_to_git() {
+    assert_eq!(credential(CredentialType::Plain).username(), "git");
+
+    let mut credential = credential(CredentialType::Plain);
+    credential.username = Some("custom".to_string());
+    assert_eq!(credential.username(), "custom");
+  }
+
+  #[test]
+  fn converts_valid_credentials() {
+    let mut ssh_key_from_path = credential(CredentialType::SSHKeyFromPath);
+    ssh_key_from_path.private_key_path = Some("private-key".to_string());
+    assert!(convert(&ssh_key_from_path).is_ok());
+
+    let mut ssh_key = credential(CredentialType::SSHKey);
+    ssh_key.private_key = Some("private-key".to_string());
+    assert!(convert(&ssh_key).is_ok());
+
+    let mut plain = credential(CredentialType::Plain);
+    plain.password = Some("password".to_string());
+    assert!(convert(&plain).is_ok());
+  }
+}
+
 #[napi(object)]
 pub struct ProxyOptions {
   /// Try to auto-detect the proxy from the git configuration.
@@ -669,7 +799,7 @@ pub struct RemoteTransferProgress {
   pub local_objects: u32,
   pub total_deltas: u32,
   pub indexed_deltas: u32,
-  pub received_bytes: u32,
+  pub received_bytes: f64,
 }
 
 impl From<git2::Progress<'_>> for RemoteTransferProgress {
@@ -681,7 +811,7 @@ impl From<git2::Progress<'_>> for RemoteTransferProgress {
       local_objects: progress.local_objects() as u32,
       total_deltas: progress.total_deltas() as u32,
       indexed_deltas: progress.indexed_deltas() as u32,
-      received_bytes: progress.received_bytes() as u32,
+      received_bytes: progress.received_bytes() as f64,
     }
   }
 }
@@ -730,15 +860,23 @@ impl From<&git2::PushUpdate<'_>> for PushUpdate {
   }
 }
 
-pub type TransferProgress = JsCallback<RemoteTransferProgress>;
-pub type SidebandProgress = JsCallback<Uint8Array>;
-pub type UpdateTips = JsCallback<FnArgs<(String, String, String)>>;
-pub type PushUpdateReference = JsCallback<FnArgs<(String, Option<String>)>>;
-pub type PushTransferProgress = JsCallback<FnArgs<(u32, u32, u32)>>;
-pub type PackProgress = JsCallback<FnArgs<(PackBuilderStage, u32, u32)>>;
-pub type PushNegotiation = JsCallback<Vec<PushUpdate>>;
+pub type TransferProgress = WaitableCallback<RemoteTransferProgress>;
+pub type SidebandProgress = WaitableCallback<Uint8Array>;
+pub type UpdateTips = WaitableCallback<FnArgs<(String, String, String)>>;
+pub type PushUpdateReference = WaitableCallback<FnArgs<(String, Option<String>)>>;
+pub type PushTransferProgress = WaitableCallback<FnArgs<(u32, u32, f64)>>;
+pub type PackProgress = WaitableCallback<FnArgs<(PackBuilderStage, u32, u32)>>;
+pub type PushNegotiation = WaitableCallback<Vec<PushUpdate>>;
 
 #[napi(object, object_to_js = false)]
+/// Callbacks invoked during a fetch, push or clone. Each runs before the
+/// operation's promise settles.
+///
+/// If a callback throws, no further callback is called, the operation stops
+/// and its promise rejects with the thrown error. A thrown value that is not an
+/// `Error` is wrapped in one, with the value as its `cause`. libgit2 cannot be stopped
+/// from `pushTransferProgress` or `packProgress`, so after a throw there the
+/// push may still complete before the promise rejects.
 pub struct RemoteCallbacks {
   /// Called with transfer progress during fetch.
   #[napi(ts_type = "(data: RemoteTransferProgress) => void")]
@@ -832,40 +970,71 @@ pub struct FetchOptions {
   pub custom_headers: Option<Vec<String>>,
 }
 
+/// Holds the first error thrown by a user callback during one remote
+/// operation, so the operation can stop and reject with it.
+///
+/// The error references the thrown JavaScript value, which may only be
+/// released on the JavaScript thread: pass the operation's result through
+/// `check()` so the error leaves the worker thread instead of being dropped there.
+#[derive(Clone, Default)]
+pub(crate) struct CallbackError(Arc<Mutex<Option<Error>>>);
+
+impl CallbackError {
+  /// Runs `callback` unless an earlier callback already threw, and records
+  /// what it throws. Returns `true` if the operation may continue.
+  fn run<Args>(&self, callback: &WaitableCallback<Args>, args: Args) -> bool
+  where
+    Args: 'static + Send + JsValuesTupleIntoVec,
+  {
+    let mut slot = self.lock();
+    if slot.is_some() {
+      return false;
+    }
+    match callback.invoke_and_wait(args) {
+      Some(err) => {
+        *slot = Some(err);
+        false
+      }
+      None => true,
+    }
+  }
+
+  /// Returns the error a callback threw, if any, ahead of the operation's own result.
+  pub(crate) fn check<T>(&self, result: std::result::Result<T, git2::Error>) -> crate::Result<T> {
+    if let Some(err) = self.lock().take() {
+      return Err(err.into());
+    }
+    Ok(result?)
+  }
+
+  fn lock(&self) -> MutexGuard<'_, Option<Error>> {
+    self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+}
+
+fn stop_with_callback_error() -> git2::Error {
+  git2::Error::from_str("aborted by a callback that threw")
+}
+
 trait ApplyRemoteCallbacks {
-  fn apply(&mut self, cbs: &RemoteCallbacks) -> &mut Self;
+  fn apply(&mut self, cbs: &RemoteCallbacks, errors: &CallbackError) -> &mut Self;
 }
 
 impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
-  fn apply(&mut self, cbs: &RemoteCallbacks) -> &mut Self {
+  fn apply(&mut self, cbs: &RemoteCallbacks, errors: &CallbackError) -> &mut Self {
     if let Some(cb) = &cbs.transfer_progress {
-      self.transfer_progress({
-        let cb = cb.clone();
-        move |progress| {
-          let _ = cb.invoke(RemoteTransferProgress::from(progress));
-          true
-        }
-      });
+      let (cb, errors) = (cb.clone(), errors.clone());
+      self.transfer_progress(move |progress| errors.run(&cb, RemoteTransferProgress::from(progress)));
     }
     if let Some(cb) = &cbs.sideband_progress {
-      self.sideband_progress({
-        let cb = cb.clone();
-        move |data| {
-          let _ = cb.invoke(Uint8Array::from(data));
-          true
-        }
-      });
+      let (cb, errors) = (cb.clone(), errors.clone());
+      self.sideband_progress(move |data| errors.run(&cb, Uint8Array::from(data)));
     }
     if let Some(cb) = &cbs.update_tips {
-      self.update_tips({
-        let cb = cb.clone();
-        move |refname, old_oid, new_oid| {
-          let refname = refname.to_string();
-          let old_oid = old_oid.to_string();
-          let new_oid = new_oid.to_string();
-          let _ = cb.invoke((refname, old_oid, new_oid).into());
-          true
-        }
+      let (cb, errors) = (cb.clone(), errors.clone());
+      self.update_tips(move |refname, old_oid, new_oid| {
+        let args = (refname.to_string(), old_oid.to_string(), new_oid.to_string());
+        errors.run(&cb, args.into())
       });
     }
     if let Some(cb) = &cbs.certificate_check {
@@ -873,32 +1042,40 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       self.certificate_check(move |cert, host| cb.check(cert, host));
     }
     if let Some(cb) = &cbs.push_update_reference {
-      self.push_update_reference({
-        let cb = cb.clone();
-        move |refname, status| {
-          let _ = cb.invoke((refname.to_string(), status.map(|x| x.to_string())).into());
-          Ok(())
+      let (cb, errors) = (cb.clone(), errors.clone());
+      self.push_update_reference(move |refname, status| {
+        let args = (refname.to_string(), status.map(|x| x.to_string()));
+        match errors.run(&cb, args.into()) {
+          true => Ok(()),
+          false => Err(stop_with_callback_error()),
         }
       });
     }
     if let Some(cb) = &cbs.push_transfer_progress {
-      let cb = cb.clone();
+      let (cb, errors) = (cb.clone(), errors.clone());
       self.push_transfer_progress(move |current, total, bytes| {
-        let _ = cb.invoke((current as u32, total as u32, bytes as u32).into());
+        #[expect(
+          clippy::cast_possible_truncation,
+          reason = "libgit2 reports the counts as unsigned int"
+        )]
+        errors.run(&cb, (current as u32, total as u32, bytes as f64).into());
       });
     }
     if let Some(cb) = &cbs.pack_progress {
-      let cb = cb.clone();
+      let (cb, errors) = (cb.clone(), errors.clone());
       self.pack_progress(move |stage, current, total| {
-        let _ = cb.invoke((stage.into(), current as u32, total as u32).into());
+        #[expect(clippy::cast_possible_truncation, reason = "libgit2 reports the counts as uint32_t")]
+        errors.run(&cb, (stage.into(), current as u32, total as u32).into());
       });
     }
     if let Some(cb) = &cbs.push_negotiation {
-      let cb = cb.clone();
+      let (cb, errors) = (cb.clone(), errors.clone());
       self.push_negotiation(move |update| {
         let updates = update.iter().map(PushUpdate::from).collect::<Vec<_>>();
-        let _ = cb.invoke(updates);
-        Ok(())
+        match errors.run(&cb, updates) {
+          true => Ok(()),
+          false => Err(stop_with_callback_error()),
+        }
       });
     }
     self
@@ -925,14 +1102,19 @@ pub(crate) fn restore_fetch_callback_failure(fetch: Option<&FetchOptions>, error
 impl<'a> FetchOptions {
   /// `repo_path` is the git directory whose config a `CredentialHelper` credential reads; `None` reads
   /// the global config.
-  pub(crate) fn to_git2_fetch_options(&'a self, repo_path: Option<&'a Path>) -> git2::FetchOptions<'a> {
+  pub(crate) fn to_git2_fetch_options(
+    &'a self,
+    repo_path: Option<&'a Path>,
+    errors: &CallbackError,
+  ) -> Result<git2::FetchOptions<'a>> {
     let mut fetch = git2::FetchOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
+      cred.validate()?;
       cred.install(&mut callbacks, repo_path);
     }
     if let Some(cbs) = &self.callbacks {
-      callbacks.apply(cbs);
+      callbacks.apply(cbs, errors);
     }
     fetch.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
@@ -953,7 +1135,7 @@ impl<'a> FetchOptions {
     if let Some(custom_headers) = &self.custom_headers {
       fetch.custom_headers(&custom_headers.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     }
-    fetch
+    Ok(fetch)
   }
 }
 
@@ -1007,14 +1189,19 @@ impl<'a> PushOptions {
   }
 
   /// `repo_path` is the git directory whose config a `CredentialHelper` credential reads.
-  pub(crate) fn to_git2_push_options(&'a self, repo_path: &'a Path) -> git2::PushOptions<'a> {
+  pub(crate) fn to_git2_push_options(
+    &'a self,
+    repo_path: &'a Path,
+    errors: &CallbackError,
+  ) -> Result<git2::PushOptions<'a>> {
     let mut push = git2::PushOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
+      cred.validate()?;
       cred.install(&mut callbacks, Some(repo_path));
     }
     if let Some(cbs) = &self.callbacks {
-      callbacks.apply(cbs);
+      callbacks.apply(cbs, errors);
     }
     push.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
@@ -1032,7 +1219,7 @@ impl<'a> PushOptions {
     if let Some(remote_options) = &self.remote_options {
       push.remote_push_options(&remote_options.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     }
-    push
+    Ok(push)
   }
 }
 
@@ -1079,8 +1266,11 @@ impl Task for FetchRemoteTask {
       .remote
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
+    let callback_error = CallbackError::default();
     let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
-    let mut fetch_options = fetch.map(|x| x.to_git2_fetch_options(Some(&self.repo_path)));
+    let mut fetch_options = fetch
+      .map(|x| x.to_git2_fetch_options(Some(&self.repo_path), &callback_error))
+      .transpose()?;
     let reflog_msg = match &self.options {
       Some(FetchRemoteOptions {
         reflog_msg: Some(reflog_msg),
@@ -1088,11 +1278,11 @@ impl Task for FetchRemoteTask {
       }) => Some(reflog_msg.as_str()),
       _ => None,
     };
-    remote
+    let result = remote
       .inner
       .fetch(&self.refspecs, fetch_options.as_mut(), reflog_msg)
-      .map_err(|e| restore_fetch_callback_failure(fetch, e))
-      .map_err(crate::Error::from)?;
+      .map_err(|e| restore_fetch_callback_failure(fetch, e));
+    callback_error.check(result)?;
     Ok(())
   }
 
@@ -1120,15 +1310,20 @@ impl Task for PushRemoteTask {
       .remote
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
-    let mut push_options = self.options.as_ref().map(|x| x.to_git2_push_options(&self.repo_path));
-    remote
+    let callback_error = CallbackError::default();
+    let mut push_options = self
+      .options
+      .as_ref()
+      .map(|x| x.to_git2_push_options(&self.repo_path, &callback_error))
+      .transpose()?;
+    let result = remote
       .inner
       .push(&self.refspecs, push_options.as_mut())
       .map_err(|e| match &self.options {
         Some(options) => options.restore_callback_failure(e),
         None => e,
-      })
-      .map_err(crate::Error::from)?;
+      });
+    callback_error.check(result)?;
     Ok(())
   }
 
@@ -1159,6 +1354,7 @@ impl Task for PruneRemoteTask {
       Some(PruneOptions {
         credential: Some(cred), ..
       }) => {
+        cred.validate()?;
         let mut callbacks = git2::RemoteCallbacks::new();
         cred.install(&mut callbacks, Some(&self.repo_path));
         Some(callbacks)
@@ -1336,6 +1532,11 @@ impl Remote {
   /// @param {FetchRemoteOptions} [options] - Options for fetch remote.
   /// @param {AbortSignal} [signal] Abort signal.
   ///
+  /// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+  /// `username` for `Username`),
+  /// even if the remote does not require authentication. Throws an error if the fetch fails.
+  ///
   /// @example
   /// ```ts
   /// import { openRepository } from 'es-git';
@@ -1403,8 +1604,13 @@ impl Remote {
   /// ```
   ///
   /// @param {string[]} refspecs - Refspecs to push to remote.
-  /// @param {FetchRemoteOptions} [options] - Options for push remote.
+  /// @param {PushOptions} [options] - Options for push remote.
   /// @param {AbortSignal} [signal] Abort signal.
+  ///
+  /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+  /// `username` for `Username`),
+  /// even if the remote does not require authentication. Throws an error if the push fails.
   ///
   /// @example
   /// ```ts
@@ -1456,6 +1662,11 @@ impl Remote {
   ///
   /// @param {PruneOptions} [options] - Options for prune remote.
   /// @param {AbortSignal} [signal] Abort signal.
+  ///
+  /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+  /// `username` for `Username`),
+  /// even if the remote does not require authentication. Throws an error if the prune fails.
   pub fn prune(
     &self,
     env: Env,

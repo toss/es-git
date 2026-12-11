@@ -171,6 +171,7 @@ export declare class Blame {
    * @returns A new Blame object for the buffer content
    */
   buffer(buffer: Buffer): Blame
+  [Symbol.iterator](): BlameHunks
 }
 
 /**
@@ -1056,6 +1057,7 @@ export declare class Config {
    * @param {string} value - The value of config entry.
    */
   setString(name: string, value: string): void
+  [Symbol.iterator](): ConfigEntries
 }
 
 /**
@@ -1184,6 +1186,12 @@ export declare class Diff {
   /**
    * Iterate over a diff generating formatted text output.
    *
+   * The output follows `git diff`. For the `Patch` and `PatchId` formats, each
+   * content line is prefixed with its origin: `+` for an added line, `-` for a
+   * deleted line and a single space for a context line. File headers, hunk
+   * headers (`@@ ... @@`), binary notices and `\ No newline at end of file`
+   * markers are emitted as-is.
+   *
    * @category Diff/Methods
    * @signature
    * ```ts
@@ -1193,7 +1201,19 @@ export declare class Diff {
    * ```
    *
    * @param {DiffPrintOptions} [options] - Print options for diff.
-   * @returns Formatted text output.
+   * @returns Formatted text output. With the default `Patch` format, this is a unified patch like `git diff`.
+   * @example
+   * ```ts
+   * const diff = repo.diffIndexToWorkdir();
+   * console.log(diff.print());
+   * // diff --git a/A b/A
+   * // index f70f10e..784f93d 100644
+   * // --- a/A
+   * // +++ b/A
+   * // @@ -1 +1 @@
+   * // -A
+   * // +A modified
+   * ```
    */
   print(options?: DiffPrintOptions | undefined | null): string
   /**
@@ -1873,6 +1893,7 @@ export declare class Index {
    * @returns An iterator over the entries in this index.
    */
   entries(): IndexEntries
+  [Symbol.iterator](): IndexEntries
 }
 
 /**
@@ -2146,7 +2167,40 @@ export declare class Rebase {
    */
   finish(signature?: SignaturePayload | undefined | null): void
   next(): RebaseOperation | null
+  /**
+   * Returns an iterator that performs the remaining rebase operations.
+   *
+   * Each step applies the next operation, exactly like `next()`: the
+   * iterator and `next()` share the same position. A `Rebase` is itself
+   * iterable, so `for (const op of rebase)` is equivalent to
+   * `for (const op of rebase.iter())`.
+   *
+   * @category Rebase/Methods
+   * @signature
+   * ```ts
+   * class Rebase {
+   *   iter(): RebaseIter;
+   * }
+   * ```
+   *
+   * @returns Iterator over rebase operations. It throws if an operation fails.
+   */
+  iter(): RebaseIter
+  [Symbol.iterator](): RebaseIter
 }
+
+/**
+ * Iterator helper methods are available when supported by the runtime.
+ *
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator#iterator_helper_methods
+ * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
+ */
+export declare class RebaseIter {
+ next(value?: void): IteratorResult<RebaseOperation, void>
+ [Symbol.iterator](): RebaseIter;
+}
+
+export interface RebaseIter extends IteratorObject<RebaseOperation, void, void> {}
 
 /**
  * A class to represent a git [reference][1].
@@ -2496,6 +2550,7 @@ export declare class Reflog {
    * @throws Throws error if writing fails.
    */
   write(): void
+  [Symbol.iterator](): ReflogIter
 }
 
 /** A class to represent a git reflog entry. */
@@ -2684,6 +2739,11 @@ export declare class Remote {
    * @param {FetchRemoteOptions} [options] - Options for fetch remote.
    * @param {AbortSignal} [signal] Abort signal.
    *
+   * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the fetch fails.
+   *
    * @example
    * ```ts
    * import { openRepository } from 'es-git';
@@ -2734,8 +2794,13 @@ export declare class Remote {
    * ```
    *
    * @param {string[]} refspecs - Refspecs to push to remote.
-   * @param {FetchRemoteOptions} [options] - Options for push remote.
+   * @param {PushOptions} [options] - Options for push remote.
    * @param {AbortSignal} [signal] Abort signal.
+   *
+   * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the push fails.
    *
    * @example
    * ```ts
@@ -2770,6 +2835,11 @@ export declare class Remote {
    *
    * @param {PruneOptions} [options] - Options for prune remote.
    * @param {AbortSignal} [signal] Abort signal.
+   *
+   * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the prune fails.
    */
   prune(options?: PruneOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
@@ -4876,13 +4946,27 @@ export declare class Repository {
    * @signature
    * ```ts
    * class Repository {
-   *   statuses(): Statuses;
+   *   statuses(options?: StatusOptions | null): Statuses;
    * }
    * ```
    *
+   * @param {StatusOptions} [options] - Which files to report and how. Without options, reports
+   * the index and working directory, including untracked and ignored files, without rename detection.
    * @returns A container for a list of status information about a repository.
+   * @throws If two options that cannot be combined are both `true`, or `renameThreshold` is above 100.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('.');
+   * const statuses = repo.statuses({ includeIgnored: false, renamesHeadToIndex: true });
+   * for (const entry of statuses.iter()) {
+   *   console.log(entry.path(), entry.status());
+   * }
+   * ```
    */
-  statuses(): Statuses
+  statuses(options?: StatusOptions | undefined | null): Statuses
   /**
    * Set up a new git submodule for checkout.
    *
@@ -5376,6 +5460,34 @@ export declare class Repository {
 export declare class Revwalk {
   next(): string | null
   /**
+   * Returns an iterator over the commit IDs of this revwalk.
+   *
+   * The iterator advances this revwalk: `next()` and the iterator share the
+   * same position. A `Revwalk` is itself iterable, so `for (const oid of revwalk)`
+   * is equivalent to `for (const oid of revwalk.iter())`.
+   *
+   * @category Revwalk/Methods
+   * @signature
+   * ```ts
+   * class Revwalk {
+   *   iter(): RevwalkIter;
+   * }
+   * ```
+   *
+   * @returns Iterator over commit IDs. It throws if the walk fails.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('.');
+   * for (const oid of repo.revwalk().pushHead()) {
+   *   console.log(oid);
+   * }
+   * ```
+   */
+  iter(): RevwalkIter
+  /**
    * Reset a revwalk to allow re-configuring it.
    *
    * The revwalk is automatically reset when iteration of its commits
@@ -5580,7 +5692,21 @@ export declare class Revwalk {
    * @param {string} reference - The reference must point to a commitish.
    */
   hideRef(reference: string): this
+  [Symbol.iterator](): RevwalkIter
 }
+
+/**
+ * Iterator helper methods are available when supported by the runtime.
+ *
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator#iterator_helper_methods
+ * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
+ */
+export declare class RevwalkIter {
+ next(value?: void): IteratorResult<string, void>
+ [Symbol.iterator](): RevwalkIter;
+}
+
+export interface RevwalkIter extends IteratorObject<string, void, void> {}
 
 /**
  * A class to represent a git stash entry.
@@ -5793,6 +5919,7 @@ export declare class StashList {
    * ```
    */
   iter(): StashListIter
+  [Symbol.iterator](): StashListIter
 }
 
 /**
@@ -5922,6 +6049,7 @@ export declare class Statuses {
   isEmpty(): boolean
   /** Returns an iterator over the statuses in this list. */
   iter(): StatusesIter
+  [Symbol.iterator](): StatusesIter
 }
 
 /**
@@ -6231,6 +6359,11 @@ export declare class Submodule {
    * not been initialized yet.
    * @param {SubmoduleUpdateOptions} [options] - Configuration options for the update.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
+   *
+   * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the update fails.
    */
   update(init?: boolean | undefined | null, options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
@@ -6252,6 +6385,11 @@ export declare class Submodule {
    * @param {SubmoduleUpdateOptions} [options] - The options to use.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    * @returns The newly created repository object.
+   *
+   * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the clone fails.
    */
   clone(options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
 }
@@ -6540,6 +6678,7 @@ export declare class Tree {
    * @returns Git object.
    */
   asObject(): GitObject
+  [Symbol.iterator](): TreeIter
 }
 
 /**
@@ -7129,6 +7268,11 @@ export interface CherrypickOptions {
  * @param {AbortSignal|undefined|null} [signal] - Abort signal.
  * @returns Repository instance
  *
+ * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+ * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+ * `username` for `Username`),
+ * even if the remote does not require authentication. Throws an error if the clone fails.
+ *
  * @example
  *
  * Clone repository using `https://` protocol.
@@ -7381,33 +7525,74 @@ export interface CreateTagOptions {
   force?: boolean
 }
 
-/** A interface to represent git credentials in libgit2. */
+/**
+ * An interface to represent git credentials in libgit2.
+ *
+ * `SSHKeyFromPath` requires `privateKeyPath`, `SSHKey` requires `privateKey`,
+ * `Plain` requires `password` (an empty password is allowed), and `Username` requires
+ * `username`. Other types default the username to `"git"`, or to the username in the URL for
+ * `CredentialHelper`. Public keys and passphrases are optional.
+ *
+ * Credentials are validated before connecting, even for public or local remotes
+ * that do not require authentication. Omit `credential` when authentication is not needed.
+ */
 export type Credential = {
  type: 'Default';
 } | {
  type: 'SSHKeyFromAgent';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
 } | {
  type: 'SSHKeyFromPath';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
+ /** Path to the public key. Optional for `SSHKeyFromPath`. */
  publicKeyPath?: string;
+ /** Path to the private key. Required for `SSHKeyFromPath`. */
  privateKeyPath: string;
+ /** Passphrase for the private key, if it is encrypted. Optional for SSH keys. */
  passphrase?: string;
 } | {
  type: 'SSHKey';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
+ /** Public key contents. Optional for `SSHKey`. */
  publicKey?: string;
+ /** Private key contents. Required for `SSHKey`. */
  privateKey: string;
+ /** Passphrase for the private key, if it is encrypted. Optional for SSH keys. */
  passphrase?: string;
 } | {
  type: 'Plain';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
+ /** Password or personal access token. Required for `Plain`; an empty string is allowed. */
  password: string;
 } | {
  type: 'CredentialHelper';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
 } | {
  type: 'Username';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username: string;
 };
 
@@ -8863,6 +9048,16 @@ export interface Refspec {
   force: boolean
 }
 
+/**
+ * Callbacks invoked during a fetch, push or clone. Each runs before the
+ * operation's promise settles.
+ *
+ * If a callback throws, no further callback is called, the operation stops
+ * and its promise rejects with the thrown error. A thrown value that is not an
+ * `Error` is wrapped in one, with the value as its `cause`. libgit2 cannot be stopped
+ * from `pushTransferProgress` or `packProgress`, so after a throw there the
+ * push may still complete before the promise rejects.
+ */
 export interface RemoteCallbacks {
   /** Called with transfer progress during fetch. */
   transferProgress?: (data: RemoteTransferProgress) => void
@@ -9357,40 +9552,118 @@ export interface Status {
   conflicted: boolean
 }
 
+/**
+ * Options for `Repository.statuses()`. With no options, or with every field
+ * left out, the result is the same as `git status` with ignored files listed:
+ * index and working directory, untracked files and the files inside untracked
+ * directories, ignored files, no rename detection.
+ */
 export interface StatusOptions {
   /**
-   * Select the files on which to report status.
-   * The default, if unspecified, is to show the index and the working directory.
+   * Which comparisons to report: `Index` (HEAD to index only), `Workdir`
+   * (index to working directory only) or `IndexAndWorkdir`.
+   * Default: `IndexAndWorkdir`.
    */
   show?: StatusShow
   /**
-   * Path patterns to match (using fnmatch-style matching).
-   * If the `disablePathspecMatch` option is given, then this is a literal
-   * path to match. If this is not called, then there will be no patterns to
-   * match and the entire directory will be used.
+   * Only report paths matching one of these fnmatch-style patterns, or with
+   * `disablePathspecMatch`, equal to one of these paths.
+   * Default: every path.
    */
   pathspecs?: Array<string>
   /**
-   * Flag whether untracked files will be included.
-   * Untracked files will only be included if the workdir files are included
-   * in the status "show" option.
+   * Report untracked files. Only applies when the working directory is shown.
+   * Default: `true`.
    */
   includeUntracked?: boolean
+  /**
+   * Report ignored files. Only applies when the working directory is shown.
+   * Default: `true`.
+   */
   includeIgnored?: boolean
+  /**
+   * Report unmodified files too.
+   * Default: `false`.
+   */
   includeUnmodified?: boolean
+  /**
+   * Skip submodules unless their type changed.
+   * Default: `false`.
+   */
   excludeSubmodules?: boolean
+  /**
+   * Report each file inside an untracked directory instead of the directory
+   * alone (with a trailing slash).
+   * Default: `true`.
+   */
   recurseUntrackedDirs?: boolean
+  /**
+   * Treat `pathspecs` as literal paths instead of patterns.
+   * Default: `false`.
+   */
   disablePathspecMatch?: boolean
+  /**
+   * Report each file inside an ignored directory instead of the directory
+   * alone, like `git ls-files -o -i --exclude-standard`.
+   * Default: `false`.
+   */
   recurseIgnoredDirs?: boolean
+  /**
+   * Detect renames between HEAD and the index, reported as `indexRenamed`.
+   * Default: `false`.
+   */
   renamesHeadToIndex?: boolean
+  /**
+   * Detect renames between the index and the working directory, reported as
+   * `wtRenamed`. Default: `false`.
+   */
   renamesIndexToWorkdir?: boolean
+  /**
+   * Sort paths case-sensitively regardless of the file system.
+   * Cannot be combined with `sortCaseInsensitively`.
+   * Default: `false`, which sorts as the file system does.
+   */
   sortCaseSensitively?: boolean
+  /**
+   * Sort paths case-insensitively regardless of the file system.
+   * Cannot be combined with `sortCaseSensitively`.
+   * Default: `false`, which sorts as the file system does.
+   */
   sortCaseInsensitively?: boolean
+  /**
+   * Let rename detection also consider files rewritten in place.
+   * Default: `false`.
+   */
   renamesFromRewrites?: boolean
+  /**
+   * Do not reload the index from disk when it changed outside this process.
+   * Cannot be combined with `updateIndex`.
+   * Default: `false`.
+   */
   noRefresh?: boolean
+  /**
+   * Write refreshed stat information for unchanged files back to the index
+   * file, which speeds up later calls. Cannot be combined with `noRefresh`.
+   * Default: `false`.
+   */
   updateIndex?: boolean
+  /**
+   * Report files that cannot be read, as `wtUnreadable`, instead of skipping them.
+   * Cannot be combined with `includeUnreadableAsUntracked`.
+   * Default: `false`.
+   */
   includeUnreadable?: boolean
+  /**
+   * Report files that cannot be read as untracked (`wtNew`) instead of skipping them.
+   * Cannot be combined with `includeUnreadable`.
+   * Default: `false`.
+   */
   includeUnreadableAsUntracked?: boolean
+  /**
+   * Similarity, from 0 to 100, at which a pair of files counts as a rename
+   * when rename detection is on. `0` uses the default.
+   * Default: `50`.
+   */
   renameThreshold?: number
 }
 
@@ -9399,7 +9672,7 @@ export interface StatusOptions {
  * working directory changes.
  * - `Workdir` : Only gives status based on index to working directory comparison, not
  * comparing the index to the HEAD.
- * - `IndexAndWorkdi` : The default, this roughly matches `git status --porcelain` regarding
+ * - `IndexAndWorkdir` : The default, this roughly matches `git status --porcelain` regarding
  * which files are included and in what order.
  */
 export type StatusShow =  'Index'|

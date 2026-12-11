@@ -3,12 +3,11 @@ import path from 'node:path';
 import { Command, Option } from 'clipanion';
 import micromatch from 'micromatch';
 import OpenAI from 'openai';
-import type { DeclarationReflection } from 'typedoc';
-import { type ReferenceDoc, renderReferenceDoc } from '../doc';
+import { renderReferenceDoc } from '../doc';
 import { findRootDir } from '../fs';
 import { LanguageOption } from '../lang';
 import { translate } from '../translate';
-import { findCategory, getReferenceDoc, runTypedoc } from '../typedoc';
+import { collectCategorizedReflections, getReferenceDoc, runTypedoc } from '../typedoc';
 
 export class ReferenceCommand extends Command {
   static paths = [['reference']];
@@ -39,29 +38,12 @@ export class ReferenceCommand extends Command {
     if (this.withOutput) {
       await app.generateJson(project, path.join(rootDir, 'docs', 'typedoc-generated.json'));
     }
-    const references: Array<{
-      name: string;
-      category: string[];
-      doc: ReferenceDoc;
-    }> = [];
-    this.traverseReflections(project.children!, reflection => {
-      const category = findCategory(reflection);
-      if (category == null) {
-        return;
-      }
-      const fullpath = [...category, reflection.name].join('/');
-      const matches =
-        this.patterns.length > 0 ? this.patterns.some(pattern => micromatch.isMatch(fullpath, pattern)) : true;
-      if (!matches) {
-        return;
-      }
-
-      references.push({
-        name: reflection.name,
-        category,
-        doc: getReferenceDoc(reflection),
-      });
-    });
+    const references = collectCategorizedReflections(project.children ?? [])
+      .filter(({ name, category }) => {
+        const fullpath = [...category, name].join('/');
+        return this.patterns.length > 0 ? this.patterns.some(pattern => micromatch.isMatch(fullpath, pattern)) : true;
+      })
+      .map(({ name, category, reflection }) => ({ name, category, doc: getReferenceDoc(reflection) }));
 
     const ai =
       this.translateAiToken != null && this.lang !== 'en'
@@ -85,21 +67,6 @@ export class ReferenceCommand extends Command {
           : reference.doc;
       await fs.writeFile(filepath, renderReferenceDoc(doc, this.lang), 'utf8');
       console.log(`[${i + 1}/${references.length}] ${filename} generated`);
-    }
-  }
-
-  private traverseReflections(
-    children: DeclarationReflection[],
-    callback: (reflection: DeclarationReflection) => void
-  ) {
-    for (const child of children) {
-      if (child.variant !== 'declaration') {
-        continue;
-      }
-      callback(child);
-      if (child.children != null && child.children.length > 0) {
-        this.traverseReflections(child.children, callback);
-      }
     }
   }
 }

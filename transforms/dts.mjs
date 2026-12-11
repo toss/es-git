@@ -18,7 +18,66 @@ export default function transform(file, { j }) {
   source = transformStringEnums(source, j, ['CredentialType']);
   source = transformCredentialUnion(source, j);
   source = transformIteratorClasses(source, j);
+  source = transformIterableClasses(source, j);
   return source;
+}
+
+/**
+ * Classes that `src/iterable.rs` makes iterable at runtime by aliasing `[Symbol.iterator]`
+ * to the listed method. Keep in sync with `ITERABLE_CLASSES` there.
+ */
+const ITERABLE_CLASSES = {
+  Blame: 'iter',
+  Config: 'entries',
+  Index: 'entries',
+  Rebase: 'iter',
+  Reflog: 'iter',
+  Revwalk: 'iter',
+  StashList: 'iter',
+  Statuses: 'iter',
+  Tree: 'iter',
+};
+
+/**
+ * Declare `[Symbol.iterator]()` on each class in `ITERABLE_CLASSES`, returning the same type as the
+ * method it aliases. The member is spliced into the text so recast does not reprint the class bodies.
+ * @param {string} source
+ * @param {import('jscodeshift').API.j} j
+ * @returns {string}
+ */
+function transformIterableClasses(source, j) {
+  const insertions = [];
+  j(source)
+    .find(j.ClassDeclaration, node => Object.hasOwn(ITERABLE_CLASSES, node.id?.name))
+    .forEach(path => {
+      const node = path.node;
+      const methodName = ITERABLE_CLASSES[node.id.name];
+      const method = node.body.body.find(
+        member => member.type === 'TSDeclareMethod' && !member.computed && member.key.name === methodName
+      );
+      const returnType = method?.returnType?.typeAnnotation;
+      if (!returnType) {
+        throw new Error(`Expected ${node.id.name}.${methodName}() with a return type`);
+      }
+      const declared = node.body.body.some(
+        member => member.computed && member.key.type === 'MemberExpression' && member.key.property.name === 'iterator'
+      );
+      insertions.push({
+        declared,
+        name: node.id.name,
+        offset: node.body.end - 1,
+        text: `  [Symbol.iterator](): ${source.slice(returnType.start, returnType.end)}\n`,
+      });
+    });
+
+  const missing = Object.keys(ITERABLE_CLASSES).filter(name => !insertions.some(i => i.name === name));
+  if (missing.length > 0) {
+    throw new Error(`Expected iterable classes: ${missing.join(', ')}`);
+  }
+  return insertions
+    .filter(insertion => !insertion.declared)
+    .sort((a, b) => b.offset - a.offset)
+    .reduce((result, { offset, text }) => result.slice(0, offset) + text + result.slice(offset), source);
 }
 
 /**
@@ -160,6 +219,10 @@ function transformCredentialUnion(source, j) {
       );
     })
     .replaceWith(path => {
+      if (path.node.declaration.type === 'TSTypeAliasDeclaration') {
+        return path.node;
+      }
+      const fieldComments = new Map(path.node.declaration.body.body.map(field => [field.key.name, field.comments]));
       const node = j.exportNamedDeclaration.from({
         comments: path.node.comments ?? null,
         declaration: j.tsTypeAliasDeclaration.from({
@@ -244,6 +307,11 @@ function transformCredentialUnion(source, j) {
           ]),
         }),
       });
+      for (const variant of node.declaration.typeAnnotation.types) {
+        for (const field of variant.members) {
+          field.comments = fieldComments.get(field.key.name) ?? null;
+        }
+      }
       return node;
     })
     .toSource(options);
