@@ -1,5 +1,5 @@
 use crate::checkout::CheckoutOptions;
-use crate::remote::FetchOptions;
+use crate::remote::{CallbackError, FetchOptions};
 use crate::repository::Repository;
 use crate::util;
 use crate::util::bitflags_contain;
@@ -318,21 +318,20 @@ impl Task for SubmoduleUpdateTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let mut opts = git2::SubmoduleUpdateOptions::default();
+    let callback_error = CallbackError::default();
     if let Some(options) = &self.options {
       if let Some(checkout) = &options.checkout {
         opts.checkout(checkout.clone().into());
       }
       if let Some(fetch) = &options.fetch {
-        opts.fetch(fetch.to_git2_fetch_options());
+        opts.fetch(fetch.to_git2_fetch_options(&callback_error));
       }
       if let Some(allow_fetch) = options.allow_fetch {
         opts.allow_fetch(allow_fetch);
       }
     }
-    self
-      .inner
-      .update(self.init, Some(&mut opts))
-      .map_err(crate::Error::from)?;
+    let result = self.inner.update(self.init, Some(&mut opts));
+    callback_error.check(result)?;
     Ok(())
   }
 
@@ -355,22 +354,20 @@ impl Task for SubmoduleCloneTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let mut opts = git2::SubmoduleUpdateOptions::default();
+    let callback_error = CallbackError::default();
     if let Some(options) = &self.options {
       if let Some(checkout) = &options.checkout {
         opts.checkout(checkout.clone().into());
       }
       if let Some(fetch) = &options.fetch {
-        opts.fetch(fetch.to_git2_fetch_options());
+        opts.fetch(fetch.to_git2_fetch_options(&callback_error));
       }
       if let Some(allow_fetch) = options.allow_fetch {
         opts.allow_fetch(allow_fetch);
       }
     }
-    let inner = self
-      .inner
-      .deref_mut()
-      .clone(Some(&mut opts))
-      .map_err(crate::Error::from)?;
+    let result = self.inner.deref_mut().clone(Some(&mut opts));
+    let inner = callback_error.check(result)?;
     Ok(Repository { inner })
   }
 

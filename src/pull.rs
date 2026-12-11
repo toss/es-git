@@ -1,5 +1,5 @@
 use crate::merge::MergeOptions;
-use crate::remote::FetchOptions;
+use crate::remote::{CallbackError, FetchOptions};
 use crate::repository::Repository;
 use crate::signature::SignaturePayload;
 use git2::{ErrorCode, Oid};
@@ -632,10 +632,10 @@ fn fetch_upstream(
     .url()
     .ok_or_else(|| pull_error(format!("the URL of '{}' is not valid utf-8", upstream.remote)))?
     .to_string();
-  let mut fetch_options = options.map(|x| x.to_git2_fetch_options());
-  remote
-    .fetch(&[upstream.merge_ref.as_str()], fetch_options.as_mut(), None)
-    .map_err(git)?;
+  let callback_error = CallbackError::default();
+  let mut fetch_options = options.map(|x| x.to_git2_fetch_options(&callback_error));
+  let result = remote.fetch(&[upstream.merge_ref.as_str()], fetch_options.as_mut(), None);
+  callback_error.check(result)?;
   let mut fetched = None;
   let found = repo.fetchhead_foreach(|refname, _url, oid, _is_merge| {
     if fetched.is_none() && refname == upstream.merge_ref {

@@ -1,7 +1,8 @@
-use crate::object::{GitObject, ObjectInner};
+use crate::object::GitObject;
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
 use crate::tree::{Tree, TreeInner};
+use crate::util::share_owner;
 use chrono::{DateTime, Utc};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -71,26 +72,10 @@ pub struct AmendOptions {
   pub message_encoding: Option<String>,
 }
 
-pub(crate) enum CommitInner {
-  Repo(SharedReference<Repository, git2::Commit<'static>>),
-  Owned(git2::Commit<'static>),
-}
-
-impl Deref for CommitInner {
-  type Target = git2::Commit<'static>;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Repo(repo) => repo.deref(),
-      Self::Owned(commit) => commit,
-    }
-  }
-}
-
 #[napi]
 /// A class to represent a git commit.
 pub struct Commit {
-  pub(crate) inner: CommitInner,
+  pub(crate) inner: SharedReference<Repository, git2::Commit<'static>>,
 }
 
 #[napi]
@@ -299,11 +284,11 @@ impl Commit {
   /// ```
   ///
   /// @returns `GitObject` that casted from this commit.
-  pub fn as_object(&self) -> GitObject {
+  pub fn as_object(&self, env: Env) -> crate::Result<GitObject> {
     let obj = self.inner.as_object().clone();
-    GitObject {
-      inner: ObjectInner::Owned(obj),
-    }
+    Ok(GitObject {
+      inner: share_owner(&self.inner, env, obj)?,
+    })
   }
 
   #[napi]
@@ -395,9 +380,7 @@ impl Repository {
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
-    Ok(Commit {
-      inner: CommitInner::Repo(commit),
-    })
+    Ok(Commit { inner: commit })
   }
 
   #[napi]

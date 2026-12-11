@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cli } from 'clipanion';
 import dotenv from 'dotenv';
+import { LlmsCommand } from './commands/llms';
 import { ReferenceCommand } from './commands/reference';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -16,4 +17,5 @@ const cli = new Cli({
 });
 
 cli.register(ReferenceCommand);
+cli.register(LlmsCommand);
 cli.runExit(args);
