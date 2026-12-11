@@ -1,6 +1,6 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
-use crate::remote::FetchOptions;
+use crate::remote::{CallbackError, FetchOptions};
 use crate::util;
 use crate::worktree::Worktree;
 use napi::bindgen_prelude::*;
@@ -762,6 +762,7 @@ impl Task for CloneRepositoryTask {
   fn compute(&mut self) -> Result<Self::Output> {
     let mut builder = git2::build::RepoBuilder::new();
     let mut recursive = false;
+    let callback_error = CallbackError::default();
     if let Some(opts) = &self.options {
       if let Some(bare) = opts.bare {
         builder.bare(bare);
@@ -770,16 +771,15 @@ impl Task for CloneRepositoryTask {
         builder.branch(branch);
       }
       if let Some(fetch) = &opts.fetch {
-        let fetch_options = fetch.to_git2_fetch_options();
+        let fetch_options = fetch.to_git2_fetch_options(&callback_error)?;
         builder.fetch_options(fetch_options);
       }
       if let Some(true) = &opts.recursive {
         recursive = true;
       }
     }
-    let inner = builder
-      .clone(&self.url, Path::new(&self.path))
-      .map_err(crate::Error::from)?;
+    let result = builder.clone(&self.url, Path::new(&self.path));
+    let inner = callback_error.check(result)?;
     if recursive {
       update_submodules(&inner)?;
     }
@@ -814,6 +814,10 @@ impl Task for CloneRepositoryTask {
 /// @param {RepositoryCloneOptions|undefined|null} [options] - Clone options for repository.
 /// @param {AbortSignal|undefined|null} [signal] - Abort signal.
 /// @returns Repository instance
+///
+/// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+/// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+/// even if the remote does not require authentication. Throws an error if the clone fails.
 ///
 /// @example
 ///

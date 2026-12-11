@@ -1,33 +1,29 @@
-use std::ops::{Deref, DerefMut};
-
 use git2::Oid;
 use napi::bindgen_prelude::*;
-use napi::{Env, Error};
+use napi::Env;
 use napi_derive::napi;
 
 use crate::{repository::Repository, signature::Signature};
 
-/// Internal implementation of ReflogEntry holding the original git2 value
-pub(crate) enum ReflogEntryInner {
-  Reflog(SharedReference<Reflog, git2::ReflogEntry<'static>>),
-  Owned(git2::ReflogEntry<'static>),
-}
-
-impl Deref for ReflogEntryInner {
-  type Target = git2::ReflogEntry<'static>;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Reflog(inner) => inner.deref(),
-      Self::Owned(inner) => inner,
-    }
-  }
-}
-
 #[napi]
 /// A class to represent a git reflog entry.
 pub struct ReflogEntry {
-  pub(crate) inner: ReflogEntryInner,
+  committer: git2::Signature<'static>,
+  id_new: Oid,
+  id_old: Oid,
+  message: Option<Vec<u8>>,
+}
+
+// libgit2 frees an entry with its reflog and on `remove`, so an entry handed to JavaScript holds a copy.
+impl From<&git2::ReflogEntry<'_>> for ReflogEntry {
+  fn from(entry: &git2::ReflogEntry<'_>) -> Self {
+    Self {
+      committer: entry.committer().to_owned(),
+      id_new: entry.id_new(),
+      id_old: entry.id_old(),
+      message: entry.message_bytes().map(<[u8]>::to_vec),
+    }
+  }
 }
 
 #[napi]
@@ -46,7 +42,7 @@ impl ReflogEntry {
   ///
   /// @returns Committer signature of this reflog entry.
   pub fn committer(&self) -> crate::Result<Signature> {
-    Signature::try_from(self.inner.committer())
+    Signature::try_from(self.committer.clone())
   }
 
   #[napi]
@@ -63,7 +59,7 @@ impl ReflogEntry {
   ///
   /// @returns New object ID (SHA1) of this reflog entry.
   pub fn id_new(&self) -> String {
-    self.inner.id_new().to_string()
+    self.id_new.to_string()
   }
 
   #[napi]
@@ -80,7 +76,7 @@ impl ReflogEntry {
   ///
   /// @returns Old object ID (SHA1) of this reflog entry.
   pub fn id_old(&self) -> String {
-    self.inner.id_old().to_string()
+    self.id_old.to_string()
   }
 
   #[napi]
@@ -98,7 +94,7 @@ impl ReflogEntry {
   /// @returns Message of this reflog entry. Returns `null` if no message is present.
   /// @throws Throws error if the message is not valid utf-8.
   pub fn message(&self) -> crate::Result<Option<String>> {
-    match self.inner.message_bytes() {
+    match self.message.as_deref() {
       None => Ok(None),
       Some(bytes) => {
         let message = std::str::from_utf8(bytes)?;
@@ -121,39 +117,14 @@ impl Generator for ReflogIter {
   type Return = ();
 
   fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().map(|entry| ReflogEntry {
-      inner: ReflogEntryInner::Owned(entry),
-    })
-  }
-}
-
-/// Internal implementation of Reflog holding the original git2 value
-pub(crate) enum ReflogInner {
-  Owned(git2::Reflog),
-}
-
-impl Deref for ReflogInner {
-  type Target = git2::Reflog;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Owned(inner) => inner,
-    }
-  }
-}
-
-impl DerefMut for ReflogInner {
-  fn deref_mut(&mut self) -> &mut Self::Target {
-    match self {
-      Self::Owned(inner) => inner,
-    }
+    self.inner.next().map(|entry| ReflogEntry::from(&entry))
   }
 }
 
 #[napi]
 /// A class to represent a git reflog.
 pub struct Reflog {
-  pub(crate) inner: ReflogInner,
+  pub(crate) inner: SharedReference<Repository, git2::Reflog>,
 }
 
 #[napi]
@@ -215,22 +186,8 @@ impl Reflog {
   ///
   /// @param {number} i - Index of the entry to get.
   /// @returns Reflog entry at the given index. Returns `null` if the index is out of bounds.
-  pub fn get(&self, this: Reference<Reflog>, env: Env, i: u32) -> Option<ReflogEntry> {
-    if i as usize >= self.inner.len() {
-      return None;
-    }
-
-    this
-      .share_with(env, |reflog| {
-        reflog
-          .inner
-          .get(i as usize)
-          .ok_or(Error::new(Status::InvalidArg, "invalid index"))
-      })
-      .ok()
-      .map(|inner| ReflogEntry {
-        inner: ReflogEntryInner::Reflog(inner),
-      })
+  pub fn get(&self, i: u32) -> Option<ReflogEntry> {
+    self.inner.get(i as usize).map(|entry| ReflogEntry::from(&entry))
   }
 
   #[napi]
@@ -321,11 +278,15 @@ impl Repository {
   /// @param {string} name - Name of the reference whose reflog to lookup (e.g., "HEAD", "refs/heads/main").
   /// @returns Reflog instance for the given reference name.
   /// @throws Throws error if the reflog does not exist or cannot be opened.
-  pub fn reflog(&self, name: String) -> crate::Result<Reflog> {
-    let inner = self.inner.reflog(&name).map_err(crate::Error::from)?;
-    Ok(Reflog {
-      inner: ReflogInner::Owned(inner),
-    })
+  pub fn reflog(&self, this: Reference<Repository>, env: Env, name: String) -> crate::Result<Reflog> {
+    let inner = this.share_with(env, move |repo| {
+      repo
+        .inner
+        .reflog(&name)
+        .map_err(crate::Error::from)
+        .map_err(|e| e.into())
+    })?;
+    Ok(Reflog { inner })
   }
 
   #[napi]

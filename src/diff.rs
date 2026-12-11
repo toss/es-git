@@ -218,7 +218,7 @@ impl From<DiffFindOptions> for git2::DiffFindOptions {
       opts.renames(flag);
     }
     if let Some(flag) = value.renames_from_rewrites {
-      opts.renames(flag);
+      opts.renames_from_rewrites(flag);
     }
     if let Some(flag) = value.copies {
       opts.copies(flag);
@@ -366,6 +366,12 @@ impl Diff {
   #[napi]
   /// Iterate over a diff generating formatted text output.
   ///
+  /// The output follows `git diff`. For the `Patch` and `PatchId` formats, each
+  /// content line is prefixed with its origin: `+` for an added line, `-` for a
+  /// deleted line and a single space for a context line. File headers, hunk
+  /// headers (`@@ ... @@`), binary notices and `\ No newline at end of file`
+  /// markers are emitted as-is.
+  ///
   /// @category Diff/Methods
   /// @signature
   /// ```ts
@@ -375,13 +381,33 @@ impl Diff {
   /// ```
   ///
   /// @param {DiffPrintOptions} [options] - Print options for diff.
-  /// @returns Formatted text output.
+  /// @returns Formatted text output. With the default `Patch` format, this is a unified patch like `git diff`.
+  /// @example
+  /// ```ts
+  /// const diff = repo.diffIndexToWorkdir();
+  /// console.log(diff.print());
+  /// // diff --git a/A b/A
+  /// // index f70f10e..784f93d 100644
+  /// // --- a/A
+  /// // +++ b/A
+  /// // @@ -1 +1 @@
+  /// // -A
+  /// // +A modified
+  /// ```
   pub fn print(&self, options: Option<DiffPrintOptions>) -> String {
     let format = options.and_then(|x| x.format).unwrap_or_default();
     let mut lines: Vec<String> = vec![];
     let _ = self.inner.print(format.into(), |_delta, _hunk, line| {
       if let Ok(content) = std::str::from_utf8(line.content()) {
-        lines.push(content.to_string());
+        let origin = line.origin();
+        match origin {
+          ' ' | '+' | '-' => {
+            lines.push(format!("{}{}", origin, content));
+          }
+          _ => {
+            lines.push(content.to_string());
+          }
+        }
       }
       true
     });
@@ -483,14 +509,33 @@ impl Generator for Deltas {
   type Return = ();
 
   fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().map(|x| DiffDelta { inner: x })
+    self.inner.next().map(DiffDelta::from)
   }
 }
 
 #[napi]
+#[derive(Clone)]
 /// Description of changes to one entry.
 pub struct DiffDelta {
-  pub(crate) inner: git2::DiffDelta<'static>,
+  flags: git2::DiffFlags,
+  num_files: u16,
+  status: git2::Delta,
+  old_file: DiffFile,
+  new_file: DiffFile,
+}
+
+// libgit2 frees a delta with its diff, and `merge` / `findSimilar` free it while the diff lives on,
+// so a delta handed to JavaScript holds a copy.
+impl From<git2::DiffDelta<'_>> for DiffDelta {
+  fn from(delta: git2::DiffDelta<'_>) -> Self {
+    Self {
+      flags: delta.flags(),
+      num_files: delta.nfiles(),
+      status: delta.status(),
+      old_file: DiffFile::from(delta.old_file()),
+      new_file: DiffFile::from(delta.new_file()),
+    }
+  }
 }
 
 #[napi]
@@ -516,7 +561,7 @@ impl DiffDelta {
   /// console.assert(diffFlagsContains(delta.flags(), DiffFlags.Binary | DiffFlags.ValidId));
   /// ```
   pub fn flags(&self) -> u32 {
-    self.inner.flags().bits()
+    self.flags.bits()
   }
 
   #[napi]
@@ -532,7 +577,7 @@ impl DiffDelta {
   ///
   /// @returns The number of files in this delta.
   pub fn num_files(&self) -> u32 {
-    self.inner.nfiles() as u32
+    self.num_files as u32
   }
 
   #[napi]
@@ -548,7 +593,7 @@ impl DiffDelta {
   ///
   /// @returns The status of this entry.
   pub fn status(&self) -> DeltaType {
-    self.inner.status().into()
+    self.status.into()
   }
 
   #[napi]
@@ -567,9 +612,7 @@ impl DiffDelta {
   ///
   /// @returns The file which represents the "from" side of the diff.
   pub fn old_file(&self) -> DiffFile {
-    DiffFile {
-      inner: self.inner.old_file(),
-    }
+    self.old_file.clone()
   }
 
   #[napi]
@@ -588,9 +631,7 @@ impl DiffDelta {
   ///
   /// @returns The file which represents the "to" side of the diff.
   pub fn new_file(&self) -> DiffFile {
-    DiffFile {
-      inner: self.inner.new_file(),
-    }
+    self.new_file.clone()
   }
 }
 
@@ -640,8 +681,29 @@ impl From<FileMode> for git2::FileMode {
 /// Although this is called a "file" it could represent a file, a symbolic
 /// link, a submodule commit id, or even a tree (although that only happens if
 /// you are tracking type changes or ignored/untracked directories).
+#[derive(Clone)]
 pub struct DiffFile {
-  pub(crate) inner: git2::DiffFile<'static>,
+  id: git2::Oid,
+  path: Option<String>,
+  size: u64,
+  is_binary: bool,
+  is_valid_id: bool,
+  exists: bool,
+  mode: git2::FileMode,
+}
+
+impl From<git2::DiffFile<'_>> for DiffFile {
+  fn from(file: git2::DiffFile<'_>) -> Self {
+    Self {
+      id: file.id(),
+      path: file.path().map(path_to_string),
+      size: file.size(),
+      is_binary: file.is_binary(),
+      is_valid_id: file.is_valid_id(),
+      exists: file.exists(),
+      mode: file.mode(),
+    }
+  }
 }
 
 #[napi]
@@ -662,7 +724,7 @@ impl DiffFile {
   ///
   /// @returns The Oid of this item.
   pub fn id(&self) -> String {
-    self.inner.id().to_string()
+    self.id.to_string()
   }
 
   #[napi]
@@ -679,7 +741,7 @@ impl DiffFile {
   ///
   /// @returns Ths path of the entry relative to the working directory of the repository.
   pub fn path(&self) -> Option<String> {
-    self.inner.path().map(path_to_string)
+    self.path.clone()
   }
 
   #[napi]
@@ -695,7 +757,7 @@ impl DiffFile {
   ///
   /// @returns The size of this entry, in bytes.
   pub fn size(&self) -> u64 {
-    self.inner.size()
+    self.size
   }
 
   #[napi]
@@ -711,7 +773,7 @@ impl DiffFile {
   ///
   /// @returns Returns `true` if file(s) are treated as binary data.
   pub fn is_binary(&self) -> bool {
-    self.inner.is_binary()
+    self.is_binary
   }
 
   #[napi]
@@ -727,7 +789,7 @@ impl DiffFile {
   ///
   /// @returns Returns `true` if `id` value is known correct.
   pub fn is_valid_id(&self) -> bool {
-    self.inner.is_valid_id()
+    self.is_valid_id
   }
 
   #[napi]
@@ -743,7 +805,7 @@ impl DiffFile {
   ///
   /// @returns Returns `true` if file exists at this side of the delta.
   pub fn exists(&self) -> bool {
-    self.inner.exists()
+    self.exists
   }
 
   #[napi]
@@ -759,7 +821,7 @@ impl DiffFile {
   ///
   /// @returns
   pub fn mode(&self) -> FileMode {
-    self.inner.mode().into()
+    self.mode.into()
   }
 }
 

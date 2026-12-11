@@ -1,6 +1,7 @@
-use crate::object::{GitObject, ObjectInner, ObjectType};
+use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
+use crate::util::share_owner;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -97,10 +98,10 @@ impl Tag {
   /// ```
   ///
   /// @returns Git object for this tag.
-  pub fn peel(&self) -> crate::Result<GitObject> {
+  pub fn peel(&self, env: Env) -> crate::Result<GitObject> {
     let object = self.inner.peel()?;
     Ok(GitObject {
-      inner: ObjectInner::Owned(object),
+      inner: share_owner(&self.inner, env, object)?,
     })
   }
 
@@ -135,10 +136,10 @@ impl Tag {
   /// ```
   ///
   /// @returns Tagged git object of a tag.
-  pub fn target(&self) -> crate::Result<GitObject> {
+  pub fn target(&self, env: Env) -> crate::Result<GitObject> {
     let object = self.inner.target()?;
     Ok(GitObject {
-      inner: ObjectInner::Owned(object),
+      inner: share_owner(&self.inner, env, object)?,
     })
   }
 
