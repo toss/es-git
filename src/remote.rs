@@ -1,9 +1,12 @@
 use crate::js::WaitableCallback;
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
+use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::{JsValue, ValueType};
 use napi_derive::napi;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, RwLock};
+use std::time::Duration;
 
 #[napi(string_enum)]
 /// - `Fetch` : Fetch direction.
@@ -54,7 +57,7 @@ impl<'a> TryFrom<git2::Refspec<'a>> for Refspec {
 }
 
 #[napi(string_enum)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub enum CredentialType {
   Default,
   SSHKeyFromAgent,
@@ -63,46 +66,510 @@ pub enum CredentialType {
   Plain,
 }
 
+impl CredentialType {
+  const ALL: [CredentialType; 5] = [
+    CredentialType::Default,
+    CredentialType::SSHKeyFromAgent,
+    CredentialType::SSHKeyFromPath,
+    CredentialType::SSHKey,
+    CredentialType::Plain,
+  ];
+
+  fn to_git2(self) -> git2::CredentialType {
+    match self {
+      CredentialType::Default => git2::CredentialType::DEFAULT,
+      CredentialType::SSHKeyFromAgent | CredentialType::SSHKeyFromPath => git2::CredentialType::SSH_KEY,
+      CredentialType::SSHKey => git2::CredentialType::SSH_MEMORY,
+      CredentialType::Plain => git2::CredentialType::USER_PASS_PLAINTEXT,
+    }
+  }
+
+  fn allowed_by(allowed: git2::CredentialType) -> Vec<CredentialType> {
+    Self::ALL
+      .into_iter()
+      .filter(|x| allowed.intersects(x.to_git2()))
+      .collect()
+  }
+}
+
 #[napi(object)]
 #[derive(Clone)]
-/// A interface to represent git credentials in libgit2.
+/// An interface to represent git credentials in libgit2.
+///
+/// `SSHKeyFromPath` requires `privateKeyPath`, `SSHKey` requires `privateKey`, and
+/// `Plain` requires `password` (an empty password is allowed). The username defaults
+/// to `"git"`. Public keys and passphrases are optional.
+///
+/// Credentials are validated before connecting, even for public or local remotes
+/// that do not require authentication. Omit `credential` when authentication is not needed.
 pub struct Credential {
   pub r#type: CredentialType,
+  /// Username. Defaults to `"git"`.
   pub username: Option<String>,
+  /// Path to the public key. Optional for `SSHKeyFromPath`.
   pub public_key_path: Option<String>,
+  /// Public key contents. Optional for `SSHKey`.
   pub public_key: Option<String>,
+  /// Path to the private key. Required for `SSHKeyFromPath`.
   pub private_key_path: Option<String>,
+  /// Private key contents. Required for `SSHKey`.
   pub private_key: Option<String>,
+  /// Passphrase for the private key, if it is encrypted. Optional for SSH keys.
   pub passphrase: Option<String>,
+  /// Password or personal access token. Required for `Plain`; an empty string is allowed.
   pub password: Option<String>,
 }
 
 impl Credential {
+  fn username(&self) -> &str {
+    self.username.as_deref().unwrap_or("git")
+  }
+
+  fn validate(&self) -> Result<()> {
+    if let Some((field_name, credential_type)) = self.missing_required_field() {
+      return Err(Error::new(
+        Status::InvalidArg,
+        required_credential_field_message(field_name, credential_type),
+      ));
+    }
+    Ok(())
+  }
+
+  fn missing_required_field(&self) -> Option<(&'static str, &'static str)> {
+    match self.r#type {
+      CredentialType::SSHKeyFromPath if self.private_key_path.is_none() => {
+        Some(("credential.privateKeyPath", "SSHKeyFromPath"))
+      }
+      CredentialType::SSHKey if self.private_key.is_none() => Some(("credential.privateKey", "SSHKey")),
+      CredentialType::Plain if self.password.is_none() => Some(("credential.password", "Plain")),
+      _ => None,
+    }
+  }
+
+  // Static credentials are validated before connecting; these checks catch a credential
+  // returned by a credential callback, with the same messages.
   pub(crate) fn to_git2_cred(&self) -> std::result::Result<git2::Cred, git2::Error> {
-    let fallback = "git".to_string();
+    let username = self.username();
     let cred = match self.r#type {
       CredentialType::Default => git2::Cred::default(),
-      CredentialType::SSHKeyFromAgent => {
-        git2::Cred::ssh_key_from_agent(self.username.to_owned().unwrap_or(fallback).as_ref())
-      }
+      CredentialType::SSHKeyFromAgent => git2::Cred::ssh_key_from_agent(username),
       CredentialType::SSHKeyFromPath => git2::Cred::ssh_key(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
+        username,
         self.public_key_path.as_ref().map(Path::new),
-        Path::new(&self.private_key_path.to_owned().unwrap()),
+        Path::new(required_credential_field(
+          &self.private_key_path,
+          "credential.privateKeyPath",
+          "SSHKeyFromPath",
+        )?),
         self.passphrase.as_ref().map(String::as_ref),
       ),
       CredentialType::SSHKey => git2::Cred::ssh_key_from_memory(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
+        username,
         self.public_key.as_ref().map(String::as_ref),
-        &self.private_key.to_owned().unwrap(),
+        required_credential_field(&self.private_key, "credential.privateKey", "SSHKey")?,
         self.passphrase.as_ref().map(String::as_ref),
       ),
       CredentialType::Plain => git2::Cred::userpass_plaintext(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
-        &self.password.to_owned().unwrap(),
+        username,
+        required_credential_field(&self.password, "credential.password", "Plain")?,
       ),
     }?;
     Ok(cred)
+  }
+}
+
+/// How many times a credential callback may be called for a single operation.
+///
+/// libgit2 asks again whenever the remote rejects a credential, and its SSH transport never gives up
+/// on its own, so a callback that keeps returning the same rejected credential would loop forever.
+const MAX_CREDENTIAL_ATTEMPTS: usize = 10;
+
+/// How often a worker thread waiting for a credential checks whether the callback was released.
+const CREDENTIAL_POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+#[napi(object, object_from_js = false, use_nullable = true)]
+/// Arguments passed to a credential callback.
+pub struct CredentialCallbackArgs {
+  /// URL of the remote that asks for authentication.
+  pub url: String,
+  /// Username embedded in the URL, such as `git` in `ssh://git@github.com/toss/es-git`.
+  /// `null` if the URL has none.
+  pub username_from_url: Option<String>,
+  /// Credential types the remote accepts. The returned credential must be one of these.
+  ///
+  /// SSH remotes without a username in the URL first ask for the username alone; this list is
+  /// empty then, and only the `username` of the returned credential is used.
+  #[napi(ts_type = "CredentialType[]")]
+  pub allowed_types: Vec<CredentialType>,
+}
+
+type CredentialAnswer = std::result::Result<Option<Credential>, String>;
+
+/// A request for a credential, sent from a libgit2 worker thread to the JavaScript thread.
+pub struct CredentialRequest {
+  args: CredentialCallbackArgs,
+  sender: mpsc::Sender<CredentialAnswer>,
+}
+
+/// Calls the user's credential function on the JavaScript thread.
+///
+/// The threadsafe function wraps a no-op; the user's function is called by our own callback instead,
+/// so that whatever it throws (including non-`Error` values) is caught here and turned into an answer.
+pub type CredentialCallback = Arc<ThreadsafeFunction<CredentialRequest, (), (), Status, false, true>>;
+
+/// Either a static `Credential` or a function returning one, accepted by `credential` options.
+pub enum CredentialOption {
+  Static(Credential),
+  Callback(CredentialCallback),
+}
+
+impl TypeName for CredentialOption {
+  fn type_name() -> &'static str {
+    "Credential | CredentialCallback"
+  }
+
+  fn value_type() -> ValueType {
+    ValueType::Unknown
+  }
+}
+
+impl FromNapiValue for CredentialOption {
+  unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> Result<Self> {
+    let value = unsafe { Unknown::from_napi_value(env, napi_val) }?;
+    if value.get_type()? == ValueType::Function {
+      let user_fn = unsafe { FunctionRef::<CredentialCallbackArgs, Unknown>::from_napi_value(env, napi_val) }?;
+      let env = Env::from_raw(env);
+      let noop = env.create_function_from_closure::<(), (), _>("credential", |_| Ok(()))?;
+      let callback = noop
+        .build_threadsafe_function::<CredentialRequest>()
+        .callee_handled::<false>()
+        .weak::<true>()
+        .build_callback(move |ctx| {
+          call_credential_fn(&ctx.env, &user_fn, ctx.value);
+          Ok(())
+        })?;
+      return Ok(Self::Callback(Arc::new(callback)));
+    }
+    let credential = unsafe { Credential::from_napi_value(env, napi_val) }?;
+    Ok(Self::Static(credential))
+  }
+}
+
+impl CredentialOption {
+  /// Rejects a static credential missing a required field. A credential returned by a callback is
+  /// checked when the callback answers.
+  pub(crate) fn validate(&self) -> Result<()> {
+    match self {
+      Self::Static(cred) => cred.validate(),
+      Self::Callback(_) => Ok(()),
+    }
+  }
+
+  pub(crate) fn install<'a>(&'a self, callbacks: &mut git2::RemoteCallbacks<'a>) {
+    match self {
+      Self::Static(cred) => {
+        callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
+      }
+      Self::Callback(callback) => {
+        let mut attempts = 0;
+        callbacks.credentials(move |url, username_from_url, allowed| {
+          attempts += 1;
+          if attempts > MAX_CREDENTIAL_ATTEMPTS {
+            return Err(credential_error(format!(
+              "credential callback was called {MAX_CREDENTIAL_ATTEMPTS} times for {} without a successful authentication; giving up",
+              without_userinfo(url)
+            )));
+          }
+          request_credential(callback, url, username_from_url, allowed)
+        });
+      }
+    }
+  }
+}
+
+/// Ask the JavaScript callback for a credential and block until it answers.
+///
+/// This runs on the libuv worker thread executing the git operation, never on the JavaScript thread,
+/// so blocking here leaves the JavaScript thread free to run the callback and settle its promise.
+fn request_credential(
+  callback: &CredentialCallback,
+  url: &str,
+  username_from_url: Option<&str>,
+  allowed: git2::CredentialType,
+) -> std::result::Result<git2::Cred, git2::Error> {
+  let args = CredentialCallbackArgs {
+    url: url.to_string(),
+    username_from_url: username_from_url.map(str::to_string),
+    allowed_types: CredentialType::allowed_by(allowed),
+  };
+  let (sender, receiver) = mpsc::channel::<CredentialAnswer>();
+  let status = callback.call(
+    CredentialRequest { args, sender },
+    ThreadsafeFunctionCallMode::NonBlocking,
+  );
+  if status != Status::Ok {
+    return Err(credential_error(format!(
+      "failed to call the credential callback: {status}"
+    )));
+  }
+  let answer = loop {
+    match receiver.recv_timeout(CREDENTIAL_POLL_INTERVAL) {
+      Ok(answer) => break answer,
+      Err(mpsc::RecvTimeoutError::Timeout) if callback.aborted() => {
+        return Err(credential_error("credential callback was released before it answered"));
+      }
+      Err(mpsc::RecvTimeoutError::Timeout) => continue,
+      Err(mpsc::RecvTimeoutError::Disconnected) => {
+        return Err(credential_error("credential callback did not answer"));
+      }
+    }
+  };
+  let cred = answer.map_err(credential_error)?.ok_or_else(|| {
+    credential_error(format!(
+      "credential callback returned no credential for {}",
+      without_userinfo(url)
+    ))
+  })?;
+  if !allowed.intersects(cred.r#type.to_git2()) {
+    if allowed.contains(git2::CredentialType::USERNAME) {
+      return git2::Cred::username(cred.username.as_deref().unwrap_or("git"));
+    }
+    let accepted = CredentialType::allowed_by(allowed)
+      .iter()
+      .map(|x| format!("{x:?}"))
+      .collect::<Vec<_>>();
+    let accepted = match accepted.is_empty() {
+      true => "no supported credential type".to_string(),
+      false => format!("only {}", accepted.join(", ")),
+    };
+    return Err(credential_error(format!(
+      "credential callback returned a {:?} credential, but {} accepts {accepted}",
+      cred.r#type,
+      without_userinfo(url)
+    )));
+  }
+  cred.to_git2_cred()
+}
+
+fn required_credential_field<'a>(
+  value: &'a Option<String>,
+  field_name: &str,
+  credential_type: &str,
+) -> std::result::Result<&'a str, git2::Error> {
+  value
+    .as_deref()
+    .ok_or_else(|| git2::Error::from_str(&required_credential_field_message(field_name, credential_type)))
+}
+
+fn required_credential_field_message(field_name: &str, credential_type: &str) -> String {
+  format!("{field_name} is required for {credential_type} credentials")
+}
+
+/// Call the user's credential function and send its answer back, waiting for it first if it is a
+/// promise.
+///
+/// Runs on the JavaScript thread. Never fails: every outcome, including a thrown value, is sent as an answer.
+fn call_credential_fn(env: &Env, user_fn: &FunctionRef<CredentialCallbackArgs, Unknown>, request: CredentialRequest) {
+  let CredentialRequest { args, sender } = request;
+  match call_catching(env, user_fn, args) {
+    Ok(value) => receive_credential(value, sender),
+    Err(answer) => {
+      let _ = sender.send(Err(answer));
+    }
+  }
+  // Converting the returned credential runs user code (getters) that may throw; the answer already
+  // carries the failure.
+  clear_pending_exception(env.raw());
+}
+
+fn call_catching<'env>(
+  env: &'env Env,
+  user_fn: &FunctionRef<CredentialCallbackArgs, Unknown>,
+  args: CredentialCallbackArgs,
+) -> std::result::Result<Unknown<'env>, String> {
+  let failed = |e: Error| format!("failed to call the credential callback: {}", e.reason);
+  let func = user_fn.borrow_back(env).map_err(failed)?;
+  let raw_env = env.raw();
+  let raw_args = unsafe { CredentialCallbackArgs::to_napi_value(raw_env, args) }.map_err(failed)?;
+  let mut this = std::ptr::null_mut();
+  let mut ret = std::ptr::null_mut();
+  let status = unsafe {
+    napi::sys::napi_get_undefined(raw_env, &mut this);
+    napi::sys::napi_call_function(raw_env, this, func.raw(), 1, [raw_args].as_ptr(), &mut ret)
+  };
+  if status == napi::sys::Status::napi_pending_exception {
+    let mut exception = std::ptr::null_mut();
+    unsafe { napi::sys::napi_get_and_clear_last_exception(raw_env, &mut exception) };
+    let thrown = unsafe { Unknown::from_napi_value(raw_env, exception) }.map_err(failed)?;
+    return Err(format!("credential callback threw: {}", describe_js_value(thrown)));
+  }
+  if status != napi::sys::Status::napi_ok {
+    return Err(failed(Error::from_status(Status::from(status))));
+  }
+  unsafe { Unknown::from_napi_value(raw_env, ret) }.map_err(failed)
+}
+
+/// Turn the callback's return value into an answer, waiting for it first if it is a promise.
+///
+/// Runs on the JavaScript thread.
+fn receive_credential(value: Unknown, sender: mpsc::Sender<CredentialAnswer>) {
+  if !matches!(value.is_promise(), Ok(true)) {
+    let _ = sender.send(to_credential_answer(value));
+    return;
+  }
+  let promise = PromiseRaw::<Unknown>::new(value.value().env, value.raw());
+  let on_fulfilled = sender.clone();
+  let on_rejected = sender.clone();
+  let chained = promise
+    .then(move |ctx| {
+      let _ = on_fulfilled.send(to_credential_answer(ctx.value));
+      Ok(())
+    })
+    .and_then(|promise| {
+      promise.catch(move |ctx: CallbackContext<Unknown>| {
+        let _ = on_rejected.send(Err(format!(
+          "credential callback rejected: {}",
+          describe_js_value(ctx.value)
+        )));
+        Ok(())
+      })
+    });
+  if let Err(e) = chained {
+    let _ = sender.send(Err(format!("failed to wait for the credential callback: {}", e.reason)));
+  }
+}
+
+fn to_credential_answer(value: Unknown) -> CredentialAnswer {
+  match value.get_type() {
+    Ok(ValueType::Null | ValueType::Undefined) => Ok(None),
+    _ => unsafe { Credential::from_napi_value(value.value().env, value.raw()) }
+      .map(Some)
+      .map_err(|e| invalid_credential_message(&e.reason)),
+  }
+}
+
+/// Name the offending field without the napi reason, which quotes the value and may hold a secret.
+fn invalid_credential_message(reason: &str) -> String {
+  match reason.rsplit_once(" on Credential.") {
+    Some((_, field)) => format!("credential callback returned an invalid credential: invalid value for `{field}`"),
+    None => "credential callback returned an invalid credential".to_string(),
+  }
+}
+
+/// The URL with its `user:password@` part removed, for error messages.
+fn without_userinfo(url: &str) -> String {
+  let Some((scheme, rest)) = url.split_once("://") else {
+    return url.to_string();
+  };
+  let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+  let path = rest.strip_prefix(authority).unwrap_or_default();
+  match authority.rsplit_once('@') {
+    Some((_, host)) => format!("{scheme}://{host}{path}"),
+    None => url.to_string(),
+  }
+}
+
+fn describe_js_value(value: Unknown) -> String {
+  let raw_env = value.value().env;
+  // Coercion runs user code (`toString()`) and throws for values such as symbols.
+  value
+    .coerce_to_string()
+    .and_then(|x| x.into_utf8())
+    .and_then(|x| x.into_owned())
+    .unwrap_or_else(|_| {
+      clear_pending_exception(raw_env);
+      "unknown error".to_string()
+    })
+}
+
+/// Drop an exception left by a failed conversion, so it does not escape to the threadsafe function
+/// dispatcher, which treats it as fatal.
+fn clear_pending_exception(raw_env: napi::sys::napi_env) {
+  let mut pending = false;
+  unsafe { napi::sys::napi_is_exception_pending(raw_env, &mut pending) };
+  if pending {
+    let mut exception = std::ptr::null_mut();
+    unsafe { napi::sys::napi_get_and_clear_last_exception(raw_env, &mut exception) };
+  }
+}
+
+fn credential_error(message: impl AsRef<str>) -> git2::Error {
+  // git2 turns the message into a C string with `unwrap()`, and a panic there aborts the process.
+  let message = message.as_ref().replace('\0', "\\0");
+  git2::Error::new(git2::ErrorCode::Auth, git2::ErrorClass::Callback, message)
+}
+
+#[cfg(test)]
+mod credential_tests {
+  use super::{Credential, CredentialType};
+
+  fn credential(r#type: CredentialType) -> Credential {
+    Credential {
+      r#type,
+      username: None,
+      public_key_path: None,
+      public_key: None,
+      private_key_path: None,
+      private_key: None,
+      passphrase: None,
+      password: None,
+    }
+  }
+
+  fn assert_missing_field_error(credential: Credential, message: &str) {
+    let git2_error = match credential.to_git2_cred() {
+      Ok(_) => panic!("credential conversion should fail"),
+      Err(error) => error,
+    };
+    assert_eq!(git2_error.message(), message);
+  }
+
+  #[test]
+  fn missing_private_key_path_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::SSHKeyFromPath),
+      "credential.privateKeyPath is required for SSHKeyFromPath credentials",
+    );
+  }
+
+  #[test]
+  fn missing_private_key_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::SSHKey),
+      "credential.privateKey is required for SSHKey credentials",
+    );
+  }
+
+  #[test]
+  fn missing_password_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::Plain),
+      "credential.password is required for Plain credentials",
+    );
+  }
+
+  #[test]
+  fn defaults_username_to_git() {
+    assert_eq!(credential(CredentialType::Plain).username(), "git");
+
+    let mut credential = credential(CredentialType::Plain);
+    credential.username = Some("custom".to_string());
+    assert_eq!(credential.username(), "custom");
+  }
+
+  #[test]
+  fn converts_valid_credentials() {
+    let mut ssh_key_from_path = credential(CredentialType::SSHKeyFromPath);
+    ssh_key_from_path.private_key_path = Some("private-key".to_string());
+    assert!(ssh_key_from_path.to_git2_cred().is_ok());
+
+    let mut ssh_key = credential(CredentialType::SSHKey);
+    ssh_key.private_key = Some("private-key".to_string());
+    assert!(ssh_key.to_git2_cred().is_ok());
+
+    let mut plain = credential(CredentialType::Plain);
+    plain.password = Some("password".to_string());
+    assert!(plain.to_git2_cred().is_ok());
   }
 }
 
@@ -324,7 +791,21 @@ pub struct RemoteCallbacks {
 
 #[napi(object, object_to_js = false)]
 pub struct FetchOptions {
-  pub credential: Option<Credential>,
+  /// Credential to authenticate with, or a function that returns one.
+  ///
+  /// A function is called only when the remote asks for authentication, with the remote URL, the
+  /// username in the URL and the credential types the remote accepts. It may return the credential
+  /// or a promise for it. It is called again whenever the remote rejects the credential; return
+  /// `null`/`undefined` or throw to give up, which fails the operation with that reason. After
+  /// 10 calls in one operation the operation fails.
+  ///
+  /// The operation waits for the function, so a promise that never settles never finishes it.
+  /// The wait occupies a libuv threadpool thread, so do not make the function wait for other
+  /// threadpool work (such as `fs.promises`) when the pool may be exhausted by waiting operations.
+  #[napi(
+    ts_type = "Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)"
+  )]
+  pub credential: Option<CredentialOption>,
   pub callbacks: Option<RemoteCallbacks>,
   /// Set the proxy options to use for the fetch operation.
   pub proxy: Option<ProxyOptions>,
@@ -457,12 +938,12 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
 }
 
 impl<'a> FetchOptions {
-  pub(crate) fn to_git2_fetch_options(&'a self, errors: &CallbackError) -> git2::FetchOptions<'a> {
+  pub(crate) fn to_git2_fetch_options(&'a self, errors: &CallbackError) -> Result<git2::FetchOptions<'a>> {
     let mut fetch = git2::FetchOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
-      // TODO: support credential callback
-      callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
+      cred.validate()?;
+      cred.install(&mut callbacks);
     }
     if let Some(cbs) = &self.callbacks {
       callbacks.apply(cbs, errors);
@@ -486,14 +967,28 @@ impl<'a> FetchOptions {
     if let Some(custom_headers) = &self.custom_headers {
       fetch.custom_headers(&custom_headers.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     }
-    fetch
+    Ok(fetch)
   }
 }
 
 #[napi(object, object_to_js = false)]
 /// Options to control the behavior of a git push.
 pub struct PushOptions {
-  pub credential: Option<Credential>,
+  /// Credential to authenticate with, or a function that returns one.
+  ///
+  /// A function is called only when the remote asks for authentication, with the remote URL, the
+  /// username in the URL and the credential types the remote accepts. It may return the credential
+  /// or a promise for it. It is called again whenever the remote rejects the credential; return
+  /// `null`/`undefined` or throw to give up, which fails the operation with that reason. After
+  /// 10 calls in one operation the operation fails.
+  ///
+  /// The operation waits for the function, so a promise that never settles never finishes it.
+  /// The wait occupies a libuv threadpool thread, so do not make the function wait for other
+  /// threadpool work (such as `fs.promises`) when the pool may be exhausted by waiting operations.
+  #[napi(
+    ts_type = "Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)"
+  )]
+  pub credential: Option<CredentialOption>,
   pub callbacks: Option<RemoteCallbacks>,
   /// Set the proxy options to use for the push operation.
   pub proxy: Option<ProxyOptions>,
@@ -517,12 +1012,12 @@ pub struct PushOptions {
 }
 
 impl<'a> PushOptions {
-  pub(crate) fn to_git2_push_options(&'a self, errors: &CallbackError) -> git2::PushOptions<'a> {
+  pub(crate) fn to_git2_push_options(&'a self, errors: &CallbackError) -> Result<git2::PushOptions<'a>> {
     let mut push = git2::PushOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
-      // TODO: support credential callback
-      callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
+      cred.validate()?;
+      cred.install(&mut callbacks);
     }
     if let Some(cbs) = &self.callbacks {
       callbacks.apply(cbs, errors);
@@ -543,7 +1038,7 @@ impl<'a> PushOptions {
     if let Some(remote_options) = &self.remote_options {
       push.remote_push_options(&remote_options.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     }
-    push
+    Ok(push)
   }
 }
 
@@ -559,9 +1054,16 @@ pub struct FetchRemoteOptions {
   pub reflog_msg: Option<String>,
 }
 
-#[napi(object)]
+#[napi(object, object_to_js = false)]
 pub struct PruneOptions {
-  pub credential: Option<Credential>,
+  /// Credential to authenticate with, or a function that returns one.
+  ///
+  /// Pruning compares against the references from the last connection to the remote and does not
+  /// connect again, so this is currently never used.
+  #[napi(
+    ts_type = "Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)"
+  )]
+  pub credential: Option<CredentialOption>,
 }
 
 pub struct FetchRemoteTask {
@@ -584,7 +1086,7 @@ impl Task for FetchRemoteTask {
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
     let callback_error = CallbackError::default();
     let mut fetch_options = match &self.options {
-      Some(FetchRemoteOptions { fetch: Some(fetch), .. }) => Some(fetch.to_git2_fetch_options(&callback_error)),
+      Some(FetchRemoteOptions { fetch: Some(fetch), .. }) => Some(fetch.to_git2_fetch_options(&callback_error)?),
       _ => None,
     };
     let reflog_msg = match &self.options {
@@ -623,7 +1125,11 @@ impl Task for PushRemoteTask {
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
     let callback_error = CallbackError::default();
-    let mut push_options = self.options.as_ref().map(|x| x.to_git2_push_options(&callback_error));
+    let mut push_options = self
+      .options
+      .as_ref()
+      .map(|x| x.to_git2_push_options(&callback_error))
+      .transpose()?;
     let result = remote.inner.push(&self.refspecs, push_options.as_mut());
     callback_error.check(result)?;
     Ok(())
@@ -655,8 +1161,9 @@ impl Task for PruneRemoteTask {
       Some(PruneOptions {
         credential: Some(cred), ..
       }) => {
+        cred.validate()?;
         let mut callbacks = git2::RemoteCallbacks::new();
-        callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
+        cred.install(&mut callbacks);
         Some(callbacks)
       }
       _ => None,
@@ -832,6 +1339,10 @@ impl Remote {
   /// @param {FetchRemoteOptions} [options] - Options for fetch remote.
   /// @param {AbortSignal} [signal] Abort signal.
   ///
+  /// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+  /// even if the remote does not require authentication. Throws an error if the fetch fails.
+  ///
   /// @example
   /// ```ts
   /// import { openRepository } from 'es-git';
@@ -844,6 +1355,22 @@ impl Remote {
   ///
   /// // Providing an empty array fetches data using the default Refspec configured for the remote
   /// await remote.fetch([]);
+  /// ```
+  ///
+  /// Pick a credential when the remote asks for one.
+  ///
+  /// ```ts
+  /// await remote.fetch(['main'], {
+  ///   fetch: {
+  ///     credential: ({ url, usernameFromUrl, allowedTypes }) => {
+  ///       if (allowedTypes.includes('SSHKeyFromAgent')) {
+  ///         return { type: 'SSHKeyFromAgent', username: usernameFromUrl ?? 'git' };
+  ///       }
+  ///       // Return `null` to give up.
+  ///       return { type: 'Plain', password: tokenFor(new URL(url).host) };
+  ///     },
+  ///   },
+  /// });
   /// ```
   pub fn fetch(
     &self,
@@ -881,8 +1408,12 @@ impl Remote {
   /// ```
   ///
   /// @param {string[]} refspecs - Refspecs to push to remote.
-  /// @param {FetchRemoteOptions} [options] - Options for push remote.
+  /// @param {PushOptions} [options] - Options for push remote.
   /// @param {AbortSignal} [signal] Abort signal.
+  ///
+  /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+  /// even if the remote does not require authentication. Throws an error if the push fails.
   ///
   /// @example
   /// ```ts
@@ -932,6 +1463,10 @@ impl Remote {
   ///
   /// @param {PruneOptions} [options] - Options for prune remote.
   /// @param {AbortSignal} [signal] Abort signal.
+  ///
+  /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+  /// even if the remote does not require authentication. Throws an error if the prune fails.
   pub fn prune(
     &self,
     self_ref: Reference<Remote>,

@@ -771,7 +771,7 @@ impl Task for CloneRepositoryTask {
         builder.branch(branch);
       }
       if let Some(fetch) = &opts.fetch {
-        let fetch_options = fetch.to_git2_fetch_options(&callback_error);
+        let fetch_options = fetch.to_git2_fetch_options(&callback_error)?;
         builder.fetch_options(fetch_options);
       }
       if let Some(true) = &opts.recursive {
@@ -815,6 +815,10 @@ impl Task for CloneRepositoryTask {
 /// @param {AbortSignal|undefined|null} [signal] - Abort signal.
 /// @returns Repository instance
 ///
+/// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+/// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+/// even if the remote does not require authentication. Throws an error if the clone fails.
+///
 /// @example
 ///
 /// Clone repository using `https://` protocol.
@@ -850,6 +854,18 @@ impl Task for CloneRepositoryTask {
 ///     credential: {
 ///       type: 'SSHKeyFromAgent',
 ///     },
+///   },
+/// });
+/// ```
+///
+/// Clone repository with a token that is read only when the server asks for authentication.
+///
+/// ```ts
+/// import { cloneRepository } from 'es-git';
+///
+/// const repo = await cloneRepository('https://github.com/toss/es-git', '.', {
+///   fetch: {
+///     credential: async () => ({ type: 'Plain', password: await readTokenFromKeychain() }),
 ///   },
 /// });
 /// ```
