@@ -171,6 +171,7 @@ export declare class Blame {
    * @returns A new Blame object for the buffer content
    */
   buffer(buffer: Buffer): Blame
+  [Symbol.iterator](): BlameHunks
 }
 
 /**
@@ -1056,6 +1057,7 @@ export declare class Config {
    * @param {string} value - The value of config entry.
    */
   setString(name: string, value: string): void
+  [Symbol.iterator](): ConfigEntries
 }
 
 /**
@@ -1873,6 +1875,7 @@ export declare class Index {
    * @returns An iterator over the entries in this index.
    */
   entries(): IndexEntries
+  [Symbol.iterator](): IndexEntries
 }
 
 /**
@@ -2146,7 +2149,40 @@ export declare class Rebase {
    */
   finish(signature?: SignaturePayload | undefined | null): void
   next(): RebaseOperation | null
+  /**
+   * Returns an iterator that performs the remaining rebase operations.
+   *
+   * Each step applies the next operation, exactly like `next()`: the
+   * iterator and `next()` share the same position. A `Rebase` is itself
+   * iterable, so `for (const op of rebase)` is equivalent to
+   * `for (const op of rebase.iter())`.
+   *
+   * @category Rebase/Methods
+   * @signature
+   * ```ts
+   * class Rebase {
+   *   iter(): RebaseIter;
+   * }
+   * ```
+   *
+   * @returns Iterator over rebase operations. It throws if an operation fails.
+   */
+  iter(): RebaseIter
+  [Symbol.iterator](): RebaseIter
 }
+
+/**
+ * Iterator helper methods are available when supported by the runtime.
+ *
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator#iterator_helper_methods
+ * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
+ */
+export declare class RebaseIter {
+ next(value?: void): IteratorResult<RebaseOperation, void>
+ [Symbol.iterator](): RebaseIter;
+}
+
+export interface RebaseIter extends IteratorObject<RebaseOperation, void, void> {}
 
 /**
  * A class to represent a git [reference][1].
@@ -2496,6 +2532,7 @@ export declare class Reflog {
    * @throws Throws error if writing fails.
    */
   write(): void
+  [Symbol.iterator](): ReflogIter
 }
 
 /** A class to represent a git reflog entry. */
@@ -5360,6 +5397,34 @@ export declare class Repository {
 export declare class Revwalk {
   next(): string | null
   /**
+   * Returns an iterator over the commit IDs of this revwalk.
+   *
+   * The iterator advances this revwalk: `next()` and the iterator share the
+   * same position. A `Revwalk` is itself iterable, so `for (const oid of revwalk)`
+   * is equivalent to `for (const oid of revwalk.iter())`.
+   *
+   * @category Revwalk/Methods
+   * @signature
+   * ```ts
+   * class Revwalk {
+   *   iter(): RevwalkIter;
+   * }
+   * ```
+   *
+   * @returns Iterator over commit IDs. It throws if the walk fails.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('.');
+   * for (const oid of repo.revwalk().pushHead()) {
+   *   console.log(oid);
+   * }
+   * ```
+   */
+  iter(): RevwalkIter
+  /**
    * Reset a revwalk to allow re-configuring it.
    *
    * The revwalk is automatically reset when iteration of its commits
@@ -5564,7 +5629,21 @@ export declare class Revwalk {
    * @param {string} reference - The reference must point to a commitish.
    */
   hideRef(reference: string): this
+  [Symbol.iterator](): RevwalkIter
 }
+
+/**
+ * Iterator helper methods are available when supported by the runtime.
+ *
+ * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator#iterator_helper_methods
+ * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
+ */
+export declare class RevwalkIter {
+ next(value?: void): IteratorResult<string, void>
+ [Symbol.iterator](): RevwalkIter;
+}
+
+export interface RevwalkIter extends IteratorObject<string, void, void> {}
 
 /**
  * A class to represent a git stash entry.
@@ -5777,6 +5856,7 @@ export declare class StashList {
    * ```
    */
   iter(): StashListIter
+  [Symbol.iterator](): StashListIter
 }
 
 /**
@@ -5906,6 +5986,7 @@ export declare class Statuses {
   isEmpty(): boolean
   /** Returns an iterator over the statuses in this list. */
   iter(): StatusesIter
+  [Symbol.iterator](): StatusesIter
 }
 
 /**
@@ -6524,6 +6605,7 @@ export declare class Tree {
    * @returns Git object.
    */
   asObject(): GitObject
+  [Symbol.iterator](): TreeIter
 }
 
 /**
