@@ -65,44 +65,175 @@ pub enum CredentialType {
 
 #[napi(object)]
 #[derive(Clone)]
-/// A interface to represent git credentials in libgit2.
+/// An interface to represent git credentials in libgit2.
+///
+/// `SSHKeyFromPath` requires `privateKeyPath`, `SSHKey` requires `privateKey`, and
+/// `Plain` requires `password` (an empty password is allowed). The username defaults
+/// to `"git"`. Public keys and passphrases are optional.
+///
+/// Credentials are validated before connecting, even for public or local remotes
+/// that do not require authentication. Omit `credential` when authentication is not needed.
 pub struct Credential {
   pub r#type: CredentialType,
+  /// Username. Defaults to `"git"`.
   pub username: Option<String>,
+  /// Path to the public key. Optional for `SSHKeyFromPath`.
   pub public_key_path: Option<String>,
+  /// Public key contents. Optional for `SSHKey`.
   pub public_key: Option<String>,
+  /// Path to the private key. Required for `SSHKeyFromPath`.
   pub private_key_path: Option<String>,
+  /// Private key contents. Required for `SSHKey`.
   pub private_key: Option<String>,
+  /// Passphrase for the private key, if it is encrypted. Optional for SSH keys.
   pub passphrase: Option<String>,
+  /// Password or personal access token. Required for `Plain`; an empty string is allowed.
   pub password: Option<String>,
 }
 
 impl Credential {
+  fn username(&self) -> &str {
+    self.username.as_deref().unwrap_or("git")
+  }
+
+  fn validate(&self) -> Result<()> {
+    if let Some((field_name, credential_type)) = self.missing_required_field() {
+      return Err(Error::new(
+        Status::InvalidArg,
+        required_credential_field_message(field_name, credential_type),
+      ));
+    }
+    Ok(())
+  }
+
+  fn missing_required_field(&self) -> Option<(&'static str, &'static str)> {
+    match self.r#type {
+      CredentialType::SSHKeyFromPath if self.private_key_path.is_none() => {
+        Some(("credential.privateKeyPath", "SSHKeyFromPath"))
+      }
+      CredentialType::SSHKey if self.private_key.is_none() => Some(("credential.privateKey", "SSHKey")),
+      CredentialType::Plain if self.password.is_none() => Some(("credential.password", "Plain")),
+      _ => None,
+    }
+  }
+
+  // Required-field checks are defensive: options conversion calls validate() before
+  // installing the callback, so these checks cannot fail through the public APIs.
   pub(crate) fn to_git2_cred(&self) -> std::result::Result<git2::Cred, git2::Error> {
-    let fallback = "git".to_string();
+    let username = self.username();
     let cred = match self.r#type {
       CredentialType::Default => git2::Cred::default(),
-      CredentialType::SSHKeyFromAgent => {
-        git2::Cred::ssh_key_from_agent(self.username.to_owned().unwrap_or(fallback).as_ref())
-      }
+      CredentialType::SSHKeyFromAgent => git2::Cred::ssh_key_from_agent(username),
       CredentialType::SSHKeyFromPath => git2::Cred::ssh_key(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
+        username,
         self.public_key_path.as_ref().map(Path::new),
-        Path::new(&self.private_key_path.to_owned().unwrap()),
+        Path::new(required_credential_field(
+          &self.private_key_path,
+          "credential.privateKeyPath",
+          "SSHKeyFromPath",
+        )?),
         self.passphrase.as_ref().map(String::as_ref),
       ),
       CredentialType::SSHKey => git2::Cred::ssh_key_from_memory(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
+        username,
         self.public_key.as_ref().map(String::as_ref),
-        &self.private_key.to_owned().unwrap(),
+        required_credential_field(&self.private_key, "credential.privateKey", "SSHKey")?,
         self.passphrase.as_ref().map(String::as_ref),
       ),
       CredentialType::Plain => git2::Cred::userpass_plaintext(
-        self.username.to_owned().unwrap_or(fallback).as_ref(),
-        &self.password.to_owned().unwrap(),
+        username,
+        required_credential_field(&self.password, "credential.password", "Plain")?,
       ),
     }?;
     Ok(cred)
+  }
+}
+
+fn required_credential_field<'a>(
+  value: &'a Option<String>,
+  field_name: &str,
+  credential_type: &str,
+) -> std::result::Result<&'a str, git2::Error> {
+  value
+    .as_deref()
+    .ok_or_else(|| git2::Error::from_str(&required_credential_field_message(field_name, credential_type)))
+}
+
+fn required_credential_field_message(field_name: &str, credential_type: &str) -> String {
+  format!("{field_name} is required for {credential_type} credentials")
+}
+
+#[cfg(test)]
+mod credential_tests {
+  use super::{Credential, CredentialType};
+
+  fn credential(r#type: CredentialType) -> Credential {
+    Credential {
+      r#type,
+      username: None,
+      public_key_path: None,
+      public_key: None,
+      private_key_path: None,
+      private_key: None,
+      passphrase: None,
+      password: None,
+    }
+  }
+
+  fn assert_missing_field_error(credential: Credential, message: &str) {
+    let git2_error = match credential.to_git2_cred() {
+      Ok(_) => panic!("credential conversion should fail"),
+      Err(error) => error,
+    };
+    assert_eq!(git2_error.message(), message);
+  }
+
+  #[test]
+  fn missing_private_key_path_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::SSHKeyFromPath),
+      "credential.privateKeyPath is required for SSHKeyFromPath credentials",
+    );
+  }
+
+  #[test]
+  fn missing_private_key_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::SSHKey),
+      "credential.privateKey is required for SSHKey credentials",
+    );
+  }
+
+  #[test]
+  fn missing_password_returns_an_error() {
+    assert_missing_field_error(
+      credential(CredentialType::Plain),
+      "credential.password is required for Plain credentials",
+    );
+  }
+
+  #[test]
+  fn defaults_username_to_git() {
+    assert_eq!(credential(CredentialType::Plain).username(), "git");
+
+    let mut credential = credential(CredentialType::Plain);
+    credential.username = Some("custom".to_string());
+    assert_eq!(credential.username(), "custom");
+  }
+
+  #[test]
+  fn converts_valid_credentials() {
+    let mut ssh_key_from_path = credential(CredentialType::SSHKeyFromPath);
+    ssh_key_from_path.private_key_path = Some("private-key".to_string());
+    assert!(ssh_key_from_path.to_git2_cred().is_ok());
+
+    let mut ssh_key = credential(CredentialType::SSHKey);
+    ssh_key.private_key = Some("private-key".to_string());
+    assert!(ssh_key.to_git2_cred().is_ok());
+
+    let mut plain = credential(CredentialType::Plain);
+    plain.password = Some("password".to_string());
+    assert!(plain.to_git2_cred().is_ok());
   }
 }
 
@@ -457,10 +588,11 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
 }
 
 impl<'a> FetchOptions {
-  pub(crate) fn to_git2_fetch_options(&'a self, errors: &CallbackError) -> git2::FetchOptions<'a> {
+  pub(crate) fn to_git2_fetch_options(&'a self, errors: &CallbackError) -> Result<git2::FetchOptions<'a>> {
     let mut fetch = git2::FetchOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
+      cred.validate()?;
       // TODO: support credential callback
       callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
     }
@@ -486,7 +618,7 @@ impl<'a> FetchOptions {
     if let Some(custom_headers) = &self.custom_headers {
       fetch.custom_headers(&custom_headers.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     }
-    fetch
+    Ok(fetch)
   }
 }
 
@@ -517,10 +649,11 @@ pub struct PushOptions {
 }
 
 impl<'a> PushOptions {
-  pub(crate) fn to_git2_push_options(&'a self, errors: &CallbackError) -> git2::PushOptions<'a> {
+  pub(crate) fn to_git2_push_options(&'a self, errors: &CallbackError) -> Result<git2::PushOptions<'a>> {
     let mut push = git2::PushOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
+      cred.validate()?;
       // TODO: support credential callback
       callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
     }
@@ -543,7 +676,7 @@ impl<'a> PushOptions {
     if let Some(remote_options) = &self.remote_options {
       push.remote_push_options(&remote_options.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     }
-    push
+    Ok(push)
   }
 }
 
@@ -584,7 +717,7 @@ impl Task for FetchRemoteTask {
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
     let callback_error = CallbackError::default();
     let mut fetch_options = match &self.options {
-      Some(FetchRemoteOptions { fetch: Some(fetch), .. }) => Some(fetch.to_git2_fetch_options(&callback_error)),
+      Some(FetchRemoteOptions { fetch: Some(fetch), .. }) => Some(fetch.to_git2_fetch_options(&callback_error)?),
       _ => None,
     };
     let reflog_msg = match &self.options {
@@ -623,7 +756,11 @@ impl Task for PushRemoteTask {
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
     let callback_error = CallbackError::default();
-    let mut push_options = self.options.as_ref().map(|x| x.to_git2_push_options(&callback_error));
+    let mut push_options = self
+      .options
+      .as_ref()
+      .map(|x| x.to_git2_push_options(&callback_error))
+      .transpose()?;
     let result = remote.inner.push(&self.refspecs, push_options.as_mut());
     callback_error.check(result)?;
     Ok(())
@@ -655,6 +792,7 @@ impl Task for PruneRemoteTask {
       Some(PruneOptions {
         credential: Some(cred), ..
       }) => {
+        cred.validate()?;
         let mut callbacks = git2::RemoteCallbacks::new();
         callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
         Some(callbacks)
@@ -832,6 +970,10 @@ impl Remote {
   /// @param {FetchRemoteOptions} [options] - Options for fetch remote.
   /// @param {AbortSignal} [signal] Abort signal.
   ///
+  /// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+  /// even if the remote does not require authentication. Throws an error if the fetch fails.
+  ///
   /// @example
   /// ```ts
   /// import { openRepository } from 'es-git';
@@ -881,8 +1023,12 @@ impl Remote {
   /// ```
   ///
   /// @param {string[]} refspecs - Refspecs to push to remote.
-  /// @param {FetchRemoteOptions} [options] - Options for push remote.
+  /// @param {PushOptions} [options] - Options for push remote.
   /// @param {AbortSignal} [signal] Abort signal.
+  ///
+  /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+  /// even if the remote does not require authentication. Throws an error if the push fails.
   ///
   /// @example
   /// ```ts
@@ -932,6 +1078,10 @@ impl Remote {
   ///
   /// @param {PruneOptions} [options] - Options for prune remote.
   /// @param {AbortSignal} [signal] Abort signal.
+  ///
+  /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+  /// even if the remote does not require authentication. Throws an error if the prune fails.
   pub fn prune(
     &self,
     self_ref: Reference<Remote>,
