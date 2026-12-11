@@ -1,3 +1,5 @@
 .vitepress/cache
 typedoc-generated/
 typedoc-generated.json
+public/llms.txt
+public/llms-full.txt
