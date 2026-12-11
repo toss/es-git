@@ -284,6 +284,26 @@ function transformCredentialUnion(source, j) {
                 j.tsPropertySignature(j.identifier('password'), j.tsTypeAnnotation(j.tsStringKeyword())),
               ],
             }),
+            // CredentialHelper
+            j.tsTypeLiteral.from({
+              members: [
+                j.tsPropertySignature(
+                  j.identifier('type'),
+                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('CredentialHelper')))
+                ),
+                j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
+              ],
+            }),
+            // Username
+            j.tsTypeLiteral.from({
+              members: [
+                j.tsPropertySignature(
+                  j.identifier('type'),
+                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('Username')))
+                ),
+                j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword())),
+              ],
+            }),
           ]),
         }),
       });

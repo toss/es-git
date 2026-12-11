@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type CredentialCallbackArgs, cloneRepository, initRepository, openRepository } from '../index';
 import { useFixture } from './fixtures';
 import { basicAuthorization, createGitHttpServer, createRejectingServer, hasGitHttpBackend } from './http-server';
+import { createSshServer } from './ssh-server';
 import { makeTmpDir } from './tmp';
 
 const auth = { username: 'alice', password: 'secret' };
@@ -94,13 +95,16 @@ describe('credential callback', () => {
     ).rejects.toThrow(/credential callback returned a SSHKeyFromAgent credential, but .* accepts only .*Plain/);
   });
 
-  it('aborts when the callback returns a credential without its required field', async () => {
+  it.each([
+    ['returned by the callback', () => ({ type: 'Plain' }), /credential\.password is required for Plain credentials/],
+    ['given as an object', { type: 'Username' }, /credential\.username is required for Username credentials/],
+  ])('aborts on a credential without its required field %s', async (_, credential, reason) => {
     const server = await createRejectingServer();
     await expect(
       cloneRepository(`${server.url}/repo.git`, await makeTmpDir('clone'), {
-        fetch: { credential: () => ({ type: 'Plain' }) as any },
+        fetch: { credential: credential as any },
       })
-    ).rejects.toThrow(/credential\.password is required for Plain credentials/);
+    ).rejects.toThrow(reason);
   });
 
   it('aborts with the reason when the callback throws a non-error value', async () => {
@@ -313,6 +317,24 @@ describe.skipIf(!hasGitHttpBackend)('credential over authenticated HTTP', () => 
     expect(served.getReference('refs/heads/pushed').target()).toEqual(head);
   });
 
+  it.each([
+    ['a credential object', { type: 'CredentialHelper' as const }],
+    ['a credential callback', () => ({ type: 'CredentialHelper' as const })],
+  ])('fetches with the credential helper configured in the repository, given %s', async (_, credential) => {
+    const { head, url } = await serveBareRepository();
+    const repo = await openRepository(await useFixture('commits'));
+    const remote = repo.createRemote('served', url);
+    await expect(remote.fetch([], { fetch: { credential } })).rejects.toThrow(
+      /credential helper gave no username and password for http:\/\/127\.0\.0\.1:\d+\/repo\.git/
+    );
+
+    repo
+      .config()
+      .setString('credential.helper', `!f() { echo username=${auth.username}; echo password=${auth.password}; }; f`);
+    await remote.fetch([], { fetch: { credential } });
+    expect(repo.getReference('refs/remotes/served/main').target()).toEqual(head);
+  });
+
   it('picks a credential per url', async () => {
     const first = await serveBareRepository();
     const secondRoot = await makeTmpDir('http-root');
@@ -331,5 +353,25 @@ describe.skipIf(!hasGitHttpBackend)('credential over authenticated HTTP', () => 
 
     expect(repo.getReference('refs/remotes/second/main').target()).toEqual(first.head);
     expect(second.authorizations).toContain(basicAuthorization(secondAuth));
+  });
+});
+
+const ssh = await createSshServer();
+
+describe.skipIf(ssh == null)('credential over SSH (needs sshd and ssh-keygen)', () => {
+  it('asks for the username alone first and takes it from a Username credential', async () => {
+    const credential = vi.fn(({ allowedTypes }: CredentialCallbackArgs) =>
+      allowedTypes.includes('Username') ? { type: 'Username' as const, username: 'alice' } : null
+    );
+    await expect(
+      cloneRepository(ssh!.url, await makeTmpDir('clone'), {
+        fetch: { credential, callbacks: { certificateCheck: () => true } },
+      })
+    ).rejects.toThrow(/credential callback returned no credential/);
+
+    expect(credential.mock.calls.map(([args]) => [args.allowedTypes, args.usernameFromUrl])).toEqual([
+      [['Username'], null],
+      [expect.not.arrayContaining(['Username']), 'alice'],
+    ]);
   });
 });

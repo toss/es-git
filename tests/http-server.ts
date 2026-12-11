@@ -1,9 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs/promises';
 import http from 'node:http';
+import https from 'node:https';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import { afterAll } from 'vitest';
+import { makeTmpDir } from './tmp';
 
-const servers: http.Server[] = [];
+const servers: Array<http.Server | https.Server> = [];
 
 afterAll(async () => {
   const closes = servers.map(server => new Promise(resolve => server.close(resolve)));
@@ -25,12 +29,50 @@ export function basicAuthorization({ username, password }: BasicAuth) {
   return `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 }
 
-async function listen(handler: http.RequestListener): Promise<string> {
-  const server = http.createServer(handler);
+export interface TlsCertificate {
+  /** PEM encoded private key. */
+  key: string;
+  /** PEM encoded certificate. */
+  cert: string;
+}
+
+async function listen(handler: http.RequestListener, tls?: TlsCertificate): Promise<string> {
+  const server = tls != null ? https.createServer(tls, handler) : http.createServer(handler);
   servers.push(server);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  return `http://127.0.0.1:${port}`;
+  return `${tls != null ? 'https' : 'http'}://127.0.0.1:${port}`;
+}
+
+/**
+ * Self-signed certificate for `127.0.0.1`, made with the `openssl` command line.
+ *
+ * `null` when `openssl` is not installed.
+ */
+export async function createSelfSignedCertificate(): Promise<TlsCertificate | null> {
+  const dir = await makeTmpDir('tls');
+  const keyPath = path.join(dir, 'key.pem');
+  const certPath = path.join(dir, 'cert.pem');
+  const { status } = spawnSync('openssl', [
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-keyout',
+    keyPath,
+    '-out',
+    certPath,
+    '-days',
+    '1',
+    '-subj',
+    '/CN=127.0.0.1',
+  ]);
+  if (status !== 0) {
+    return null;
+  }
+  const [key, cert] = await Promise.all([fs.readFile(keyPath, 'utf8'), fs.readFile(certPath, 'utf8')]);
+  return { key, cert };
 }
 
 function rejectUnauthorized(res: http.ServerResponse) {
@@ -65,6 +107,7 @@ export const hasGitHttpBackend =
 export async function createGitHttpServer(root: string, auth: BasicAuth): Promise<AuthServer> {
   const authorizations: Array<string | null> = [];
   const expected = basicAuthorization(auth);
+  const backend = gitHttpBackend(root, auth.username);
   const url = await listen((req, res) => {
     authorizations.push(req.headers.authorization ?? null);
     if (req.headers.authorization !== expected) {
@@ -72,6 +115,22 @@ export async function createGitHttpServer(root: string, auth: BasicAuth): Promis
       rejectUnauthorized(res);
       return;
     }
+    backend(req, res);
+  });
+  return { url, authorizations };
+}
+
+/**
+ * Smart HTTPS git server for the bare repositories under `root`, without authentication.
+ *
+ * Serves through `git http-backend`, so it needs the `git` command line installed.
+ */
+export async function createGitHttpsServer(root: string, tls: TlsCertificate): Promise<string> {
+  return listen(gitHttpBackend(root, 'anonymous'), tls);
+}
+
+function gitHttpBackend(root: string, user: string): http.RequestListener {
+  return (req, res) => {
     const { pathname, search } = new URL(req.url ?? '/', 'http://localhost');
     const backend = spawn('git', ['http-backend'], {
       env: {
@@ -83,7 +142,7 @@ export async function createGitHttpServer(root: string, auth: BasicAuth): Promis
         REQUEST_METHOD: req.method ?? 'GET',
         CONTENT_TYPE: req.headers['content-type'] ?? '',
         // Setting a user enables `git push` (receive-pack).
-        REMOTE_USER: auth.username,
+        REMOTE_USER: user,
         REMOTE_ADDR: '127.0.0.1',
       },
     });
@@ -109,6 +168,5 @@ export async function createGitHttpServer(root: string, auth: BasicAuth): Promis
       res.writeHead(status, headers);
       res.end(output.subarray(separator + 4));
     });
-  });
-  return { url, authorizations };
+  };
 }

@@ -1,6 +1,6 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
-use crate::remote::{CallbackError, FetchOptions};
+use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::util;
 use crate::worktree::Worktree;
 use napi::bindgen_prelude::*;
@@ -771,14 +771,16 @@ impl Task for CloneRepositoryTask {
         builder.branch(branch);
       }
       if let Some(fetch) = &opts.fetch {
-        let fetch_options = fetch.to_git2_fetch_options(&callback_error)?;
+        let fetch_options = fetch.to_git2_fetch_options(None, &callback_error)?;
         builder.fetch_options(fetch_options);
       }
       if let Some(true) = &opts.recursive {
         recursive = true;
       }
     }
-    let result = builder.clone(&self.url, Path::new(&self.path));
+    let result = builder
+      .clone(&self.url, Path::new(&self.path))
+      .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e));
     let inner = callback_error.check(result)?;
     if recursive {
       update_submodules(&inner)?;
@@ -816,7 +818,8 @@ impl Task for CloneRepositoryTask {
 /// @returns Repository instance
 ///
 /// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
-/// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+/// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+/// `username` for `Username`),
 /// even if the remote does not require authentication. Throws an error if the clone fails.
 ///
 /// @example

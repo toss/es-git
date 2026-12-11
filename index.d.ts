@@ -2740,7 +2740,8 @@ export declare class Remote {
    * @param {AbortSignal} [signal] Abort signal.
    *
    * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
-   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
    * even if the remote does not require authentication. Throws an error if the fetch fails.
    *
    * @example
@@ -2797,7 +2798,8 @@ export declare class Remote {
    * @param {AbortSignal} [signal] Abort signal.
    *
    * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
-   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
    * even if the remote does not require authentication. Throws an error if the push fails.
    *
    * @example
@@ -2835,7 +2837,8 @@ export declare class Remote {
    * @param {AbortSignal} [signal] Abort signal.
    *
    * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
-   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
    * even if the remote does not require authentication. Throws an error if the prune fails.
    */
   prune(options?: PruneOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
@@ -6358,7 +6361,8 @@ export declare class Submodule {
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    *
    * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
-   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
    * even if the remote does not require authentication. Throws an error if the update fails.
    */
   update(init?: boolean | undefined | null, options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
@@ -6383,7 +6387,8 @@ export declare class Submodule {
    * @returns The newly created repository object.
    *
    * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
-   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
    * even if the remote does not require authentication. Throws an error if the clone fails.
    */
   clone(options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
@@ -7062,6 +7067,25 @@ export interface BranchRenameOptions {
 export type BranchType =  'Local'|
 'Remote';
 
+/**
+ * Certificate or host key the remote presented, passed to a certificate check callback.
+ *
+ * - `x509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
+ * - `hostkey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
+ *   transport provides them.
+ */
+export type Certificate =
+  | { type: 'x509', data: Uint8Array }
+  | { type: 'hostkey', hostkeyType?: SshHostKeyType, md5?: Uint8Array, sha1?: Uint8Array, sha256?: Uint8Array, hostkey?: Uint8Array }
+
+/** Arguments passed to a certificate check callback. */
+export interface CertificateCheckArgs {
+  /** Host name of the remote, without port or credentials. */
+  host: string
+  /** Certificate or host key the remote presented. */
+  certificate: Certificate
+}
+
 export interface CheckoutOptions {
   /**
    * Indicate that this checkout should perform a dry run by checking for
@@ -7245,7 +7269,8 @@ export interface CherrypickOptions {
  * @returns Repository instance
  *
  * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
- * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`),
+ * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+ * `username` for `Username`),
  * even if the remote does not require authentication. Throws an error if the clone fails.
  *
  * @example
@@ -7503,9 +7528,10 @@ export interface CreateTagOptions {
 /**
  * An interface to represent git credentials in libgit2.
  *
- * `SSHKeyFromPath` requires `privateKeyPath`, `SSHKey` requires `privateKey`, and
- * `Plain` requires `password` (an empty password is allowed). The username defaults
- * to `"git"`. Public keys and passphrases are optional.
+ * `SSHKeyFromPath` requires `privateKeyPath`, `SSHKey` requires `privateKey`,
+ * `Plain` requires `password` (an empty password is allowed), and `Username` requires
+ * `username`. Other types default the username to `"git"`, or to the username in the URL for
+ * `CredentialHelper`. Public keys and passphrases are optional.
  *
  * Credentials are validated before connecting, even for public or local remotes
  * that do not require authentication. Omit `credential` when authentication is not needed.
@@ -7514,11 +7540,17 @@ export type Credential = {
  type: 'Default';
 } | {
  type: 'SSHKeyFromAgent';
- /** Username. Defaults to `"git"`. */
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
 } | {
  type: 'SSHKeyFromPath';
- /** Username. Defaults to `"git"`. */
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
  /** Path to the public key. Optional for `SSHKeyFromPath`. */
  publicKeyPath?: string;
@@ -7528,7 +7560,10 @@ export type Credential = {
  passphrase?: string;
 } | {
  type: 'SSHKey';
- /** Username. Defaults to `"git"`. */
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
  /** Public key contents. Optional for `SSHKey`. */
  publicKey?: string;
@@ -7538,10 +7573,27 @@ export type Credential = {
  passphrase?: string;
 } | {
  type: 'Plain';
- /** Username. Defaults to `"git"`. */
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
  /** Password or personal access token. Required for `Plain`; an empty string is allowed. */
  password: string;
+} | {
+ type: 'CredentialHelper';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
+ username?: string;
+} | {
+ type: 'Username';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
+ username: string;
 };
 
 /** Arguments passed to a credential callback. */
@@ -7557,16 +7609,28 @@ export interface CredentialCallbackArgs {
    * Credential types the remote accepts. The returned credential must be one of these.
    *
    * SSH remotes without a username in the URL first ask for the username alone; this list is
-   * empty then, and only the `username` of the returned credential is used.
+   * `['Username']` then. Any returned credential with a `username` answers it.
    */
   allowedTypes: CredentialType[]
 }
 
+/**
+ * - `Default` : Default credential of the platform, such as NTLM or Negotiate (HTTP).
+ * - `SSHKeyFromAgent` : SSH key from the SSH agent.
+ * - `SSHKeyFromPath` : SSH key read from files.
+ * - `SSHKey` : SSH key given in memory.
+ * - `Plain` : Username and password (HTTP).
+ * - `CredentialHelper` : Username and password from the git credential helper configured in git
+ *   config (`credential.helper`).
+ * - `Username` : Username alone, which SSH remotes ask for first when the URL has none.
+ */
 export type CredentialType =  'Default'|
 'SSHKeyFromAgent'|
 'SSHKeyFromPath'|
 'SSHKey'|
-'Plain';
+'Plain'|
+'CredentialHelper'|
+'Username';
 
 export interface DeleteNoteOptions {
   /**
@@ -9010,6 +9074,22 @@ export interface RemoteCallbacks {
    */
   updateTips?: (refname: string, oldId: string, newId: string) => void
   /**
+   * Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.
+   *
+   * Called once per connection with the remote's `host` and `certificate`. Return (or resolve to)
+   * `true` to accept it, `false` to reject it and fail the operation, or `undefined` to leave the
+   * decision to libgit2's own verification. Throwing or rejecting fails the operation with that
+   * reason.
+   *
+   * Without this callback, libgit2 verifies the certificate against the system's trust store
+   * (HTTPS) or `known_hosts` (SSH). Returning `true` skips that verification for the connection,
+   * so return it only for a certificate you checked yourself, such as a pinned fingerprint.
+   * The callback is not told libgit2's own verdict; return `undefined` to keep it.
+   *
+   * The operation waits for the callback like it waits for a `credential` callback.
+   */
+  certificateCheck?: (args: CertificateCheckArgs) => boolean | null | undefined | Promise<boolean | null | undefined>
+  /**
    * Set a callback to get invoked for each updated reference on a push.
    *
    * The first argument to the callback is the name of the reference and the
@@ -9355,6 +9435,25 @@ export interface SignatureTimeOptions {
   /** Timezone offset, in minutes */
   offset?: number
 }
+
+/**
+ * Type of an SSH host key.
+ *
+ * - `rsa` : `ssh-rsa`.
+ * - `dss` : `ssh-dss`.
+ * - `ecdsa256` : `ecdsa-sha2-nistp256`.
+ * - `ecdsa384` : `ecdsa-sha2-nistp384`.
+ * - `ecdsa521` : `ecdsa-sha2-nistp521`.
+ * - `ed25519` : `ssh-ed25519`.
+ * - `unknown` : A type libgit2 does not know.
+ */
+export type SshHostKeyType =  'rsa'|
+'dss'|
+'ecdsa256'|
+'ecdsa384'|
+'ecdsa521'|
+'ed25519'|
+'unknown';
 
 /**
  * Options for applying a stash.

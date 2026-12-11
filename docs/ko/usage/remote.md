@@ -90,3 +90,50 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
   credential: ({ url }) => ({ type: 'Plain', password: tokenFor(new URL(url).host) }),
 });
 ```
+
+## Credential Helper
+
+`CredentialHelper` credential은 `credential.helper`에 설정된 [git credential helper](https://git-scm.com/docs/gitcredentials)에서
+`git` 명령줄과 같은 방식으로 사용자 이름과 비밀번호를 읽어요. `fetch()`와 `push()`는 저장소 설정(전역 설정 포함)을,
+`cloneRepository()`와 서브모듈은 전역 설정을 읽어요. helper에는 credential을 요청하기만 하고, 저장하거나 지우라고 알리지는 않아요.
+`username`은 선택이며, 지정하면 helper에 전달해요.
+
+```ts
+await remote.push(['refs/heads/main:refs/heads/other'], {
+  credential: { type: 'CredentialHelper' },
+});
+```
+
+URL에 사용자 이름이 없는 SSH 리모트는 먼저 사용자 이름만 요청해요. 이때 credential 콜백은 `allowedTypes`로 `['Username']`을 받고,
+`{ type: 'Username', username: 'git' }`으로 답할 수 있어요.
+
+## 인증서 검증하기
+
+기본적으로 libgit2는 HTTPS 리모트의 TLS 인증서를 시스템 신뢰 저장소로, SSH 리모트의 호스트 키를 `known_hosts`로
+검증해요. 직접 판단하려면 `callbacks`에 `certificateCheck`를 지정하세요. 이 콜백은 `host`와 `certificate`를 받아요.
+HTTPS면 DER로 인코딩된 인증서가 담긴 `{ type: 'x509', data }`, SSH면 `{ type: 'hostkey', hostkeyType, sha256, ... }`이에요.
+`true`를 반환하면 받아들이고, `false`를 반환하면 거부하고, `undefined`를 반환하면 libgit2에 맡겨요. 예외를 던지거나
+reject해도 작업이 실패해요.
+
+```ts
+import { createHash } from 'node:crypto';
+
+const pinned = '<서버 인증서의 SHA-256 지문 (hex)>';
+
+await remote.fetch([], {
+  fetch: {
+    callbacks: {
+      certificateCheck: ({ certificate }) => {
+        if (certificate.type !== 'x509') {
+          return undefined;
+        }
+        // 고정한 인증서는 자체 서명이어도 받아들이고, 그 밖에는 기본 검증을 따라요.
+        return createHash('sha256').update(certificate.data).digest('hex') === pinned ? true : undefined;
+      },
+    },
+  },
+});
+```
+
+`true`를 반환하면 유효하지 않거나 자체 서명된 인증서라도 그 연결의 검증을 끄게 되므로, 직접 확인한 인증서에만
+반환하세요.
