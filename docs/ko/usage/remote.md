@@ -55,6 +55,63 @@ const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
 
+## 리모트에서 Pull 하기
+
+`git pull`처럼 브랜치를 가져와서 현재 브랜치에 한 번에 반영하려면 [`pull()`](../reference/Repository/Methods/pull.md)를 사용해요.
+옵션 없이 호출하면 현재 브랜치의 업스트림(`branch.<name>.remote`, `branch.<name>.merge`)을 가져와요.
+
+```ts
+import { openRepository } from 'es-git';
+
+const repo = await openRepository('/path/to/repo');
+
+const result = await repo.pull();
+console.log(result.status); // "upToDate", "fastForward", "merge", "rebase", "conflict" 중 하나
+console.log(result.head); // pull 이후 HEAD가 가리키는 커밋 ID
+```
+
+반영 방식은 git 설정(`pull.ff`, `branch.<name>.rebase`, `pull.rebase`)을 따라요. 아무것도 설정되어 있지 않으면
+fast-forward만 허용하고, 브랜치가 갈라졌을 때는 에러를 던져요. 방식을 직접 고르려면 `strategy`를 넘겨요.
+
+```ts
+// 브랜치가 갈라졌으면 머지 커밋을 만들어요
+await repo.pull({ strategy: 'merge' });
+
+// "origin"의 "main" 위에 로컬 커밋을 다시 적용해요
+await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
+```
+
+머지 커밋과 리베이스된 커밋의 커미터에는 리포지토리의 기본 서명(`user.name`, `user.email`)을 사용해요.
+다른 서명을 쓰려면 `signature`를 넘겨요. 인증 정보 같은 fetch 옵션은 `fetch`에 넣어요.
+
+```ts
+await repo.pull({
+  strategy: 'merge',
+  signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
+  fetch: {
+    credential: {
+      type: 'Plain',
+      password: '<personal access token>',
+    },
+  },
+});
+```
+
+머지나 리베이스가 충돌로 멈추면 `pull()`은 `conflict` 상태를 돌려주고, 리포지토리를 git과 같은 상태로 남겨요.
+머지라면 `MERGE_HEAD`와 인덱스의 충돌이, 리베이스라면 진행 중인 리베이스가 남아요.
+
+```ts
+const result = await repo.pull({ strategy: 'rebase' });
+if (result.status === 'conflict') {
+  const rebase = repo.openRebase();
+  // 충돌을 해결하고 `rebase`로 이어가거나, 그만두려면:
+  rebase.abort();
+}
+```
+
+`pull()`은 로컬 변경사항을 덮어쓰지 않아요. fast-forward가 변경사항을 덮어써야 한다면 브랜치를 옮기기 전에 에러를 던지고,
+리베이스는 작업 트리와 인덱스가 깨끗해야 해요.
+
 ## 리모트에 Push 하기
 
 로컬 변경사항을 리모트 리포지토리로 올리기 위해서 [`push()`](../reference/Remote/Methods/push.md)를 사용해요.

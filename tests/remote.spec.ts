@@ -160,6 +160,18 @@ describe('remote', () => {
       },
     },
     {
+      callback: 'updateTips (pull)',
+      start: async throwing => {
+        const source = await useFixture('commits');
+        const repo = await initRepository(await makeTmpDir('pull'), { initialHead: 'main' });
+        repo.createRemote('origin', source);
+        return {
+          operation: repo.pull({ remote: 'origin', branch: 'main', fetch: { callbacks: { updateTips: throwing } } }),
+          stopped: () => repo.findReference('refs/heads/main') == null,
+        };
+      },
+    },
+    {
       callback: 'pushNegotiation (push)',
       start: async throwing => {
         const localRepo = await openRepository(await useFixture('commits'));
