@@ -62,7 +62,7 @@ impl From<git2::Status> for Status {
 /// working directory changes.
 /// - `Workdir` : Only gives status based on index to working directory comparison, not
 /// comparing the index to the HEAD.
-/// - `IndexAndWorkdi` : The default, this roughly matches `git status --porcelain` regarding
+/// - `IndexAndWorkdir` : The default, this roughly matches `git status --porcelain` regarding
 /// which files are included and in what order.
 pub enum StatusShow {
   Index,
@@ -81,40 +81,114 @@ impl From<StatusShow> for git2::StatusShow {
 }
 
 #[napi(object)]
+/// Options for `Repository.statuses()`. With no options, or with every field
+/// left out, the result is the same as `git status` with ignored files listed:
+/// index and working directory, untracked files and the files inside untracked
+/// directories, ignored files, no rename detection.
 pub struct StatusOptions {
-  /// Select the files on which to report status.
-  /// The default, if unspecified, is to show the index and the working directory.
+  /// Which comparisons to report: `Index` (HEAD to index only), `Workdir`
+  /// (index to working directory only) or `IndexAndWorkdir`.
+  /// Default: `IndexAndWorkdir`.
   pub show: Option<StatusShow>,
-  /// Path patterns to match (using fnmatch-style matching).
-  /// If the `disablePathspecMatch` option is given, then this is a literal
-  /// path to match. If this is not called, then there will be no patterns to
-  /// match and the entire directory will be used.
+  /// Only report paths matching one of these fnmatch-style patterns, or with
+  /// `disablePathspecMatch`, equal to one of these paths.
+  /// Default: every path.
   pub pathspecs: Option<Vec<String>>,
-  /// Flag whether untracked files will be included.
-  /// Untracked files will only be included if the workdir files are included
-  /// in the status "show" option.
+  /// Report untracked files. Only applies when the working directory is shown.
+  /// Default: `true`.
   pub include_untracked: Option<bool>,
+  /// Report ignored files. Only applies when the working directory is shown.
+  /// Default: `true`.
   pub include_ignored: Option<bool>,
+  /// Report unmodified files too.
+  /// Default: `false`.
   pub include_unmodified: Option<bool>,
+  /// Skip submodules unless their type changed.
+  /// Default: `false`.
   pub exclude_submodules: Option<bool>,
+  /// Report each file inside an untracked directory instead of the directory
+  /// alone (with a trailing slash).
+  /// Default: `true`.
   pub recurse_untracked_dirs: Option<bool>,
+  /// Treat `pathspecs` as literal paths instead of patterns.
+  /// Default: `false`.
   pub disable_pathspec_match: Option<bool>,
+  /// Report each file inside an ignored directory instead of the directory
+  /// alone, like `git ls-files -o -i --exclude-standard`.
+  /// Default: `false`.
   pub recurse_ignored_dirs: Option<bool>,
+  /// Detect renames between HEAD and the index, reported as `indexRenamed`.
+  /// Default: `false`.
   pub renames_head_to_index: Option<bool>,
+  /// Detect renames between the index and the working directory, reported as
+  /// `wtRenamed`. Default: `false`.
   pub renames_index_to_workdir: Option<bool>,
+  /// Sort paths case-sensitively regardless of the file system.
+  /// Cannot be combined with `sortCaseInsensitively`.
+  /// Default: `false`, which sorts as the file system does.
   pub sort_case_sensitively: Option<bool>,
+  /// Sort paths case-insensitively regardless of the file system.
+  /// Cannot be combined with `sortCaseSensitively`.
+  /// Default: `false`, which sorts as the file system does.
   pub sort_case_insensitively: Option<bool>,
+  /// Let rename detection also consider files rewritten in place.
+  /// Default: `false`.
   pub renames_from_rewrites: Option<bool>,
+  /// Do not reload the index from disk when it changed outside this process.
+  /// Cannot be combined with `updateIndex`.
+  /// Default: `false`.
   pub no_refresh: Option<bool>,
+  /// Write refreshed stat information for unchanged files back to the index
+  /// file, which speeds up later calls. Cannot be combined with `noRefresh`.
+  /// Default: `false`.
   pub update_index: Option<bool>,
+  /// Report files that cannot be read, as `wtUnreadable`, instead of skipping them.
+  /// Cannot be combined with `includeUnreadableAsUntracked`.
+  /// Default: `false`.
   pub include_unreadable: Option<bool>,
+  /// Report files that cannot be read as untracked (`wtNew`) instead of skipping them.
+  /// Cannot be combined with `includeUnreadable`.
+  /// Default: `false`.
   pub include_unreadable_as_untracked: Option<bool>,
-  pub rename_threshold: Option<u16>,
+  /// Similarity, from 0 to 100, at which a pair of files counts as a rename
+  /// when rename detection is on. `0` uses the default.
+  /// Default: `50`.
+  pub rename_threshold: Option<u32>,
 }
 
-impl From<StatusOptions> for git2::StatusOptions {
-  fn from(value: StatusOptions) -> Self {
+const MAX_RENAME_THRESHOLD: u16 = 100;
+
+fn exclusive(options: [(&str, Option<bool>); 2]) -> crate::Result<()> {
+  let [(a, a_set), (b, b_set)] = options;
+  if a_set == Some(true) && b_set == Some(true) {
+    return Err(
+      Error::new(
+        napi::Status::InvalidArg,
+        format!("status options `{a}` and `{b}` cannot be combined"),
+      )
+      .into(),
+    );
+  }
+  Ok(())
+}
+
+impl TryFrom<StatusOptions> for git2::StatusOptions {
+  type Error = crate::Error;
+
+  fn try_from(value: StatusOptions) -> crate::Result<Self> {
+    exclusive([
+      ("sortCaseSensitively", value.sort_case_sensitively),
+      ("sortCaseInsensitively", value.sort_case_insensitively),
+    ])?;
+    exclusive([("noRefresh", value.no_refresh), ("updateIndex", value.update_index)])?;
+    exclusive([
+      ("includeUnreadable", value.include_unreadable),
+      ("includeUnreadableAsUntracked", value.include_unreadable_as_untracked),
+    ])?;
     let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(value.include_untracked.unwrap_or(true));
+    opts.include_ignored(value.include_ignored.unwrap_or(true));
+    opts.recurse_untracked_dirs(value.recurse_untracked_dirs.unwrap_or(true));
     if let Some(show) = value.show {
       opts.show(show.into());
     }
@@ -123,20 +197,11 @@ impl From<StatusOptions> for git2::StatusOptions {
         opts.pathspec(&pathspec);
       }
     }
-    if let Some(include_untracked) = value.include_untracked {
-      opts.include_untracked(include_untracked);
-    }
-    if let Some(include_ignored) = value.include_ignored {
-      opts.include_ignored(include_ignored);
-    }
     if let Some(include_unmodified) = value.include_unmodified {
       opts.include_unmodified(include_unmodified);
     }
     if let Some(exclude_submodules) = value.exclude_submodules {
       opts.exclude_submodules(exclude_submodules);
-    }
-    if let Some(recurse_untracked_dirs) = value.recurse_untracked_dirs {
-      opts.recurse_untracked_dirs(recurse_untracked_dirs);
     }
     if let Some(disable_pathspec_match) = value.disable_pathspec_match {
       opts.disable_pathspec_match(disable_pathspec_match);
@@ -172,9 +237,18 @@ impl From<StatusOptions> for git2::StatusOptions {
       opts.include_unreadable_as_untracked(include_unreadable_as_untracked);
     }
     if let Some(rename_threshold) = value.rename_threshold {
+      let rename_threshold = u16::try_from(rename_threshold)
+        .ok()
+        .filter(|threshold| *threshold <= MAX_RENAME_THRESHOLD)
+        .ok_or_else(|| {
+          Error::new(
+            napi::Status::InvalidArg,
+            format!("status option `renameThreshold` must be between 0 and {MAX_RENAME_THRESHOLD}"),
+          )
+        })?;
       opts.rename_threshold(rename_threshold);
     }
-    opts
+    Ok(opts)
   }
 }
 
@@ -457,16 +531,36 @@ impl Repository {
   /// @signature
   /// ```ts
   /// class Repository {
-  ///   statuses(): Statuses;
+  ///   statuses(options?: StatusOptions | null): Statuses;
   /// }
   /// ```
   ///
+  /// @param {StatusOptions} [options] - Which files to report and how. Without options, reports
+  /// the index and working directory, including untracked and ignored files, without rename detection.
   /// @returns A container for a list of status information about a repository.
-  pub fn statuses(&self, this: Reference<Repository>, env: Env) -> crate::Result<Statuses> {
+  /// @throws If two options that cannot be combined are both `true`, or `renameThreshold` is above 100.
+  ///
+  /// @example
+  /// ```ts
+  /// import { openRepository } from 'es-git';
+  ///
+  /// const repo = await openRepository('.');
+  /// const statuses = repo.statuses({ includeIgnored: false, renamesHeadToIndex: true });
+  /// for (const entry of statuses.iter()) {
+  ///   console.log(entry.path(), entry.status());
+  /// }
+  /// ```
+  pub fn statuses(
+    &self,
+    options: Option<StatusOptions>,
+    this: Reference<Repository>,
+    env: Env,
+  ) -> crate::Result<Statuses> {
+    let mut options = options.map(git2::StatusOptions::try_from).transpose()?;
     let inner = this.share_with(env, move |repo| {
       repo
         .inner
-        .statuses(None)
+        .statuses(options.as_mut())
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
