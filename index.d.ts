@@ -8830,6 +8830,16 @@ export interface Refspec {
   force: boolean
 }
 
+/**
+ * Callbacks invoked during a fetch, push or clone. Each runs before the
+ * operation's promise settles.
+ *
+ * If a callback throws, no further callback is called, the operation stops
+ * and its promise rejects with the thrown error. A thrown value that is not an
+ * `Error` is wrapped in one, with the value as its `cause`. libgit2 cannot be stopped
+ * from `pushTransferProgress` or `packProgress`, so after a throw there the
+ * push may still complete before the promise rejects.
+ */
 export interface RemoteCallbacks {
   /** Called with transfer progress during fetch. */
   transferProgress?: (data: RemoteTransferProgress) => void
