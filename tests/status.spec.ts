@@ -47,7 +47,10 @@ describe('status', () => {
   });
 
   it('reports an unchanged file as current and nothing else', async () => {
-    const repo = await openRepository(await useFixture('commits'));
+    const dir = await useFixture('commits');
+    const repo = await openRepository(dir);
+    // Git for Windows may check the fixture out with CRLF, which differs from the committed blob.
+    await writeFile(path.join(dir, 'second'), 'second\n');
 
     const flags = Object.entries(repo.getStatusFile('second')).filter(([, set]) => set);
 
