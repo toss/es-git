@@ -410,8 +410,7 @@ fn current_env() -> Option<Env> {
   ERROR_CLASSES.with_borrow(|classes| classes.as_ref().map(|classes| Env::from_raw(classes.env)))
 }
 
-#[napi(module_exports)]
-pub fn register_error_classes(mut exports: Object, env: Env) -> napi::Result<()> {
+pub(crate) fn register_error_classes(exports: &mut Object, env: Env) -> napi::Result<()> {
   let class: Function<String, ()> = env.run_script(GIT_ERROR_CLASS_SOURCE)?;
   let classes = ErrorClasses {
     env: env.raw(),

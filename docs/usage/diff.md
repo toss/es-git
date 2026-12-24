@@ -80,16 +80,15 @@ console.log(diff.print());
  * --- a/first
  * +++ b/first
  * @@ -1 +1,2 @@
- * first
- * first modified
- *
+ *  first
+ * +first modified
  * diff --git a/second b/second
  * deleted file mode 100644
  * index e019be0..0000000
  * --- a/second
  * +++ /dev/null
  * @@ -1 +0,0 @@
- * second
+ * -second
  */
 ```
 
@@ -117,10 +116,10 @@ const diff = repo.diffTreeToWorkdirWithIndex(headTree);
 diff.findSimilar({ renames: true });
 
 for (const delta of diff.deltas()) {
-  if (detla.status() === 'Renamed') {
+  if (delta.status() === 'Renamed') {
     const status = delta.status().toUpperCase();
-    const oldPath = detla.oldFile().path();
-    const newPath = detla.newFile().path();
+    const oldPath = delta.oldFile().path();
+    const newPath = delta.newFile().path();
     console.log(`[${status}] ${oldPath} -> ${newPath}`);
   }
 }
