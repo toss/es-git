@@ -143,10 +143,14 @@ pub(crate) struct CredentialRequest<'a> {
 
 impl CredentialRequest<'_> {
   fn open_config(&self) -> std::result::Result<git2::Config, git2::Error> {
-    match self.repo_path {
-      Some(path) => git2::Repository::open(path)?.config(),
-      None => git2::Config::open_default(),
-    }
+    open_config(self.repo_path)
+  }
+}
+
+fn open_config(repo_path: Option<&Path>) -> std::result::Result<git2::Config, git2::Error> {
+  match repo_path {
+    Some(path) => git2::Repository::open(path)?.config(),
+    None => git2::Config::open_default(),
   }
 }
 
@@ -1100,11 +1104,25 @@ pub(crate) fn restore_fetch_callback_failure(fetch: Option<&FetchOptions>, error
 }
 
 impl<'a> FetchOptions {
-  /// `repo_path` is the git directory whose config a `CredentialHelper` credential reads; `None` reads
-  /// the global config.
+  /// `repo_path` is the git directory whose config a `CredentialHelper` credential and the default redirect
+  /// policy read; `None` reads the global config.
   pub(crate) fn to_git2_fetch_options(
     &'a self,
     repo_path: Option<&'a Path>,
+    errors: &CallbackError,
+  ) -> Result<git2::FetchOptions<'a>> {
+    let follow_redirects = match self.follow_redirects {
+      Some(x) => x,
+      None => configured_redirect(open_config(repo_path).map_err(crate::Error::from)?)?,
+    };
+    self.to_git2_fetch_options_with_redirect(repo_path, follow_redirects, errors)
+  }
+
+  /// Like `to_git2_fetch_options`, but with a redirect policy the caller has resolved.
+  pub(crate) fn to_git2_fetch_options_with_redirect(
+    &'a self,
+    repo_path: Option<&'a Path>,
+    follow_redirects: RemoteRedirect,
     errors: &CallbackError,
   ) -> Result<git2::FetchOptions<'a>> {
     let mut fetch = git2::FetchOptions::new();
@@ -1129,9 +1147,7 @@ impl<'a> FetchOptions {
     if let Some(download_tags) = self.download_tags {
       fetch.download_tags(download_tags.into());
     }
-    if let Some(follow_redirects) = self.follow_redirects {
-      fetch.follow_redirects(follow_redirects.into());
-    }
+    fetch.follow_redirects(follow_redirects.into());
     if let Some(custom_headers) = &self.custom_headers {
       fetch.custom_headers(&custom_headers.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     }
@@ -1188,7 +1204,8 @@ impl<'a> PushOptions {
     }
   }
 
-  /// `repo_path` is the git directory whose config a `CredentialHelper` credential reads.
+  /// `repo_path` is the git directory whose config a `CredentialHelper` credential and the default redirect
+  /// policy read.
   pub(crate) fn to_git2_push_options(
     &'a self,
     repo_path: &'a Path,
@@ -1210,9 +1227,11 @@ impl<'a> PushOptions {
     if let Some(pb_parallelism) = self.pb_parallelism {
       push.packbuilder_parallelism(pb_parallelism);
     }
-    if let Some(follow_redirects) = self.follow_redirects {
-      push.follow_redirects(follow_redirects.into());
-    }
+    let follow_redirects = match self.follow_redirects {
+      Some(x) => x,
+      None => configured_redirect(open_config(Some(repo_path)).map_err(crate::Error::from)?)?,
+    };
+    push.follow_redirects(follow_redirects.into());
     if let Some(custom_headers) = &self.custom_headers {
       push.custom_headers(&custom_headers.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     }
@@ -1323,6 +1342,20 @@ impl Task for PushRemoteTask {
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
     Ok(())
+  }
+}
+
+/// The redirect policy of `http.followRedirects`. git2 always sends one, which makes libgit2 ignore the config.
+pub(crate) fn configured_redirect(mut config: git2::Config) -> crate::Result<RemoteRedirect> {
+  let config = config.snapshot()?;
+  match config.get_str("http.followRedirects") {
+    Ok(value) if value.eq_ignore_ascii_case("initial") => Ok(RemoteRedirect::Initial),
+    Ok(value) => Ok(match git2::Config::parse_bool(value)? {
+      true => RemoteRedirect::All,
+      false => RemoteRedirect::None,
+    }),
+    Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(RemoteRedirect::Initial),
+    Err(e) => Err(e.into()),
   }
 }
 
