@@ -28,3 +28,17 @@ just docs-gen reference --pattern='Tree/Methods/*'
 # Translate with OpenAI. Or pass api token with environment variables. (/docs/.env)
 just docs-gen reference --translate-ai-token="<OpenAI API Key>"
 ```
+
+## Generating llms.txt
+
+`llms.txt` (an index of the guides and every reference entry) and `llms-full.txt` (the guides and the full reference
+in plain markdown) are generated from `index.d.ts` and the English guide pages at the end of every docs build, and
+written to the build output. They are not committed. To look at them locally, run the command below; it writes both
+files to `docs/public`, which is git-ignored for them.
+
+```shell
+just docs-gen llms
+
+# Write the files to another directory.
+just docs-gen llms --out-dir=/tmp/llms
+```

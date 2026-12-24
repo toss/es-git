@@ -221,6 +221,9 @@ describe('sparse checkout', () => {
     expect(repo.statuses().len()).toBe(2n);
     expect(repo.getStatusFile('pkgs/b/b.txt')).toMatchObject({ current: true, wtDeleted: false });
     expect(repo.getStatusFile('pkgs/a/deep/x.txt')).toMatchObject({ wtDeleted: true });
+    const unmodified = [...repo.statuses({ includeUnmodified: true })].find(entry => entry.path() === 'pkgs/b/b.txt')!;
+    expect(unmodified.status()).toMatchObject({ current: true, wtDeleted: false });
+    expect(unmodified.indexToWorkdir()).toBeNull();
 
     repo.config().setBool('core.sparseCheckout', false);
     expect(repo.statuses().len()).toBe(2n);

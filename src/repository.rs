@@ -1,6 +1,6 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
-use crate::remote::FetchOptions;
+use crate::remote::{CallbackError, FetchOptions};
 use crate::sparse_checkout::{setup_cloned_repository, Cone};
 use crate::util;
 use crate::worktree::Worktree;
@@ -778,6 +778,7 @@ impl Task for CloneRepositoryTask {
       .and_then(|opts| opts.sparse_checkout.as_deref())
       .map(Cone::from_directories)
       .transpose()?;
+    let callback_error = CallbackError::default();
     if let Some(opts) = &self.options {
       if sparse_cone.is_some() && (opts.bare == Some(true) || opts.recursive == Some(true)) {
         return Err(
@@ -791,7 +792,7 @@ impl Task for CloneRepositoryTask {
         builder.branch(branch);
       }
       if let Some(fetch) = &opts.fetch {
-        let fetch_options = fetch.to_git2_fetch_options();
+        let fetch_options = fetch.to_git2_fetch_options(&callback_error);
         builder.fetch_options(fetch_options);
       }
       if let Some(true) = &opts.recursive {
@@ -803,9 +804,8 @@ impl Task for CloneRepositoryTask {
       no_checkout.dry_run();
       builder.with_checkout(no_checkout);
     }
-    let inner = builder
-      .clone(&self.url, Path::new(&self.path))
-      .map_err(crate::Error::from)?;
+    let result = builder.clone(&self.url, Path::new(&self.path));
+    let inner = callback_error.check(result)?;
     if let Some(cone) = &sparse_cone {
       setup_cloned_repository(&inner, cone)?;
     }

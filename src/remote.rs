@@ -1,9 +1,9 @@
-use crate::js::{JsCallback, JsCallbackExt};
+use crate::js::WaitableCallback;
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::path::Path;
-use std::sync::RwLock;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 #[napi(string_enum)]
 /// - `Fetch` : Fetch direction.
@@ -205,7 +205,7 @@ pub struct RemoteTransferProgress {
   pub local_objects: u32,
   pub total_deltas: u32,
   pub indexed_deltas: u32,
-  pub received_bytes: u32,
+  pub received_bytes: f64,
 }
 
 impl From<git2::Progress<'_>> for RemoteTransferProgress {
@@ -217,7 +217,7 @@ impl From<git2::Progress<'_>> for RemoteTransferProgress {
       local_objects: progress.local_objects() as u32,
       total_deltas: progress.total_deltas() as u32,
       indexed_deltas: progress.indexed_deltas() as u32,
-      received_bytes: progress.received_bytes() as u32,
+      received_bytes: progress.received_bytes() as f64,
     }
   }
 }
@@ -266,15 +266,23 @@ impl From<&git2::PushUpdate<'_>> for PushUpdate {
   }
 }
 
-pub type TransferProgress = JsCallback<RemoteTransferProgress>;
-pub type SidebandProgress = JsCallback<Uint8Array>;
-pub type UpdateTips = JsCallback<FnArgs<(String, String, String)>>;
-pub type PushUpdateReference = JsCallback<FnArgs<(String, Option<String>)>>;
-pub type PushTransferProgress = JsCallback<FnArgs<(u32, u32, u32)>>;
-pub type PackProgress = JsCallback<FnArgs<(PackBuilderStage, u32, u32)>>;
-pub type PushNegotiation = JsCallback<Vec<PushUpdate>>;
+pub type TransferProgress = WaitableCallback<RemoteTransferProgress>;
+pub type SidebandProgress = WaitableCallback<Uint8Array>;
+pub type UpdateTips = WaitableCallback<FnArgs<(String, String, String)>>;
+pub type PushUpdateReference = WaitableCallback<FnArgs<(String, Option<String>)>>;
+pub type PushTransferProgress = WaitableCallback<FnArgs<(u32, u32, f64)>>;
+pub type PackProgress = WaitableCallback<FnArgs<(PackBuilderStage, u32, u32)>>;
+pub type PushNegotiation = WaitableCallback<Vec<PushUpdate>>;
 
 #[napi(object, object_to_js = false)]
+/// Callbacks invoked during a fetch, push or clone. Each runs before the
+/// operation's promise settles.
+///
+/// If a callback throws, no further callback is called, the operation stops
+/// and its promise rejects with the thrown error. A thrown value that is not an
+/// `Error` is wrapped in one, with the value as its `cause`. libgit2 cannot be stopped
+/// from `pushTransferProgress` or `packProgress`, so after a throw there the
+/// push may still complete before the promise rejects.
 pub struct RemoteCallbacks {
   /// Called with transfer progress during fetch.
   #[napi(ts_type = "(data: RemoteTransferProgress) => void")]
@@ -340,69 +348,108 @@ pub struct FetchOptions {
   pub custom_headers: Option<Vec<String>>,
 }
 
+/// Holds the first error thrown by a user callback during one remote
+/// operation, so the operation can stop and reject with it.
+///
+/// The error references the thrown JavaScript value, which may only be
+/// released on the JavaScript thread: pass the operation's result through
+/// `check()` so the error leaves the worker thread instead of being dropped there.
+#[derive(Clone, Default)]
+pub(crate) struct CallbackError(Arc<Mutex<Option<Error>>>);
+
+impl CallbackError {
+  /// Runs `callback` unless an earlier callback already threw, and records
+  /// what it throws. Returns `true` if the operation may continue.
+  fn run<Args>(&self, callback: &WaitableCallback<Args>, args: Args) -> bool
+  where
+    Args: 'static + Send + JsValuesTupleIntoVec,
+  {
+    let mut slot = self.lock();
+    if slot.is_some() {
+      return false;
+    }
+    match callback.invoke_and_wait(args) {
+      Some(err) => {
+        *slot = Some(err);
+        false
+      }
+      None => true,
+    }
+  }
+
+  /// Returns the error a callback threw, if any, ahead of the operation's own result.
+  pub(crate) fn check<T>(&self, result: std::result::Result<T, git2::Error>) -> crate::Result<T> {
+    if let Some(err) = self.lock().take() {
+      return Err(err.into());
+    }
+    Ok(result?)
+  }
+
+  fn lock(&self) -> MutexGuard<'_, Option<Error>> {
+    self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+}
+
+fn stop_with_callback_error() -> git2::Error {
+  git2::Error::from_str("aborted by a callback that threw")
+}
+
 trait ApplyRemoteCallbacks {
-  fn apply(&mut self, cbs: &RemoteCallbacks) -> &mut Self;
+  fn apply(&mut self, cbs: &RemoteCallbacks, errors: &CallbackError) -> &mut Self;
 }
 
 impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
-  fn apply(&mut self, cbs: &RemoteCallbacks) -> &mut Self {
+  fn apply(&mut self, cbs: &RemoteCallbacks, errors: &CallbackError) -> &mut Self {
     if let Some(cb) = &cbs.transfer_progress {
-      self.transfer_progress({
-        let cb = cb.clone();
-        move |progress| {
-          let _ = cb.invoke(RemoteTransferProgress::from(progress));
-          true
-        }
-      });
+      let (cb, errors) = (cb.clone(), errors.clone());
+      self.transfer_progress(move |progress| errors.run(&cb, RemoteTransferProgress::from(progress)));
     }
     if let Some(cb) = &cbs.sideband_progress {
-      self.sideband_progress({
-        let cb = cb.clone();
-        move |data| {
-          let _ = cb.invoke(Uint8Array::from(data));
-          true
-        }
-      });
+      let (cb, errors) = (cb.clone(), errors.clone());
+      self.sideband_progress(move |data| errors.run(&cb, Uint8Array::from(data)));
     }
     if let Some(cb) = &cbs.update_tips {
-      self.update_tips({
-        let cb = cb.clone();
-        move |refname, old_oid, new_oid| {
-          let refname = refname.to_string();
-          let old_oid = old_oid.to_string();
-          let new_oid = new_oid.to_string();
-          let _ = cb.invoke((refname, old_oid, new_oid).into());
-          true
-        }
+      let (cb, errors) = (cb.clone(), errors.clone());
+      self.update_tips(move |refname, old_oid, new_oid| {
+        let args = (refname.to_string(), old_oid.to_string(), new_oid.to_string());
+        errors.run(&cb, args.into())
       });
     }
     if let Some(cb) = &cbs.push_update_reference {
-      self.push_update_reference({
-        let cb = cb.clone();
-        move |refname, status| {
-          let _ = cb.invoke((refname.to_string(), status.map(|x| x.to_string())).into());
-          Ok(())
+      let (cb, errors) = (cb.clone(), errors.clone());
+      self.push_update_reference(move |refname, status| {
+        let args = (refname.to_string(), status.map(|x| x.to_string()));
+        match errors.run(&cb, args.into()) {
+          true => Ok(()),
+          false => Err(stop_with_callback_error()),
         }
       });
     }
     if let Some(cb) = &cbs.push_transfer_progress {
-      let cb = cb.clone();
+      let (cb, errors) = (cb.clone(), errors.clone());
       self.push_transfer_progress(move |current, total, bytes| {
-        let _ = cb.invoke((current as u32, total as u32, bytes as u32).into());
+        #[expect(
+          clippy::cast_possible_truncation,
+          reason = "libgit2 reports the counts as unsigned int"
+        )]
+        errors.run(&cb, (current as u32, total as u32, bytes as f64).into());
       });
     }
     if let Some(cb) = &cbs.pack_progress {
-      let cb = cb.clone();
+      let (cb, errors) = (cb.clone(), errors.clone());
       self.pack_progress(move |stage, current, total| {
-        let _ = cb.invoke((stage.into(), current as u32, total as u32).into());
+        #[expect(clippy::cast_possible_truncation, reason = "libgit2 reports the counts as uint32_t")]
+        errors.run(&cb, (stage.into(), current as u32, total as u32).into());
       });
     }
     if let Some(cb) = &cbs.push_negotiation {
-      let cb = cb.clone();
+      let (cb, errors) = (cb.clone(), errors.clone());
       self.push_negotiation(move |update| {
         let updates = update.iter().map(PushUpdate::from).collect::<Vec<_>>();
-        let _ = cb.invoke(updates);
-        Ok(())
+        match errors.run(&cb, updates) {
+          true => Ok(()),
+          false => Err(stop_with_callback_error()),
+        }
       });
     }
     self
@@ -410,7 +457,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
 }
 
 impl<'a> FetchOptions {
-  pub(crate) fn to_git2_fetch_options(&'a self) -> git2::FetchOptions<'a> {
+  pub(crate) fn to_git2_fetch_options(&'a self, errors: &CallbackError) -> git2::FetchOptions<'a> {
     let mut fetch = git2::FetchOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
@@ -418,7 +465,7 @@ impl<'a> FetchOptions {
       callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
     }
     if let Some(cbs) = &self.callbacks {
-      callbacks.apply(cbs);
+      callbacks.apply(cbs, errors);
     }
     fetch.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
@@ -470,7 +517,7 @@ pub struct PushOptions {
 }
 
 impl<'a> PushOptions {
-  pub(crate) fn to_git2_push_options(&'a self) -> git2::PushOptions<'a> {
+  pub(crate) fn to_git2_push_options(&'a self, errors: &CallbackError) -> git2::PushOptions<'a> {
     let mut push = git2::PushOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
@@ -478,7 +525,7 @@ impl<'a> PushOptions {
       callbacks.credentials(move |_url, _username, _cred| cred.to_git2_cred());
     }
     if let Some(cbs) = &self.callbacks {
-      callbacks.apply(cbs);
+      callbacks.apply(cbs, errors);
     }
     push.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
@@ -535,8 +582,9 @@ impl Task for FetchRemoteTask {
       .remote
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
+    let callback_error = CallbackError::default();
     let mut fetch_options = match &self.options {
-      Some(FetchRemoteOptions { fetch: Some(fetch), .. }) => Some(fetch.to_git2_fetch_options()),
+      Some(FetchRemoteOptions { fetch: Some(fetch), .. }) => Some(fetch.to_git2_fetch_options(&callback_error)),
       _ => None,
     };
     let reflog_msg = match &self.options {
@@ -546,10 +594,8 @@ impl Task for FetchRemoteTask {
       }) => Some(reflog_msg.as_str()),
       _ => None,
     };
-    remote
-      .inner
-      .fetch(&self.refspecs, fetch_options.as_mut(), reflog_msg)
-      .map_err(crate::Error::from)?;
+    let result = remote.inner.fetch(&self.refspecs, fetch_options.as_mut(), reflog_msg);
+    callback_error.check(result)?;
     Ok(())
   }
 
@@ -576,11 +622,10 @@ impl Task for PushRemoteTask {
       .remote
       .write()
       .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
-    let mut push_options = self.options.as_ref().map(|x| x.to_git2_push_options());
-    remote
-      .inner
-      .push(&self.refspecs, push_options.as_mut())
-      .map_err(crate::Error::from)?;
+    let callback_error = CallbackError::default();
+    let mut push_options = self.options.as_ref().map(|x| x.to_git2_push_options(&callback_error));
+    let result = remote.inner.push(&self.refspecs, push_options.as_mut());
+    callback_error.check(result)?;
     Ok(())
   }
 

@@ -1,5 +1,5 @@
 use crate::commit::Commit;
-use crate::object::{GitObject, ObjectInner, ObjectType};
+use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -27,6 +27,16 @@ pub(crate) enum TreeInner {
   Repo(SharedReference<Repository, git2::Tree<'static>>),
   Reference(SharedReference<crate::reference::Reference, git2::Tree<'static>>),
   Commit(SharedReference<Commit, git2::Tree<'static>>),
+}
+
+impl TreeInner {
+  fn repository(&self, env: Env) -> Result<Reference<Repository>> {
+    match self {
+      Self::Repo(inner) => inner.clone_owner(env),
+      Self::Reference(inner) => inner.clone_owner(env)?.inner.clone_owner(env),
+      Self::Commit(inner) => inner.clone_owner(env)?.inner.clone_owner(env),
+    }
+  }
 }
 
 impl Deref for TreeInner {
@@ -280,10 +290,10 @@ impl Tree {
   /// ```
   ///
   /// @returns Git object.
-  pub fn as_object(&self) -> GitObject {
-    GitObject {
-      inner: ObjectInner::Owned(self.inner.as_object().clone()),
-    }
+  pub fn as_object(&self, env: Env) -> crate::Result<GitObject> {
+    let object = self.inner.as_object().clone();
+    let inner = self.inner.repository(env)?.share_with(env, move |_| Ok(object))?;
+    Ok(GitObject { inner })
   }
 }
 
@@ -301,7 +311,7 @@ impl Generator for TreeIter {
 
   fn next(&mut self, _value: Option<()>) -> Option<Self::Yield> {
     self.inner.next().map(|e| TreeEntry {
-      inner: TreeEntryInner::Owned(e),
+      inner: TreeEntryInner::Owned(e.to_owned()),
     })
   }
 }
@@ -418,9 +428,7 @@ impl TreeEntry {
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
-    Ok(GitObject {
-      inner: ObjectInner::Repo(object),
-    })
+    Ok(GitObject { inner: object })
   }
 }
 
