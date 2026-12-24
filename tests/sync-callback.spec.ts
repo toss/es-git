@@ -1,7 +1,7 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { openRepository } from '../index';
+import { type IndexOnMatchCallbackArgs, openRepository } from '../index';
 import { useFixture } from './fixtures';
 
 type Traverse = (callback: () => any) => void;
@@ -96,5 +96,36 @@ describe('synchronous callbacks', () => {
     expect(caught?.thrown).toBeInstanceOf(TypeError);
     expect(caught?.thrown).toHaveProperty('message', 'callback must return a number, but returned undefined');
     expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  const emptyPathspecs = (['addAll', 'removeAll', 'updateAll'] as const).flatMap(method =>
+    [[], [''], ['/']].map(pathspecs => ({ method, pathspecs }))
+  );
+
+  it.each(emptyPathspecs)('Index.$method($pathspecs) selects the same files with onMatch as without it', async ({
+    method,
+    pathspecs,
+  }) => {
+    const select = async (options?: { onMatch: (args: IndexOnMatchCallbackArgs) => number }) => {
+      const dir = await useFixture('commits');
+      const index = (await openRepository(dir)).index();
+      await writeFile(path.join(dir, 'first'), 'first-modified');
+      await rm(path.join(dir, 'second'));
+      await mkdir(path.join(dir, 'nested'));
+      for (const name of ['.dotfile', 'nested/[a]', 'ignored']) {
+        await writeFile(path.join(dir, name), name);
+      }
+      await writeFile(path.join(dir, '.gitignore'), 'ignored');
+      index[method](pathspecs, options);
+      return [...index.entries()].map(entry => `${entry.path} ${entry.id}`);
+    };
+    const onMatch = vi.fn((_: IndexOnMatchCallbackArgs) => 0);
+
+    expect(await select({ onMatch })).toEqual(await select());
+
+    const added = method === 'addAll' ? ['.dotfile', '.gitignore', 'nested/[a]'] : [];
+    expect(onMatch.mock.calls.map(([args]) => args)).toEqual(
+      [...added, 'first', 'second'].sort().map(path => ({ path, pathspec: '.' }))
+    );
   });
 });

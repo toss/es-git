@@ -92,6 +92,26 @@ impl IndexOnMatchCallbackArgs {
   }
 }
 
+/// Returns the patterns to use when a callback is told which pattern matched.
+///
+/// libgit2 skips patterns such as `""` and `"/"`, and with none left it selects
+/// every file and reports a null pattern, which git2 dereferences. `"."`
+/// selects every file too.
+fn pathspecs_for_callback(mut pathspecs: Vec<String>) -> crate::Result<Vec<String>> {
+  // libgit2 reads past the end of an empty pattern that comes with other patterns.
+  pathspecs.retain(|pathspec| !pathspec.is_empty());
+  let matches_probe = |specs: &[String]| -> crate::Result<bool> {
+    Ok(git2::Pathspec::new(specs)?.matches_path(Path::new("a"), git2::PathspecFlags::DEFAULT))
+  };
+  // The first matching pattern decides, so a trailing exclusion of everything
+  // changes the answer only when libgit2 kept no pattern before it.
+  let with_exclusion = [pathspecs.as_slice(), &["!*".to_string()]].concat();
+  if matches_probe(&pathspecs)? && !matches_probe(&with_exclusion)? {
+    return Ok(vec![".".to_string()]);
+  }
+  Ok(pathspecs)
+}
+
 #[napi(object)]
 pub struct IndexAddAllOptions {
   /// Files that are ignored will be skipped (unlike `addPath`). If a file is
@@ -328,6 +348,7 @@ impl Index {
       self.inner.add_all(&pathspecs, flag, None)?;
       return Ok(());
     };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
     let mut callback = SyncCallback::new(env, &on_match);
     let result = self.inner.add_all(
       &pathspecs,
@@ -453,6 +474,7 @@ impl Index {
       self.inner.remove_all(&pathspecs, None)?;
       return Ok(());
     };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
     let mut callback = SyncCallback::new(env, &on_match);
     let result = self.inner.remove_all(
       &pathspecs,
@@ -492,6 +514,7 @@ impl Index {
       self.inner.update_all(&pathspecs, None)?;
       return Ok(());
     };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
     let mut callback = SyncCallback::new(env, &on_match);
     let result = self.inner.update_all(
       &pathspecs,
