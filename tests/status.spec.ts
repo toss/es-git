@@ -24,26 +24,34 @@ describe('status', () => {
     const getEntry = (path: string) => entries.find(x => x.path() === path)!;
     expect(getEntry('added').status()).toEqual(
       expect.objectContaining({
-        current: true,
+        current: false,
         indexNew: false,
         wtNew: true,
       })
     );
     expect(getEntry('added-to-index').status()).toEqual(
       expect.objectContaining({
-        current: true,
+        current: false,
         indexNew: true,
         wtNew: false,
       })
     );
     expect(getEntry('first').status()).toEqual(
       expect.objectContaining({
-        current: true,
+        current: false,
         indexNew: false,
         wtNew: false,
         wtModified: true,
       })
     );
+  });
+
+  it('reports an unchanged file as current and nothing else', async () => {
+    const repo = await openRepository(await useFixture('commits'));
+
+    const flags = Object.entries(repo.getStatusFile('second')).filter(([, set]) => set);
+
+    expect(flags).toEqual([['current', true]]);
   });
 
   it('get status entries (for win32)', { skip: !isTarget('win32') }, async () => {
@@ -61,7 +69,7 @@ describe('status', () => {
     const getEntry = (path: string) => entries.find(x => x.path() === path)!;
     expect(getEntry('added').status()).toEqual(
       expect.objectContaining({
-        current: true,
+        current: false,
         indexNew: true,
         wtNew: false,
       })
