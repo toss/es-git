@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cloneRepository, initRepository, openRepository, type Remote } from '../index';
 import { isTarget } from './env';
 import { useFixture } from './fixtures';
+import { createPushRejectingServer, createRedirectingServer, createRejectingServer } from './http-server';
 import { makeTmpDir } from './tmp';
 
 async function createLocalRemote() {
@@ -60,6 +61,12 @@ describe('remote', () => {
     expect(branch).toEqual('refs/heads/main');
   });
 
+  it('refuses an AbortSignal in place of the defaultBranch options', async () => {
+    const remote = await createLocalRemote();
+    const { signal } = new AbortController();
+    expect(() => remote.defaultBranch(signal as any)).toThrow(/pass the AbortSignal as the second argument/);
+  });
+
   it('runs several operations on one remote at the same time', async () => {
     const sourcePath = await useFixture('commits');
     const head = (await openRepository(sourcePath)).head().target()!;
@@ -113,6 +120,30 @@ describe('remote', () => {
     await remote.push(['refs/heads/main:refs/heads/main']);
 
     expect(remoteRepo.getReference('refs/heads/main').target()).toEqual(localHead);
+  });
+
+  it.each([
+    ['text', Buffer.from('policy'), /^the remote rejected 1 of 1 references: refs\/heads\/main \(policy\)$/],
+    ['bytes that are not UTF-8', Buffer.from([0xff, 0xfe]), /push failed: .*Utf8Error/],
+  ])('push rejects when the remote gives %s as the reason', async (_, reason, message) => {
+    const repo = await openRepository(await useFixture('commits'));
+    const remote = repo.createRemote('origin', `${await createPushRejectingServer(reason)}/repo.git`);
+    await expect(remote.push(['refs/heads/main:refs/heads/main'])).rejects.toThrow(message);
+  });
+
+  it('push follows http.followRedirects unless the option is given', async () => {
+    const target = await createRejectingServer();
+    // libgit2 applies the policy only to redirects to another host.
+    const otherHost = target.url.replace('127.0.0.1', 'localhost');
+    const repo = await openRepository(await useFixture('commits'));
+    repo.config().setBool('http.followRedirects', false);
+    const remote = repo.createRemote('origin', `${await createRedirectingServer(otherHost)}/repo.git`);
+
+    await expect(remote.push(['refs/heads/main:refs/heads/main'])).rejects.toThrow();
+    expect(target.authorizations).toHaveLength(0);
+
+    await expect(remote.push(['refs/heads/main:refs/heads/main'], { followRedirects: 'Initial' })).rejects.toThrow();
+    expect(target.authorizations).not.toHaveLength(0);
   });
 
   it('push remote with explicit refspec', async () => {

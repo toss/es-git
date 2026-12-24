@@ -91,6 +91,17 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
 });
 ```
 
+리모트가 hook 등으로 레퍼런스를 거부하면 `push()`는 그 레퍼런스 이름과 함께 reject돼요. 같은 push의 다른 레퍼런스는 이미
+업데이트됐을 수 있어요. 직접 처리하려면 `allowRejected: true`를 전달하고 레퍼런스별 `status`를 확인하세요. 업데이트됐으면
+`null`이고, 거부됐으면 리모트가 보낸 이유예요.
+
+```ts
+const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });
+for (const { refname, status } of references) {
+  console.log(refname, status ?? 'updated');
+}
+```
+
 ## Credential Helper
 
 `CredentialHelper` credential은 `credential.helper`에 설정된 [git credential helper](https://git-scm.com/docs/gitcredentials)에서

@@ -13,7 +13,7 @@ class Remote {
     refspecs: string[],
     options?: PushOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
-  ): Promise<void>;
+  ): Promise<PushResult>;
 }
 ```
 
@@ -30,6 +30,11 @@ class Remote {
     <br>
     <p class="param-description">푸시 작업을 위한 옵션이에요.</p>
     <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">allowRejected</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description"><code>true</code>이면 리모트가 일부 레퍼런스를 거부해도 resolve돼요. 레퍼런스별 <code>status</code>는 호출한 쪽에서 확인해야 해요. 기본값은 <code>false</code>예요.</p>
+      </li>
       <li class="param-li">
         <span class="param-name">callbacks</span><span class="param-type">RemoteCallbacks</span>
         <br>
@@ -142,13 +147,30 @@ class Remote {
   </li>
 </ul>
 
+### 반환 값
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Promise&lt;PushResult&gt;</span>
+    <br>
+    <p class="param-description">리모트가 각 레퍼런스를 어떻게 처리했는지 반환해요.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">references</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">PushReferenceResult[]</span>
+        <br>
+        <p class="param-description">리모트가 결과를 알려준 레퍼런스마다 하나씩 들어 있어요. <code>refname</code>은 리모트의 레퍼런스 이름이고, <code>status</code>는 업데이트됐으면 <code>null</code>, 거부됐으면 리모트가 보낸 이유예요.</p>
+      </li>
+    </ul>
+  </li>
+</ul>
+
 ### 에러
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description"><code>options.credential</code>에 <code>type</code>별 필수 필드(<code>SSHKeyFromPath</code>의 <code>privateKeyPath</code>, <code>SSHKey</code>의 <code>privateKey</code>, <code>Plain</code>의 <code>password</code>, <code>Username</code>의 <code>username</code>)가 없으면 <code>InvalidArg</code> 오류가 발생해요. 인증이 필요 없는 리모트에도 적용돼요. push 작업이 실패해도 오류가 발생해요.</p>
+    <p class="param-description"><code>options.credential</code>에 <code>type</code>별 필수 필드(<code>SSHKeyFromPath</code>의 <code>privateKeyPath</code>, <code>SSHKey</code>의 <code>privateKey</code>, <code>Plain</code>의 <code>password</code>, <code>Username</code>의 <code>username</code>)가 없으면 <code>InvalidArg</code> 오류가 발생해요. 인증이 필요 없는 리모트에도 적용돼요. push 작업이 실패해도 오류가 발생해요. 리모트가 레퍼런스를 하나라도 거부하고(예: hook) <code>options.allowRejected</code>가 <code>true</code>가 아니면 오류가 발생해요. 이때도 다른 레퍼런스는 이미 업데이트됐을 수 있어요.</p>
   </li>
 </ul>
 
@@ -170,4 +192,11 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
     password: '<personal access token>',
   },
 });
+```
+
+리모트가 거부한 레퍼런스를 확인해요.
+
+```ts
+const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });
+const rejected = references.filter(({ status }) => status != null);
 ```

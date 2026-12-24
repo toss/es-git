@@ -95,6 +95,38 @@ export async function createRejectingServer(): Promise<AuthServer> {
   return { url, authorizations };
 }
 
+/** HTTP server that redirects every request to the same path on `target`. */
+export async function createRedirectingServer(target: string): Promise<string> {
+  return listen((req, res) => {
+    req.resume();
+    res.writeHead(302, { Location: `${target}${req.url}` });
+    res.end();
+  });
+}
+
+/** HTTP git server of an empty repository that rejects a push to `refs/heads/main` with the bytes of `reason`. */
+export async function createPushRejectingServer(reason: Buffer): Promise<string> {
+  const packet = (data: Buffer | string) => {
+    const body = Buffer.from(data);
+    return Buffer.concat([Buffer.from((body.length + 4).toString(16).padStart(4, '0')), body]);
+  };
+  const flush = Buffer.from('0000');
+  return listen((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/x-git-receive-pack-advertisement' });
+        const capabilities = `${'0'.repeat(40)} capabilities^{}\0report-status\n`;
+        res.end(Buffer.concat([packet('# service=git-receive-pack\n'), flush, packet(capabilities), flush]));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/x-git-receive-pack-result' });
+      const status = Buffer.concat([Buffer.from('ng refs/heads/main '), reason, Buffer.from('\n')]);
+      res.end(Buffer.concat([packet('unpack ok\n'), packet(status), flush]));
+    });
+  });
+}
+
 export const hasGitHttpBackend =
   spawnSync('git', ['http-backend'], { env: { ...process.env, REQUEST_METHOD: 'GET', PATH_INFO: '/' } }).status !==
   null;

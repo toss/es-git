@@ -2789,7 +2789,7 @@ export declare class Remote {
    *     refspecs: string[],
    *     options?: PushOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
-   *   ): Promise<void>;
+   *   ): Promise<PushResult>;
    * }
    * ```
    *
@@ -2797,10 +2797,14 @@ export declare class Remote {
    * @param {PushOptions} [options] - Options for push remote.
    * @param {AbortSignal} [signal] Abort signal.
    *
+   * @returns What the remote did with each reference.
+   *
    * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
    * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
    * `username` for `Username`),
-   * even if the remote does not require authentication. Throws an error if the push fails.
+   * even if the remote does not require authentication. Throws an error if the push fails, or if the remote
+   * rejects any reference (for example in a hook) and `options.allowRejected` is not `true`. The other references
+   * of that push may still have been updated.
    *
    * @example
    * ```ts
@@ -2820,8 +2824,15 @@ export declare class Remote {
    *   },
    * });
    * ```
+   *
+   * Find out which references the remote rejected.
+   *
+   * ```ts
+   * const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });
+   * const rejected = references.filter(({ status }) => status != null);
+   * ```
    */
-  push(refspecs: Array<string>, options?: PushOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  push(refspecs: Array<string>, options?: PushOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<PushResult>
   /**
    * Prune tracking refs that are no longer present on remote.
    *
@@ -2851,12 +2862,19 @@ export declare class Remote {
    * @signature
    * ```ts
    * class Remote {
-   *   defaultBranch(signal?: AbortSignal | null | undefined): Promise<string>;
+   *   defaultBranch(
+   *     options?: DefaultBranchOptions | null | undefined,
+   *     signal?: AbortSignal | null | undefined,
+   *   ): Promise<string>;
    * }
    * ```
    *
+   * @param {DefaultBranchOptions} [options] - Options for the connection to the remote.
    * @param {AbortSignal} [signal] Abort signal.
    * @returns Default branch name.
+   *
+   * @throws Throws an `InvalidArg` error if an `AbortSignal` is passed as `options`, or if `options.credential` is
+   * missing a field required by its `type`. Throws an error if the connection fails.
    *
    * @example
    * ```ts
@@ -2867,9 +2885,12 @@ export declare class Remote {
    *
    * const branch = await remote.defaultBranch();
    * console.log(branch); // "refs/heads/main"
+   *
+   * // Ask a remote that requires authentication
+   * await remote.defaultBranch({ credential: { type: 'Plain', password: '<personal access token>' } });
    * ```
    */
-  defaultBranch(signal?: AbortSignal | undefined | null): Promise<string>
+  defaultBranch(options?: DefaultBranchOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<string>
 }
 
 /**
@@ -7632,6 +7653,16 @@ export type CredentialType =  'Default'|
 'CredentialHelper'|
 'Username';
 
+/** Options for `Remote.defaultBranch()`. */
+export interface DefaultBranchOptions {
+  /** Credential to authenticate with, or a function that returns one. See `FetchOptions.credential`. */
+  credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
+  /** Nothing is transferred, so only the callbacks about the connection, such as `certificateCheck`, are called. */
+  callbacks?: RemoteCallbacks
+  /** Set the proxy options to use for the connection. */
+  proxy?: ProxyOptions
+}
+
 export interface DeleteNoteOptions {
   /**
    * Signature of the notes commit author.
@@ -8895,6 +8926,30 @@ export interface PushOptions {
   customHeaders?: Array<string>
   /** Set "push options" to deliver to the remote. */
   remoteOptions?: Array<string>
+  /**
+   * If `true`, resolve even if the remote rejected some of the references, and leave checking the
+   * `status` of each reference to the caller.
+   *
+   * Defaults to `false`.
+   */
+  allowRejected?: boolean
+}
+
+/** What the remote did with one reference of a push. */
+export interface PushReferenceResult {
+  /** Name of the reference on the remote, such as `refs/heads/main`. */
+  refname: string
+  /**
+   * `null` if the remote updated the reference, otherwise the reason it gave for rejecting it, such as
+   * `pre-receive hook declined`.
+   */
+  status: string | null
+}
+
+/** Result of `Remote.push()`. */
+export interface PushResult {
+  /** One entry for each reference the remote reported on. */
+  references: Array<PushReferenceResult>
 }
 
 export interface PushUpdate {

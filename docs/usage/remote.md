@@ -90,6 +90,17 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
 });
 ```
 
+If the remote rejects a reference, for example in a hook, `push()` rejects and names it. Other references in the same
+push may still have been updated. To handle this yourself, pass `allowRejected: true` and read the `status` of each
+reference: `null` if the remote updated it, otherwise the reason it gave.
+
+```ts
+const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });
+for (const { refname, status } of references) {
+  console.log(refname, status ?? 'updated');
+}
+```
+
 ## Credential Helper
 
 A `CredentialHelper` credential reads the username and password from the

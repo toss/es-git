@@ -13,7 +13,7 @@ class Remote {
     refspecs: string[],
     options?: PushOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
-  ): Promise<void>;
+  ): Promise<PushResult>;
 }
 ```
 
@@ -26,10 +26,15 @@ class Remote {
     <p class="param-description">Refspecs to push to remote.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">PushOptions | null</span>
+    <span class="param-name">options</span><span class="param-type">null | PushOptions</span>
     <br>
     <p class="param-description">Options for push remote.</p>
     <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">allowRejected</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">If <code>true</code>, resolve even if the remote rejected some of the references, and leave checking the <code>status</code> of each reference to the caller.  Defaults to <code>false</code>.</p>
+      </li>
       <li class="param-li">
         <span class="param-name">callbacks</span><span class="param-type">RemoteCallbacks</span>
         <br>
@@ -123,9 +128,19 @@ class Remote {
     </ul>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
+    <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>
     <br>
     <p class="param-description">Abort signal.</p>
+  </li>
+</ul>
+
+### Returns
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Promise&lt;PushResult&gt;</span>
+    <br>
+    <p class="param-description">What the remote did with each reference.</p>
   </li>
 </ul>
 
@@ -135,7 +150,7 @@ class Remote {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the push fails.</p>
+    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the push fails, or if the remote<br>rejects any reference (for example in a hook) and  <code>options.allowRejected</code>  is not  <code>true</code> . The other references<br>of that push may still have been updated.</p>
   </li>
 </ul>
 
@@ -157,4 +172,11 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
     password: '<personal access token>',
   },
 });
+```
+
+Find out which references the remote rejected.
+
+```ts
+const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });
+const rejected = references.filter(({ status }) => status != null);
 ```
