@@ -4,7 +4,7 @@ use napi::bindgen_prelude::*;
 use napi::{JsValue, ValueType};
 use napi_derive::napi;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 #[napi(string_enum)]
 /// - `Fetch` : Fetch direction.
@@ -1248,7 +1248,7 @@ pub struct PruneOptions {
 }
 
 pub struct FetchRemoteTask {
-  remote: RwLock<Reference<Remote>>,
+  remote: Reference<Remote>,
   repo_path: PathBuf,
   refspecs: Vec<String>,
   options: Option<FetchRemoteOptions>,
@@ -1262,10 +1262,6 @@ impl Task for FetchRemoteTask {
   type JsValue = ();
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let mut remote = self
-      .remote
-      .write()
-      .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
     let callback_error = CallbackError::default();
     let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
     let mut fetch_options = fetch
@@ -1278,9 +1274,11 @@ impl Task for FetchRemoteTask {
       }) => Some(reflog_msg.as_str()),
       _ => None,
     };
-    let result = remote
-      .inner
-      .fetch(&self.refspecs, fetch_options.as_mut(), reflog_msg)
+    let result = self
+      .remote
+      .run(true, |remote| {
+        remote.fetch(&self.refspecs, fetch_options.as_mut(), reflog_msg)
+      })
       .map_err(|e| restore_fetch_callback_failure(fetch, e));
     callback_error.check(result)?;
     Ok(())
@@ -1292,7 +1290,7 @@ impl Task for FetchRemoteTask {
 }
 
 pub struct PushRemoteTask {
-  remote: RwLock<Reference<Remote>>,
+  remote: Reference<Remote>,
   repo_path: PathBuf,
   refspecs: Vec<String>,
   options: Option<PushOptions>,
@@ -1306,19 +1304,15 @@ impl Task for PushRemoteTask {
   type JsValue = ();
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let mut remote = self
-      .remote
-      .write()
-      .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
     let callback_error = CallbackError::default();
     let mut push_options = self
       .options
       .as_ref()
       .map(|x| x.to_git2_push_options(&self.repo_path, &callback_error))
       .transpose()?;
-    let result = remote
-      .inner
-      .push(&self.refspecs, push_options.as_mut())
+    let result = self
+      .remote
+      .run(true, |remote| remote.push(&self.refspecs, push_options.as_mut()))
       .map_err(|e| match &self.options {
         Some(options) => options.restore_callback_failure(e),
         None => e,
@@ -1333,7 +1327,7 @@ impl Task for PushRemoteTask {
 }
 
 pub struct PruneRemoteTask {
-  remote: RwLock<Reference<Remote>>,
+  remote: Reference<Remote>,
   repo_path: PathBuf,
   options: Option<PruneOptions>,
 }
@@ -1346,10 +1340,6 @@ impl Task for PruneRemoteTask {
   type JsValue = ();
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let mut remote = self
-      .remote
-      .write()
-      .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
     let callbacks = match &self.options {
       Some(PruneOptions {
         credential: Some(cred), ..
@@ -1361,7 +1351,7 @@ impl Task for PruneRemoteTask {
       }
       _ => None,
     };
-    remote.inner.prune(callbacks).map_err(crate::Error::from)?;
+    self.remote.lock().inner.prune(callbacks).map_err(crate::Error::from)?;
     Ok(())
   }
 
@@ -1371,7 +1361,7 @@ impl Task for PruneRemoteTask {
 }
 
 pub struct GetRemoteDefaultBranchTask {
-  remote: RwLock<Reference<Remote>>,
+  remote: Reference<Remote>,
 }
 
 unsafe impl Send for GetRemoteDefaultBranchTask {}
@@ -1382,17 +1372,16 @@ impl Task for GetRemoteDefaultBranchTask {
   type JsValue = String;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let mut remote = self
+    let buf = self
       .remote
-      .write()
-      .map_err(|e| Error::new(Status::GenericFailure, format!("{e}")))?;
-    remote
-      .inner
-      .connect(git2::Direction::Fetch)
+      .run(false, |remote| {
+        remote.connect(git2::Direction::Fetch)?;
+        let buf = remote.default_branch()?;
+        remote.disconnect()?;
+        Ok(buf)
+      })
       .map_err(crate::Error::from)?;
-    let buf = remote.inner.default_branch().map_err(crate::Error::from)?;
     let branch = std::str::from_utf8(&buf).map_err(crate::Error::from)?.to_string();
-    remote.inner.disconnect().map_err(crate::Error::from)?;
     Ok(branch)
   }
 
@@ -1406,7 +1395,59 @@ impl Task for GetRemoteDefaultBranchTask {
 ///
 /// [1]: https://git-scm.com/book/en/Git-Basics-Working-with-Remotes
 pub struct Remote {
-  pub(crate) inner: SharedReference<Repository, git2::Remote<'static>>,
+  inner: SharedReference<Repository, Mutex<RemoteSlot>>,
+}
+
+/// The libgit2 remote behind a [`Remote`]. While an operation runs on it, a copy takes its place.
+struct RemoteSlot {
+  inner: git2::Remote<'static>,
+  /// A copy lacks the connection and the active refspecs that `prune()` needs.
+  is_copy: bool,
+}
+
+impl RemoteSlot {
+  fn new(inner: git2::Remote<'static>) -> Mutex<Self> {
+    Mutex::new(Self { inner, is_copy: false })
+  }
+}
+
+impl Remote {
+  /// Hold the guard only for work that neither uses the network nor waits on JavaScript, because the
+  /// JavaScript thread takes this lock too.
+  fn lock(&self) -> MutexGuard<'_, RemoteSlot> {
+    self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
+  /// Run a network operation without holding the lock. libgit2 keeps the connection and the active
+  /// refspecs in the remote, so two operations must never run on the same one.
+  ///
+  /// `updates_refspecs` tells whether success leaves the remote ready for `prune()` even if it was a copy.
+  fn run<T>(
+    &self,
+    updates_refspecs: bool,
+    operation: impl FnOnce(&mut git2::Remote<'static>) -> std::result::Result<T, git2::Error>,
+  ) -> std::result::Result<T, git2::Error> {
+    let mut taken = {
+      let mut slot = self.lock();
+      let copy = RemoteSlot {
+        inner: slot.inner.clone(),
+        is_copy: true,
+      };
+      std::mem::replace(&mut *slot, copy)
+    };
+    let result = operation(&mut taken.inner);
+    let updated = updates_refspecs && result.is_ok();
+    let mut slot = self.lock();
+    if updated || (slot.is_copy && !taken.is_copy) {
+      taken.is_copy = false;
+      *slot = taken;
+    }
+    result
+  }
+
+  fn repo_path(&self, env: Env) -> Result<PathBuf> {
+    Ok(self.inner.clone_owner(env)?.inner.path().to_path_buf())
+  }
 }
 
 #[napi]
@@ -1425,7 +1466,7 @@ impl Remote {
   /// @returns Returns `null` if this remote has not yet been named.
   /// @throws Throws error if the name is not valid utf-8.
   pub fn name(&self) -> crate::Result<Option<String>> {
-    let name = match self.inner.name_bytes() {
+    let name = match self.lock().inner.name_bytes() {
       Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
       None => None,
     };
@@ -1445,7 +1486,7 @@ impl Remote {
   ///
   /// @throws Throws error if the URL is not valid utf-8.
   pub fn url(&self) -> crate::Result<String> {
-    let url = std::str::from_utf8(self.inner.url_bytes())?.to_string();
+    let url = std::str::from_utf8(self.lock().inner.url_bytes())?.to_string();
     Ok(url)
   }
 
@@ -1463,7 +1504,7 @@ impl Remote {
   /// @returns Returns `null` if push url not exists.
   /// @throws Throws error if the URL is not valid utf-8.
   pub fn pushurl(&self) -> crate::Result<Option<String>> {
-    let pushurl = match self.inner.pushurl_bytes() {
+    let pushurl = match self.lock().inner.pushurl_bytes() {
       Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
       None => None,
     };
@@ -1505,6 +1546,7 @@ impl Remote {
   /// ```
   pub fn refspecs(&self) -> Vec<Refspec> {
     self
+      .lock()
       .inner
       .refspecs()
       .filter_map(|x| Refspec::try_from(x).ok())
@@ -1577,7 +1619,7 @@ impl Remote {
     Ok(AsyncTask::with_optional_signal(
       FetchRemoteTask {
         repo_path: self.repo_path(env)?,
-        remote: RwLock::new(self_ref),
+        remote: self_ref,
         refspecs,
         options,
       },
@@ -1641,7 +1683,7 @@ impl Remote {
     Ok(AsyncTask::with_optional_signal(
       PushRemoteTask {
         repo_path: self.repo_path(env)?,
-        remote: RwLock::new(self_ref),
+        remote: self_ref,
         refspecs,
         options,
       },
@@ -1677,15 +1719,11 @@ impl Remote {
     Ok(AsyncTask::with_optional_signal(
       PruneRemoteTask {
         repo_path: self.repo_path(env)?,
-        remote: RwLock::new(self_ref),
+        remote: self_ref,
         options,
       },
       signal,
     ))
-  }
-
-  fn repo_path(&self, env: Env) -> Result<PathBuf> {
-    Ok(self.inner.clone_owner(env)?.inner.path().to_path_buf())
   }
 
   #[napi]
@@ -1719,12 +1757,7 @@ impl Remote {
     self_ref: Reference<Remote>,
     signal: Option<AbortSignal>,
   ) -> AsyncTask<GetRemoteDefaultBranchTask> {
-    AsyncTask::with_optional_signal(
-      GetRemoteDefaultBranchTask {
-        remote: RwLock::new(self_ref),
-      },
-      signal,
-    )
+    AsyncTask::with_optional_signal(GetRemoteDefaultBranchTask { remote: self_ref }, signal)
   }
 }
 
@@ -1777,6 +1810,7 @@ impl Repository {
         repo
           .inner
           .find_remote(&name)
+          .map(RemoteSlot::new)
           .map_err(crate::Error::from)
           .map_err(|e| e.into())
       })?,
@@ -1833,6 +1867,7 @@ impl Repository {
         } else {
           repo.inner.remote(&name, &url)
         }
+        .map(RemoteSlot::new)
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
       })?,
