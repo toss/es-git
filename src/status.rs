@@ -9,8 +9,7 @@ use std::path::Path;
 /// `wt*` fields compare the index with the working directory (changes not staged).
 /// Several can be `true` at once, for example for a file edited again after staging.
 pub struct Status {
-  /// Always `true`, whatever the other fields say. A file is unchanged when every
-  /// other field is `false`.
+  /// The file is unchanged: every other field is `false`.
   pub current: bool,
   /// Staged as a new file: in the index, not in `HEAD`.
   pub index_new: bool,

@@ -51,7 +51,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">current</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Always <code>true</code>, whatever the other fields say. A file is unchanged when every other field is <code>false</code>.</p>
+        <p class="param-description">The file is unchanged: every other field is <code>false</code>.</p>
       </li>
       <li class="param-li">
         <span class="param-name">ignored</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">boolean</span>

@@ -26,7 +26,7 @@ class StatusEntry {
       <li class="param-li">
         <span class="param-name">current</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">boolean</span>
         <br>
-        <p class="param-description">다른 필드와 관계없이 항상 <code>true</code>예요. 나머지 필드가 모두 <code>false</code>이면 바뀌지 않은 파일이에요.</p>
+        <p class="param-description">바뀌지 않은 파일이에요. 이때 나머지 필드는 모두 <code>false</code>예요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">ignored</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">boolean</span>

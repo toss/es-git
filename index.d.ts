@@ -2071,7 +2071,7 @@ export declare class Rebase {
    * @signature
    * ```ts
    * class Rebase {
-   *   len(): number;
+   *   len(): bigint;
    * }
    * ```
    *
@@ -9379,10 +9379,7 @@ export interface StashSaveOptions {
  * Several can be `true` at once, for example for a file edited again after staging.
  */
 export interface Status {
-  /**
-   * Always `true`, whatever the other fields say. A file is unchanged when every
-   * other field is `false`.
-   */
+  /** The file is unchanged: every other field is `false`. */
   current: boolean
   /** Staged as a new file: in the index, not in `HEAD`. */
   indexNew: boolean
