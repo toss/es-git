@@ -15,6 +15,7 @@ pub mod diff;
 mod error;
 pub mod ignore;
 pub mod index;
+mod iterable;
 pub(crate) mod js;
 pub mod mailmap;
 pub mod merge;

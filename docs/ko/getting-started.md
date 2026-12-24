@@ -62,6 +62,59 @@ bun add es-git
 
 :::
 
+## 여러 플랫폼용으로 번들하기
+
+`es-git`은 플랫폼마다 네이티브 바이너리를 별도의 npm 패키지(`es-git-darwin-arm64`, `es-git-linux-x64-gnu` 등)로 배포해요. 이 패키지들은 `es-git`의 `optionalDependencies`에 들어 있고, 각 패키지가 `os`, `cpu`(Linux는 `libc`도)를 선언하기 때문에 패키지 매니저는 현재 머신에 맞는 패키지 하나만 설치해요. 실행할 때는 `es-git`이 `node_modules`에서 알맞은 바이너리를 찾아 로드하므로 코드를 바꿀 필요는 없어요.
+
+한 머신에서 빌드해서 다른 머신에서 실행하는 경우(예: Electron 앱, 다른 아키텍처용 컨테이너 이미지, 배포하는 CLI)에는 대상 플랫폼의 패키지를 모두 설치해야 해요.
+
+| 패키지 | 플랫폼 |
+| --- | --- |
+| `es-git-darwin-arm64`, `es-git-darwin-x64` | macOS (Apple Silicon, Intel) |
+| `es-git-win32-x64-msvc`, `es-git-win32-arm64-msvc` | Windows (x64, ARM64) |
+| `es-git-linux-x64-gnu`, `es-git-linux-arm64-gnu` | glibc 기반 Linux |
+| `es-git-linux-x64-musl`, `es-git-linux-arm64-musl` | musl 기반 Linux (Alpine) |
+| `es-git-android-arm64`, `es-git-android-arm-eabi` | Android |
+
+모든 플랫폼 패키지는 `es-git`과 같은 버전으로 배포돼요. 버전을 맞춰서 사용하세요.
+
+::: code-group
+
+```yaml [pnpm]
+# pnpm-workspace.yaml
+supportedArchitectures:
+  os: [darwin, linux, win32]
+  cpu: [x64, arm64]
+  libc: [glibc, musl]
+```
+
+```yaml [yarn]
+# .yarnrc.yml
+supportedArchitectures:
+  os: [darwin, linux, win32]
+  cpu: [x64, arm64]
+  libc: [glibc, musl]
+```
+
+```sh [npm]
+# --os, --cpu, --libc 플래그는 값을 하나만 받기 때문에 한 플랫폼만 설치할 수 있어요.
+npm install --os=linux --cpu=x64 --libc=musl
+
+# 여러 플랫폼을 설치하려면 패키지를 의존성으로 직접 추가하고(es-git과 같은 버전)
+# 플랫폼 검사를 건너뛰어요. --force는 npm의 다른 안전 검사도 함께 꺼요.
+npm install --force es-git-darwin-arm64 es-git-linux-x64-gnu es-git-win32-x64-msvc
+```
+
+:::
+
+pnpm과 yarn은 설정을 바꾼 뒤 평소처럼 설치하면 돼요. 잠금 파일에 지정한 플랫폼이 모두 기록돼요. npm은 잠금 파일에 다른 플랫폼 패키지가 들어간 뒤로는 `npm ci`에도 `--force`가 필요해요.
+
+### Electron
+
+`.node` 파일이 `app.asar` 아카이브 안에 있으면 Electron은 로드하기 전에 임시 파일로 복사해요. 패키징할 때 `.node` 파일을 asar 밖으로 풀어 두면 이 과정을 피할 수 있어요(Electron Forge라면 `@electron-forge/plugin-auto-unpack-natives`). `es-git`은 JavaScript 번들에 포함하지 말고 external로 두어야 `node_modules`에서 플랫폼 패키지를 찾을 수 있어요.
+
+특정 위치의 바이너리를 쓰고 싶다면 `es-git`을 import하기 전에 `NAPI_RS_NATIVE_LIBRARY_PATH`에 `.node` 파일 경로를 지정하세요.
+
 ## 링크
 
 더 많은 정보는 아래 링크에서 확인하세요.
