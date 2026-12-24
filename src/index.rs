@@ -214,6 +214,8 @@ pub struct IndexUpdateAllOptions {
 /// [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
 pub struct Index {
   pub(crate) inner: git2::Index,
+  /// The repository `inner` points back to without owning it, or `None` if there is none.
+  pub(crate) _repo: Option<Reference<Repository>>,
 }
 
 #[napi]
@@ -639,9 +641,10 @@ impl Repository {
   /// ```
   ///
   /// @returns The index file for this repository.
-  pub fn index(&self) -> crate::Result<Index> {
+  pub fn index(&self, this: Reference<Repository>) -> crate::Result<Index> {
     Ok(Index {
       inner: self.inner.index()?,
+      _repo: Some(this),
     })
   }
 }

@@ -97,7 +97,7 @@ impl Rebase {
   ///
   /// @returns The index produced by the last operation.
   pub fn inmemory_index(&mut self) -> crate::Result<Index> {
-    let index = self.inner.inmemory_index().map(|inner| Index { inner })?;
+    let index = self.inner.inmemory_index().map(|inner| Index { inner, _repo: None })?;
     Ok(index)
   }
 

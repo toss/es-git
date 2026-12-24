@@ -160,6 +160,6 @@ impl Repository {
     let inner = self
       .inner
       .revert_commit(&revert_commit.inner, &our_commit.inner, mainline, opts.as_ref())?;
-    Ok(Index { inner })
+    Ok(Index { inner, _repo: None })
   }
 }
