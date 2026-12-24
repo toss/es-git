@@ -131,7 +131,8 @@ describe('remote', () => {
     await expect(remote.push(['refs/heads/main:refs/heads/main'])).rejects.toThrow(message);
   });
 
-  it('push follows http.followRedirects unless the option is given', async () => {
+  // On Windows, libgit2 follows redirects only to `https://` URLs.
+  it.skipIf(isTarget('win32'))('push follows http.followRedirects unless the option is given', async () => {
     const target = await createRejectingServer();
     // libgit2 applies the policy only to redirects to another host.
     const otherHost = target.url.replace('127.0.0.1', 'localhost');
