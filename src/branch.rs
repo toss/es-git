@@ -1,8 +1,8 @@
 use crate::commit::Commit;
 use crate::repository::Repository;
+use crate::util::share_owner;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::ops::{Deref, DerefMut};
 
 #[napi]
 /// Ensure the branch name is well-formed.
@@ -19,31 +19,6 @@ pub fn is_valid_branch_name(name: String) -> crate::Result<bool> {
   Ok(git2::Branch::name_is_valid(&name)?)
 }
 
-pub(crate) enum BranchInner {
-  Repo(SharedReference<Repository, git2::Branch<'static>>),
-  Owned(git2::Branch<'static>),
-}
-
-impl Deref for BranchInner {
-  type Target = git2::Branch<'static>;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Repo(x) => x.deref(),
-      Self::Owned(x) => x,
-    }
-  }
-}
-
-impl DerefMut for BranchInner {
-  fn deref_mut(&mut self) -> &mut Self::Target {
-    match self {
-      Self::Repo(x) => x.deref_mut(),
-      Self::Owned(x) => x,
-    }
-  }
-}
-
 #[napi]
 /// A structure to represent a git [branch][1]
 ///
@@ -52,7 +27,7 @@ impl DerefMut for BranchInner {
 ///
 /// [1]: http://git-scm.com/book/en/Git-Branching-What-a-Branch-Is
 pub struct Branch {
-  pub(crate) inner: BranchInner,
+  pub(crate) inner: SharedReference<Repository, git2::Branch<'static>>,
 }
 
 #[napi(iterator)]
@@ -186,12 +161,17 @@ impl Branch {
   /// @param {string} newBranchName - Branch name to move/rename.
   /// @param {BranchRenameOptions} [options] - Options for move/rename branch.
   /// @returns Move/renamed branch.
-  pub fn rename(&mut self, new_branch_name: String, options: Option<BranchRenameOptions>) -> crate::Result<Branch> {
-    let inner = self
+  pub fn rename(
+    &mut self,
+    env: Env,
+    new_branch_name: String,
+    options: Option<BranchRenameOptions>,
+  ) -> crate::Result<Branch> {
+    let renamed = self
       .inner
       .rename(&new_branch_name, options.and_then(|x| x.force).unwrap_or_default())?;
     Ok(Branch {
-      inner: BranchInner::Owned(inner),
+      inner: share_owner(&self.inner, env, renamed)?,
     })
   }
 
@@ -226,8 +206,8 @@ impl Branch {
   /// ```
   ///
   /// @returns The reference supporting the remote tacking branch.
-  pub fn find_upstream(&self) -> Option<Branch> {
-    self.get_upstream().ok()
+  pub fn find_upstream(&self, env: Env) -> Option<Branch> {
+    self.get_upstream(env).ok()
   }
 
   #[napi]
@@ -244,10 +224,10 @@ impl Branch {
   ///
   /// @returns The reference supporting the remote tacking branch.
   /// @throws Throws error if upstream does not exist.
-  pub fn get_upstream(&self) -> crate::Result<Branch> {
-    let inner = self.inner.upstream()?;
+  pub fn get_upstream(&self, env: Env) -> crate::Result<Branch> {
+    let upstream = self.inner.upstream()?;
     Ok(Branch {
-      inner: BranchInner::Owned(inner),
+      inner: share_owner(&self.inner, env, upstream)?,
     })
   }
 
@@ -337,9 +317,7 @@ impl Repository {
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
-    Ok(Branch {
-      inner: BranchInner::Repo(inner),
-    })
+    Ok(Branch { inner })
   }
 
   #[napi]
@@ -395,9 +373,7 @@ impl Repository {
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
-    Ok(Branch {
-      inner: BranchInner::Repo(inner),
-    })
+    Ok(Branch { inner })
   }
 
   #[napi]
