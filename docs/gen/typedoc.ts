@@ -178,6 +178,30 @@ export function findCategory(reflection: DeclarationReflection): string[] | unde
     .split('/');
 }
 
+export interface CategorizedReflection {
+  name: string;
+  category: string[];
+  reflection: DeclarationReflection;
+}
+
+/** Every declaration under `children` (recursively) that has a `@category` tag, in typedoc order. */
+export function collectCategorizedReflections(children: DeclarationReflection[]): CategorizedReflection[] {
+  const result: CategorizedReflection[] = [];
+  for (const child of children) {
+    if (child.variant !== 'declaration') {
+      continue;
+    }
+    const category = findCategory(child);
+    if (category != null) {
+      result.push({ name: child.name, category, reflection: child });
+    }
+    if (child.children != null && child.children.length > 0) {
+      result.push(...collectCategorizedReflections(child.children));
+    }
+  }
+  return result;
+}
+
 interface RunTypedocOptions {
   entryPoints: string[];
   tsconfig?: string;

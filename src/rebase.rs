@@ -5,6 +5,7 @@ use crate::merge::MergeOptions;
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::ops::Deref;
 
@@ -184,6 +185,46 @@ impl Rebase {
         Ok(Some(op))
       }
       None => Ok(None),
+    }
+  }
+
+  #[napi]
+  /// Returns an iterator that performs the remaining rebase operations.
+  ///
+  /// Each step applies the next operation, exactly like `next()`: the
+  /// iterator and `next()` share the same position. A `Rebase` is itself
+  /// iterable, so `for (const op of rebase)` is equivalent to
+  /// `for (const op of rebase.iter())`.
+  ///
+  /// @category Rebase/Methods
+  /// @signature
+  /// ```ts
+  /// class Rebase {
+  ///   iter(): RebaseIter;
+  /// }
+  /// ```
+  ///
+  /// @returns Iterator over rebase operations. It throws if an operation fails.
+  pub fn iter(&self, this: Reference<Rebase>) -> RebaseIter {
+    RebaseIter { rebase: this }
+  }
+}
+
+#[napi(iterator)]
+pub struct RebaseIter {
+  rebase: Reference<Rebase>,
+}
+
+#[napi]
+impl<'env> ScopedGenerator<'env> for RebaseIter {
+  type Yield = RebaseOperation;
+  type Next = ();
+  type Return = ();
+
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    match self.rebase.get_next() {
+      Ok(operation) => operation,
+      Err(err) => crate::iterable::throw_from_generator(env, err),
     }
   }
 }
