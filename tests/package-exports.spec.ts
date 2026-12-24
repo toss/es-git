@@ -39,10 +39,15 @@ describe('package exports', () => {
       expected: 'es-git',
     },
     {
-      name: 'deep import of a file that is not exported',
+      name: 'index.js subpath',
+      filename: 'index-js.cjs',
+      source: "console.log(require('es-git/index.js') === require('es-git'));",
+      expected: 'true',
+    },
+    {
+      name: 'deep import of a path that is not exported',
       filename: 'deep-import.cjs',
-      source:
-        "try {\n  require('es-git/index.js');\n  console.log('resolved');\n} catch (e) {\n  console.log(e.code);\n}",
+      source: "try {\n  require('es-git/index');\n  console.log('resolved');\n} catch (e) {\n  console.log(e.code);\n}",
       expected: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
     },
   ])('$name', async ({ filename, source, expected }) => {
