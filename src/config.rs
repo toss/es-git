@@ -100,6 +100,18 @@ impl Generator for ConfigEntries {
 }
 
 #[napi]
+/// Git configuration read from one file or merged from several.
+///
+/// Reading returns the value from the highest level that has one: `Local` wins over
+/// `Global`, and `Global` over `System`. Setting and removing only change the file with
+/// the highest level; for `Repository.config()` that is usually the repository's own file.
+///
+/// `get*` methods throw when the variable is missing or cannot be parsed. `find*` methods
+/// return `null` in both cases.
+///
+/// Integers are JavaScript numbers, so `getI64`, `findI64` and `parseConfigI64` round
+/// values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1). Use `getString` to read such a
+/// value exactly and `setString` to write it.
 pub struct Config {
   pub(crate) inner: git2::Config,
 }
@@ -245,7 +257,8 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @returns The value of an integer config variable.
+  /// @returns The value of an integer config variable. Rounded when beyond
+  /// `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
   pub fn get_i64(&self, name: String) -> crate::Result<i64> {
     let value = self.inner.get_i64(&name)?;
     Ok(value)
@@ -267,7 +280,8 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @returns The value of an integer config variable.
+  /// @returns The value of an integer config variable. Rounded when beyond
+  /// `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
   pub fn find_i64(&self, name: String) -> Option<i64> {
     self.get_i64(name).ok()
   }
@@ -470,9 +484,7 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @param {string} [regexp] - If `regexp` is provided, then the iterator will only iterate over all
   /// values which match the pattern.
-  /// The regular expression is applied case-sensitively on the normalized form of
-  /// the variable name: the section and variable parts are lower-cased. The
-  /// subsection is left unchanged.
+  /// The regular expression is applied case-sensitively on the value.
   ///
   /// @returns An iterator over the `ConfigEntry` values of a config.
   pub fn multivar(
@@ -524,7 +536,8 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @param {number} value - The value of config entry.
+  /// @param {number} value - The value of config entry. A fraction is dropped. Values
+  /// outside the 32-bit range wrap around without an error; use `setI64` for them.
   pub fn set_i32(&mut self, name: String, value: i32) -> crate::Result<()> {
     self.inner.set_i32(&name, value)?;
     Ok(())
@@ -543,7 +556,9 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @param {number} value - The value of config entry.
+  /// @param {number} value - The value of config entry. A fraction is dropped, and `NaN`
+  /// and `Infinity` are stored as 0. Use `setString` for integers beyond
+  /// `Number.MAX_SAFE_INTEGER`.
   pub fn set_i64(&mut self, name: String, value: i64) -> crate::Result<()> {
     self.inner.set_i64(&name, value)?;
     Ok(())
@@ -726,7 +741,7 @@ pub fn parse_config_i32(value: String) -> crate::Result<i32> {
 /// ```
 ///
 /// @param {string} value - Input value.
-/// @returns Parsed i64 value.
+/// @returns Parsed i64 value. Rounded when beyond `Number.MAX_SAFE_INTEGER`.
 pub fn parse_config_i64(value: String) -> crate::Result<i64> {
   let parsed = git2::Config::parse_i64(value)?;
   Ok(parsed)

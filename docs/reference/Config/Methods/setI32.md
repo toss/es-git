@@ -22,6 +22,6 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-name">value</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
     <br>
-    <p class="param-description">The value of config entry.</p>
+    <p class="param-description">The value of config entry. A fraction is dropped. Values outside the 32-bit range wrap around without an error; use <code>setI64</code> for them.</p>
   </li>
 </ul>

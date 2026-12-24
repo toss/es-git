@@ -5,20 +5,43 @@ use napi_derive::napi;
 use std::path::Path;
 
 #[napi(object)]
+/// State of one path. `index*` fields compare `HEAD` with the index (staged changes),
+/// `wt*` fields compare the index with the working directory (changes not staged).
+/// Several can be `true` at once, for example for a file edited again after staging.
 pub struct Status {
+  /// Always `true`, whatever the other fields say. A file is unchanged when every
+  /// other field is `false`.
   pub current: bool,
+  /// Staged as a new file: in the index, not in `HEAD`.
   pub index_new: bool,
+  /// Staged with different content or a different executable bit than in `HEAD`.
   pub index_modified: bool,
+  /// Staged as deleted: in `HEAD`, not in the index.
   pub index_deleted: bool,
+  /// Staged under a new path. Only set with `renamesHeadToIndex`; without it, a rename
+  /// is one `indexDeleted` entry and one `indexNew` entry.
   pub index_renamed: bool,
+  /// Staged as a different type than in `HEAD`, such as a file replaced by a symbolic link.
   pub index_typechange: bool,
+  /// Untracked: in the working directory, not in the index.
   pub wt_new: bool,
+  /// Changed in the working directory since it was staged or committed.
   pub wt_modified: bool,
+  /// In the index, missing from the working directory.
   pub wt_deleted: bool,
+  /// Different type in the working directory than in the index, such as a file replaced
+  /// by a symbolic link.
   pub wt_typechange: bool,
+  /// Moved in the working directory without staging. Only set with
+  /// `renamesIndexToWorkdir`; without it, a rename is one `wtDeleted` entry and one
+  /// `wtNew` entry.
   pub wt_renamed: bool,
+  /// File information (`stat`) could not be read. Only set with `includeUnreadable`. Lacking
+  /// read permission on the file itself does not set it.
   pub wt_unreadable: bool,
+  /// Untracked and matched by an ignore rule.
   pub ignored: bool,
+  /// Has an unresolved merge conflict in the index.
   pub conflicted: bool,
 }
 
@@ -142,11 +165,14 @@ pub struct StatusOptions {
   /// file, which speeds up later calls. Cannot be combined with `noRefresh`.
   /// Default: `false`.
   pub update_index: Option<bool>,
-  /// Report files that cannot be read, as `wtUnreadable`, instead of skipping them.
+  /// Report files whose information (`stat`) cannot be read, as `wtUnreadable`, instead
+  /// of skipping them. This does not cover files that only lack read permission: if the
+  /// content of one has to be compared, the call throws.
   /// Cannot be combined with `includeUnreadableAsUntracked`.
   /// Default: `false`.
   pub include_unreadable: Option<bool>,
-  /// Report files that cannot be read as untracked (`wtNew`) instead of skipping them.
+  /// Report files whose information (`stat`) cannot be read as untracked (`wtNew`)
+  /// instead of skipping them.
   /// Cannot be combined with `includeUnreadable`.
   /// Default: `false`.
   pub include_unreadable_as_untracked: Option<bool>,
@@ -255,8 +281,8 @@ impl TryFrom<StatusOptions> for git2::StatusOptions {
 #[napi]
 /// A container for a list of status information about a repository.
 ///
-/// Each instance appears as if it were a collection, having a length and
-/// allowing indexing, as well as providing an iterator.
+/// Iterate over it, or use `len()` and `get(index)`. It is not an array:
+/// `statuses[0]` is `undefined`.
 pub struct Statuses {
   pub(crate) inner: SharedReference<Repository, git2::Statuses<'static>>,
 }
@@ -288,7 +314,7 @@ impl Statuses {
   /// @signature
   /// ```ts
   /// class Statuses {
-  ///   len(): number;
+  ///   len(): bigint;
   /// }
   /// ```
   ///
