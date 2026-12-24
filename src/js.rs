@@ -1,11 +1,13 @@
 use napi::bindgen_prelude::{
-  CallbackContext, Env, FromNapiValue, FunctionRef, JsValuesTupleIntoVec, PromiseRaw, ToNapiValue, TypeName, Unknown,
-  NAPI_AUTO_LENGTH,
+  CallbackContext, Env, FnArgs, FromNapiValue, Function, FunctionRef, JsObjectValue, JsValuesTupleIntoVec, Object,
+  PromiseRaw, ToNapiValue, TypeName, Unknown, NAPI_AUTO_LENGTH,
 };
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi::{check_status, sys, Error, JsValue, Status, ValueType};
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, sync_channel, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,6 +35,42 @@ where
 /// environment has gone away, since a call queued during teardown never runs.
 const CALLBACK_ABORT_POLL: Duration = Duration::from_millis(100);
 
+thread_local! {
+  static EXITING: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+/// Flag that turns `true` when the current JavaScript environment emits `exit`.
+///
+/// `process.exit()` joins the libuv threads without running any native cleanup, so a thread waiting
+/// on a callback has no other way to learn that no answer will come.
+/// The listener goes first because one that calls `process.exit()` again skips those after it.
+fn exiting_flag(env: &Env) -> napi::Result<Arc<AtomicBool>> {
+  if let Some(flag) = EXITING.with_borrow(Option::clone) {
+    return Ok(flag);
+  }
+  let flag = Arc::new(AtomicBool::new(false));
+  let on_exit = {
+    let flag = flag.clone();
+    env.create_function_from_closure::<(), (), _>("onExit", move |_| {
+      flag.store(true, Ordering::Release);
+      Ok(())
+    })?
+  };
+  let process: Object = env.get_global()?.get_named_property("process")?;
+  process
+    .get_named_property::<Function<FnArgs<(&str, Function<(), ()>)>, Unknown>>("prependOnceListener")?
+    .apply(process, ("exit", on_exit).into())?;
+  EXITING.set(Some(flag.clone()));
+  Ok(flag)
+}
+
+/// Whether JavaScript can still run. It cannot while a terminated Worker waits for its pending work.
+fn can_run_js(env: &Env) -> bool {
+  Object::new(env)
+    .and_then(|mut object| object.set_named_property("alive", true))
+    .is_ok()
+}
+
 /// The answer of an [`AwaitedCallback`], read from what the JavaScript function returned or its
 /// promise resolved to.
 pub trait AwaitedAnswer: Sized + Send + 'static {
@@ -47,9 +85,13 @@ pub trait AwaitedAnswer: Sized + Send + 'static {
 type Answer<T> = std::result::Result<T, String>;
 
 /// A request sent from a libgit2 worker thread to the JavaScript thread.
-pub struct AwaitedRequest<Args, T> {
-  args: Args,
-  sender: mpsc::Sender<Answer<T>>,
+pub enum AwaitedRequest<Args, T> {
+  Call {
+    args: Args,
+    sender: mpsc::Sender<Answer<T>>,
+  },
+  /// Sets the flag if JavaScript can no longer run.
+  Probe { stopped: Arc<AtomicBool> },
 }
 
 /// A JavaScript function that a libgit2 worker thread calls and waits on, for callbacks whose answer
@@ -59,12 +101,14 @@ pub struct AwaitedRequest<Args, T> {
 /// so that whatever it throws (including non-`Error` values) is caught and turned into an answer.
 pub struct AwaitedCallback<Args: 'static, T: 'static> {
   tsfn: Arc<ThreadsafeFunction<AwaitedRequest<Args, T>, (), (), Status, false, true>>,
+  exiting: Arc<AtomicBool>,
 }
 
 impl<Args, T> Clone for AwaitedCallback<Args, T> {
   fn clone(&self) -> Self {
     Self {
       tsfn: self.tsfn.clone(),
+      exiting: self.exiting.clone(),
     }
   }
 }
@@ -87,16 +131,23 @@ where
   unsafe fn from_napi_value(env: napi::sys::napi_env, napi_val: napi::sys::napi_value) -> napi::Result<Self> {
     let user_fn = unsafe { FunctionRef::<Args, Unknown>::from_napi_value(env, napi_val) }?;
     let env = Env::from_raw(env);
+    let exiting = exiting_flag(&env)?;
     let noop = env.create_function_from_closure::<(), (), _>(T::CALLBACK_NAME, |_| Ok(()))?;
     let tsfn = noop
       .build_threadsafe_function::<AwaitedRequest<Args, T>>()
       .callee_handled::<false>()
       .weak::<true>()
       .build_callback(move |ctx| {
-        call_and_reply(&ctx.env, &user_fn, ctx.value);
+        match ctx.value {
+          AwaitedRequest::Call { args, sender } => call_and_reply(&ctx.env, &user_fn, args, sender),
+          AwaitedRequest::Probe { stopped } => stopped.store(!can_run_js(&ctx.env), Ordering::Release),
+        }
         Ok(())
       })?;
-    Ok(Self { tsfn: Arc::new(tsfn) })
+    Ok(Self {
+      tsfn: Arc::new(tsfn),
+      exiting,
+    })
   }
 }
 
@@ -108,20 +159,27 @@ impl<Args: Send + 'static, T: AwaitedAnswer> AwaitedCallback<Args, T> {
   pub fn call_blocking(&self, args: Args) -> Answer<T> {
     let name = T::CALLBACK_NAME;
     let (sender, receiver) = mpsc::channel::<Answer<T>>();
-    let status = self
-      .tsfn
-      .call(AwaitedRequest { args, sender }, ThreadsafeFunctionCallMode::NonBlocking);
+    let request = AwaitedRequest::Call { args, sender };
+    let status = self.tsfn.call(request, ThreadsafeFunctionCallMode::NonBlocking);
     if status != Status::Ok {
       return Err(format!("failed to call the {name}: {status}"));
     }
+    let stopped = Arc::new(AtomicBool::new(false));
     loop {
       match receiver.recv_timeout(CALLBACK_ABORT_POLL) {
         Ok(answer) => return answer,
-        Err(mpsc::RecvTimeoutError::Timeout) if self.tsfn.aborted() => {
-          return Err(format!("{name} was released before it answered"));
-        }
-        Err(mpsc::RecvTimeoutError::Timeout) => continue,
-        Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("{name} did not answer")),
+        Err(RecvTimeoutError::Disconnected) => return Err(format!("{name} did not answer")),
+        Err(RecvTimeoutError::Timeout) => {}
+      }
+      let probe = AwaitedRequest::Probe {
+        stopped: stopped.clone(),
+      };
+      if self.tsfn.aborted()
+        || self.exiting.load(Ordering::Acquire)
+        || stopped.load(Ordering::Acquire)
+        || self.tsfn.call(probe, ThreadsafeFunctionCallMode::NonBlocking) != Status::Ok
+      {
+        return Err(format!("{name} was released before it answered"));
       }
     }
   }
@@ -135,36 +193,45 @@ impl<Args: Send + 'static, T: AwaitedAnswer> AwaitedCallback<Args, T> {
 /// a new `Error`. So the function is wrapped to rethrow anything that is not an
 /// `Error` as an `Error` whose message is the value as a string and whose
 /// `cause` is the value; an `Error` passes through unchanged.
-pub struct WaitableCallback<Args: 'static + JsValuesTupleIntoVec>(JsCallback<Args>);
+pub struct WaitableCallback<Args: 'static + JsValuesTupleIntoVec> {
+  callback: JsCallback<Args>,
+  exiting: Arc<AtomicBool>,
+}
 
 impl<Args> WaitableCallback<Args>
 where
   Args: 'static + Send + JsValuesTupleIntoVec,
 {
   /// Calls the function and blocks until it has run. Returns the error it
-  /// threw, if any.
+  /// threw, if any, or an error if the JavaScript environment is gone, so that
+  /// the operation stops.
   ///
   /// Must not be called on the JavaScript thread: it would wait on itself.
   pub fn invoke_and_wait(&self, args: Args) -> Option<Error> {
     let (sender, receiver) = sync_channel(1);
-    let status = self
-      .0
-      .call_with_return_value(args, ThreadsafeFunctionCallMode::NonBlocking, move |result, _env| {
-        #[expect(
-          clippy::let_underscore_must_use,
-          reason = "the receiver is gone only when the caller stopped waiting"
-        )]
-        let _ = sender.send(result.err());
-        Ok(())
-      });
+    let status =
+      self
+        .callback
+        .call_with_return_value(args, ThreadsafeFunctionCallMode::NonBlocking, move |result, _env| {
+          #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the receiver is gone only when the caller stopped waiting"
+          )]
+          let _ = sender.send(result.err());
+          Ok(())
+        });
     if status != Status::Ok {
-      return None;
+      return Some(Error::from_status(status));
     }
     loop {
       match receiver.recv_timeout(CALLBACK_ABORT_POLL) {
         Ok(thrown) => return thrown,
-        Err(RecvTimeoutError::Timeout) if !self.0.aborted() => continue,
-        Err(_) => return None,
+        Err(RecvTimeoutError::Timeout) if !self.callback.aborted() && !self.exiting.load(Ordering::Acquire) => {}
+        Err(_) => {
+          return Some(Error::from_reason(
+            "the JavaScript environment exited before the callback ran",
+          ))
+        }
       }
     }
   }
@@ -173,12 +240,11 @@ where
 /// Call the user's function and send its answer back, waiting for it first if it is a promise.
 ///
 /// Runs on the JavaScript thread. Never fails: every outcome, including a thrown value, is sent as an answer.
-fn call_and_reply<Args, T>(env: &Env, user_fn: &FunctionRef<Args, Unknown>, request: AwaitedRequest<Args, T>)
+fn call_and_reply<Args, T>(env: &Env, user_fn: &FunctionRef<Args, Unknown>, args: Args, sender: mpsc::Sender<Answer<T>>)
 where
   Args: ToNapiValue + JsValuesTupleIntoVec,
   T: AwaitedAnswer,
 {
-  let AwaitedRequest { args, sender } = request;
   match call_catching::<Args, T>(env, user_fn, args) {
     Ok(value) => reply(value, sender),
     Err(answer) => send_answer(&sender, Err(answer)),
@@ -285,7 +351,10 @@ fn clear_pending_exception(raw_env: napi::sys::napi_env) {
 
 impl<Args: 'static + JsValuesTupleIntoVec> Clone for WaitableCallback<Args> {
   fn clone(&self) -> Self {
-    Self(self.0.clone())
+    Self {
+      callback: self.callback.clone(),
+      exiting: self.exiting.clone(),
+    }
   }
 }
 
@@ -295,7 +364,10 @@ where
 {
   unsafe fn from_napi_value(env: sys::napi_env, napi_val: sys::napi_value) -> napi::Result<Self> {
     let wrapped = unsafe { wrap_rethrowing_as_error(env, napi_val)? };
-    Ok(Self(unsafe { JsCallback::<Args>::from_napi_value(env, wrapped)? }))
+    Ok(Self {
+      callback: unsafe { JsCallback::<Args>::from_napi_value(env, wrapped)? },
+      exiting: exiting_flag(&Env::from_raw(env))?,
+    })
   }
 }
 
