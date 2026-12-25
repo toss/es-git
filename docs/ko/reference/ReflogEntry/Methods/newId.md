@@ -1,12 +1,14 @@
-# idNew
+# newId
 
 이 reflog 항목의 새 개체 ID(SHA1)를 가져와요.
+
+`idNew()`는 이 메서드의 사용 중단된(deprecated) 이름이에요.
 
 ## 시그니처
 
 ```ts
 class ReflogEntry {
-  idNew(): string;
+  newId(): string;
 }
 ```
 

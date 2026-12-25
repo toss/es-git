@@ -1775,7 +1775,8 @@ export declare class Index {
    * root tree. This is the OID that can be used e.g. to create a commit.
    *
    * The index instance cannot be bare, and needs to be associated to an
-   * existing repository.
+   * existing repository. For an in-memory index, such as the result of
+   * `mergeTrees()` or `mergeCommits()`, use `writeTreeTo()`.
    *
    * The index must not contain any file in conflict.
    *
@@ -1788,6 +1789,43 @@ export declare class Index {
    * ```
    */
   writeTree(): string
+  /**
+   * Write the index as a tree to the given repository.
+   *
+   * This is the same as `writeTree()`, except that the tree objects are
+   * written to `repo`. The index does not need to be associated to a
+   * repository, so this also works for in-memory indexes, such as the
+   * result of `mergeTrees()` or `mergeCommits()`.
+   *
+   * The index must not contain any file in conflict.
+   *
+   * @category Index/Methods
+   * @signature
+   * ```ts
+   * class Index {
+   *   writeTreeTo(repo: Repository): string;
+   * }
+   * ```
+   *
+   * @param {Repository} repo - Repository to write the tree objects to.
+   * @returns Object ID (SHA1) of the root tree.
+   * @throws Throws error if the index has conflicts.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('.');
+   * const ours = repo.getCommit(repo.revparseSingle('main'));
+   * const theirs = repo.getCommit(repo.revparseSingle('feature'));
+   *
+   * const index = repo.mergeCommits(ours, theirs);
+   * if (!index.hasConflicts()) {
+   *   const tree = repo.getTree(index.writeTreeTo(repo));
+   * }
+   * ```
+   */
+  writeTreeTo(repo: Repository): string
   /**
    * Remove an index entry corresponding to a file on disk.
    *
@@ -2121,15 +2159,23 @@ export declare class Rebase {
    * This is only applicable for in-memory rebases; for rebases within a
    * working directory, the changes were applied to the repository's index.
    *
+   * `inmemoryIndex()` is the deprecated name of this method.
+   *
    * @category Rebase/Methods
    * @signature
    * ```ts
    * class Rebase {
-   *   inmemoryIndex(): Index;
+   *   inMemoryIndex(): Index;
    * }
    * ```
    *
    * @returns The index produced by the last operation.
+   */
+  inMemoryIndex(): Index
+  /**
+   * Deprecated name of `inMemoryIndex()`.
+   *
+   * @deprecated Use `inMemoryIndex()` instead.
    */
   inmemoryIndex(): Index
   /**
@@ -2596,31 +2642,47 @@ export declare class ReflogEntry {
   /**
    * Get the new object ID (SHA1) of this reflog entry.
    *
+   * `idNew()` is the deprecated name of this method.
+   *
    * @category ReflogEntry/Methods
    *
    * @signature
    * ```ts
    * class ReflogEntry {
-   *   idNew(): string;
+   *   newId(): string;
    * }
    * ```
    *
    * @returns New object ID (SHA1) of this reflog entry.
    */
+  newId(): string
+  /**
+   * Deprecated name of `newId()`.
+   *
+   * @deprecated Use `newId()` instead.
+   */
   idNew(): string
   /**
    * Get the old object ID (SHA1) of this reflog entry.
+   *
+   * `idOld()` is the deprecated name of this method.
    *
    * @category ReflogEntry/Methods
    *
    * @signature
    * ```ts
    * class ReflogEntry {
-   *   idOld(): string;
+   *   oldId(): string;
    * }
    * ```
    *
    * @returns Old object ID (SHA1) of this reflog entry.
+   */
+  oldId(): string
+  /**
+   * Deprecated name of `oldId()`.
+   *
+   * @deprecated Use `oldId()` instead.
    */
   idOld(): string
   /**
@@ -2692,18 +2754,26 @@ export declare class Remote {
    */
   url(): string
   /**
-   * Get the remote's URL.
+   * Get the remote's push URL.
+   *
+   * `pushurl()` is the deprecated name of this method.
    *
    * @category Remote/Methods
    * @signature
    * ```ts
    * class Remote {
-   *   pushurl(): string | null;
+   *   pushUrl(): string | null;
    * }
    * ```
    *
    * @returns Returns `null` if push url not exists.
    * @throws Throws error if the URL is not valid utf-8.
+   */
+  pushUrl(): string | null
+  /**
+   * Deprecated name of `pushUrl()`.
+   *
+   * @deprecated Use `pushUrl()` instead.
    */
   pushurl(): string | null
   /**
@@ -3847,6 +3917,9 @@ export declare class Repository {
    * checked out. If the index is to be converted to a tree, the caller
    * should resolve any conflicts that arose as part of the merge.
    *
+   * The index is not associated with the repository, so write it as a tree
+   * with `index.writeTreeTo(repo)`.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -3870,6 +3943,9 @@ export declare class Repository {
    * the merge. The index may be written as-is to the working directory or
    * checked out. If the index is to be converted to a tree, the caller
    * should resolve any conflicts that arose as part of the merge.
+   *
+   * The index is not associated with the repository, so write it as a tree
+   * with `index.writeTreeTo(repo)`.
    *
    * @category Repository/Methods
    * @signature
@@ -4528,15 +4604,23 @@ export declare class Repository {
   /**
    * Determines whether the repository `HEAD` is detached.
    *
+   * `headDetached()` is the deprecated name of this method.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
    * class Repository {
-   *   headDetached(): boolean;
+   *   isHeadDetached(): boolean;
    * }
    * ```
    *
    * @returns Returns `true` if the repository `HEAD` is detached.
+   */
+  isHeadDetached(): boolean
+  /**
+   * Deprecated name of `isHeadDetached()`.
+   *
+   * @deprecated Use `isHeadDetached()` instead.
    */
   headDetached(): boolean
   /**
@@ -8708,6 +8792,12 @@ export interface MergeOptions {
    */
   recursionLimit?: number
   /** Specify a side to favor for resolving conflicts */
+  fileFavor?: FileFavor
+  /**
+   * Deprecated name of `fileFavor`. Ignored when `fileFavor` is given.
+   *
+   * @deprecated Use `fileFavor` instead.
+   */
   filFavor?: FileFavor
   /** Create standard conflicted merge files */
   standardStyle?: boolean
@@ -9240,6 +9330,12 @@ export interface RebaseOptions {
    * commit the rebased changes, but will not rewind HEAD or update the
    * repository to be in a rebasing state.  This will not interfere with
    * the working directory (if there is one).
+   */
+  inMemory?: boolean
+  /**
+   * Deprecated name of `inMemory`. Ignored when `inMemory` is given.
+   *
+   * @deprecated Use `inMemory` instead.
    */
   inmemory?: boolean
   /**

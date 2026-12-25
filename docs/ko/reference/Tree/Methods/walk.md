@@ -29,7 +29,7 @@ class Tree {
     <p class="param-description">순회 중 각 항목을 방문할 때마다 실행되는 콜백 함수예요. 이 콜백이 반환하는 값에 따라 순회를 계속 진행할지, 건너뛸지 또는 중단할지가 결정돼요.</p>
     <p class="param-description">
       반환 값의 의미는 다음과 같아요:<br>
-      - 반환 값 없음 또는 <code>0</code>: 순회를 계속 진행<br>
+      - 반환 값 없음, <code>null</code> 또는 <code>0</code>: 순회를 계속 진행<br>
       - <code>&#39;skip&#39;</code> 또는 양수: 현재 항목의 하위로 내려가지 않고 계속 진행<br>
       - <code>&#39;stop&#39;</code>: 순회를 즉시 중단<br>
       - 음수: 순회를 즉시 중단하고 에러 발생<br>

@@ -48,35 +48,55 @@ impl ReflogEntry {
   #[napi]
   /// Get the new object ID (SHA1) of this reflog entry.
   ///
+  /// `idNew()` is the deprecated name of this method.
+  ///
   /// @category ReflogEntry/Methods
   ///
   /// @signature
   /// ```ts
   /// class ReflogEntry {
-  ///   idNew(): string;
+  ///   newId(): string;
   /// }
   /// ```
   ///
   /// @returns New object ID (SHA1) of this reflog entry.
-  pub fn id_new(&self) -> String {
+  pub fn new_id(&self) -> String {
     self.id_new.to_string()
+  }
+
+  #[napi]
+  /// Deprecated name of `newId()`.
+  ///
+  /// @deprecated Use `newId()` instead.
+  pub fn id_new(&self) -> String {
+    self.new_id()
   }
 
   #[napi]
   /// Get the old object ID (SHA1) of this reflog entry.
   ///
+  /// `idOld()` is the deprecated name of this method.
+  ///
   /// @category ReflogEntry/Methods
   ///
   /// @signature
   /// ```ts
   /// class ReflogEntry {
-  ///   idOld(): string;
+  ///   oldId(): string;
   /// }
   /// ```
   ///
   /// @returns Old object ID (SHA1) of this reflog entry.
-  pub fn id_old(&self) -> String {
+  pub fn old_id(&self) -> String {
     self.id_old.to_string()
+  }
+
+  #[napi]
+  /// Deprecated name of `oldId()`.
+  ///
+  /// @deprecated Use `oldId()` instead.
+  pub fn id_old(&self) -> String {
+    self.old_id()
   }
 
   #[napi]

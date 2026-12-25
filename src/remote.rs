@@ -1545,24 +1545,34 @@ impl Remote {
   }
 
   #[napi]
-  /// Get the remote's URL.
+  /// Get the remote's push URL.
+  ///
+  /// `pushurl()` is the deprecated name of this method.
   ///
   /// @category Remote/Methods
   /// @signature
   /// ```ts
   /// class Remote {
-  ///   pushurl(): string | null;
+  ///   pushUrl(): string | null;
   /// }
   /// ```
   ///
   /// @returns Returns `null` if push url not exists.
   /// @throws Throws error if the URL is not valid utf-8.
-  pub fn pushurl(&self) -> crate::Result<Option<String>> {
-    let pushurl = match self.lock().inner.pushurl_bytes() {
+  pub fn push_url(&self) -> crate::Result<Option<String>> {
+    let push_url = match self.lock().inner.pushurl_bytes() {
       Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
       None => None,
     };
-    Ok(pushurl)
+    Ok(push_url)
+  }
+
+  #[napi]
+  /// Deprecated name of `pushUrl()`.
+  ///
+  /// @deprecated Use `pushUrl()` instead.
+  pub fn pushurl(&self) -> crate::Result<Option<String>> {
+    self.push_url()
   }
 
   #[napi]

@@ -1,4 +1,4 @@
-# inmemoryIndex
+# inMemoryIndex
 
 Gets the index produced by the last operation, which is the result of
 `next()` and which will be committed by the next invocation of
@@ -8,11 +8,13 @@ rebase before committing them.
 This is only applicable for in-memory rebases; for rebases within a
 working directory, the changes were applied to the repository's index.
 
+`inmemoryIndex()` is the deprecated name of this method.
+
 ## Signature
 
 ```ts
 class Rebase {
-  inmemoryIndex(): Index;
+  inMemoryIndex(): Index;
 }
 ```
 

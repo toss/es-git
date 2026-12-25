@@ -66,6 +66,10 @@ pub struct MergeOptions {
   /// instead of attempting to merge it.  The default is unlimited.
   pub recursion_limit: Option<u32>,
   /// Specify a side to favor for resolving conflicts
+  pub file_favor: Option<FileFavor>,
+  /// Deprecated name of `fileFavor`. Ignored when `fileFavor` is given.
+  ///
+  /// @deprecated Use `fileFavor` instead.
   pub fil_favor: Option<FileFavor>,
   /// Create standard conflicted merge files
   pub standard_style: Option<bool>,
@@ -109,7 +113,7 @@ impl From<MergeOptions> for git2::MergeOptions {
     if let Some(limit) = value.recursion_limit {
       options.recursion_limit(limit);
     }
-    if let Some(favor) = value.fil_favor {
+    if let Some(favor) = value.file_favor.or(value.fil_favor) {
       options.file_favor(git2::FileFavor::from(favor));
     }
     if let Some(standard) = value.standard_style {
@@ -406,6 +410,9 @@ impl Repository {
   /// checked out. If the index is to be converted to a tree, the caller
   /// should resolve any conflicts that arose as part of the merge.
   ///
+  /// The index is not associated with the repository, so write it as a tree
+  /// with `index.writeTreeTo(repo)`.
+  ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
@@ -440,6 +447,9 @@ impl Repository {
   /// the merge. The index may be written as-is to the working directory or
   /// checked out. If the index is to be converted to a tree, the caller
   /// should resolve any conflicts that arose as part of the merge.
+  ///
+  /// The index is not associated with the repository, so write it as a tree
+  /// with `index.writeTreeTo(repo)`.
   ///
   /// @category Repository/Methods
   /// @signature
