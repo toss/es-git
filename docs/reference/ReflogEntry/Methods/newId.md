@@ -2,8 +2,6 @@
 
 Get the new object ID (SHA1) of this reflog entry.
 
-`idNew()` is the deprecated name of this method.
-
 ## Signature
 
 ```ts

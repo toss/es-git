@@ -56,11 +56,6 @@ class Repository {
         <p class="param-description">충돌 해결 시 우선할 측면 지정.</p>
       </li>
       <li class="param-li">
-        <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
-        <br>
-        <p class="param-description"><code>fileFavor</code>의 사용 중단된(deprecated) 이름이에요. <code>fileFavor</code>를 함께 넘기면 무시돼요.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">findRenames</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">파일 이름 변경 감지 여부.</p>

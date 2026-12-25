@@ -50,11 +50,6 @@ class Repository {
         <p class="param-description">Specify a side to favor for resolving conflicts</p>
       </li>
       <li class="param-li">
-        <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
-        <br>
-        <p class="param-description">Deprecated name of <code>fileFavor</code>. Ignored when <code>fileFavor</code> is given.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">findRenames</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">Detect file renames</p>

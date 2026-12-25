@@ -151,11 +151,6 @@ class Repository {
         </ul>
       </li>
       <li class="param-li">
-        <span class="param-name">inmemory</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description"><code>inMemory</code>의 사용 중단된(deprecated) 이름이에요. <code>inMemory</code>를 함께 넘기면 무시돼요.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">inMemory</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">이 옵션은 메모리 내 리베이스를 시작하고 호출자가 리베이스 작업을 단계별로 진행하고 리베이스된 변경 사항을 커밋할 수 있게 하지만 HEAD를 되돌리거나 리포지토리를 리베이스 상태로 업데이트하지 않습니다. 이는 작업 디렉터리(있을 경우)에 영향을 미치지 않습니다. 리베이스를 시작할 때만 적용되므로 이 메서드에서는 효과가 없어요.</p>
@@ -179,11 +174,6 @@ class Repository {
             <span class="param-name">fileFavor</span><span class="param-type">FileFavor</span>
             <br>
             <p class="param-description">충돌 해결을 위해 선택할 측을 지정합니다.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
-            <br>
-            <p class="param-description"><code>fileFavor</code>의 사용 중단된(deprecated) 이름이에요. <code>fileFavor</code>를 함께 넘기면 무시돼요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">findRenames</span><span class="param-type">boolean</span>

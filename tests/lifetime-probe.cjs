@@ -84,7 +84,7 @@ const CASES = {
     const { repo, treeId, commitId } = await createRepository(dir);
     const ids = commitMany(repo, treeId, commitId);
     const entries = [...repo.reflog('HEAD').iter()];
-    return entries.map((entry, i) => [ids[i], () => entry.idNew()]);
+    return entries.map((entry, i) => [ids[i], () => entry.newId()]);
   },
   async reflogEntriesAfterRemove(dir) {
     const { repo, treeId, commitId } = await createRepository(dir);
@@ -95,7 +95,7 @@ const CASES = {
       reflog.remove(0);
     }
     keepAlive.push(reflog);
-    return entries.map((entry, i) => [ids[i], () => entry.idNew()]);
+    return entries.map((entry, i) => [ids[i], () => entry.newId()]);
   },
   async diffDeltasAfterMerge(dir) {
     const { repo, treeId } = await createRepository(dir);

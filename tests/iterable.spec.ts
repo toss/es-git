@@ -83,7 +83,7 @@ const cases: Array<{
       return collectBoth(
         repo.reflog('HEAD'),
         reflog => reflog.iter(),
-        entry => entry.idNew()
+        entry => entry.newId()
       );
     },
   },

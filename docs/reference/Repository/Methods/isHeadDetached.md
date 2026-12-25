@@ -2,8 +2,6 @@
 
 Determines whether the repository `HEAD` is detached.
 
-`headDetached()` is the deprecated name of this method.
-
 ## Signature
 
 ```ts

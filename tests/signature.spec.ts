@@ -21,7 +21,7 @@ function rebaseHeadInMemory(repo: Repository) {
     repo.getAnnotatedCommit(repo.getCommit(HEAD_COMMIT)),
     repo.getAnnotatedCommit(repo.getCommit(PARENT_COMMIT)),
     undefined,
-    { inmemory: true }
+    { inMemory: true }
   );
   rebase.next();
   return rebase;
@@ -111,7 +111,7 @@ describe('signature', () => {
       repo.getAnnotatedCommit(source),
       repo.getAnnotatedCommit(repo.getCommit(PARENT_COMMIT)),
       undefined,
-      { inmemory: true }
+      { inMemory: true }
     );
     rebase.next();
     const oid = rebase.commit({ committer: source.committer() });

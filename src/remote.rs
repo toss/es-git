@@ -1660,8 +1660,6 @@ impl Remote {
   #[napi(catch_unwind)]
   /// Get the remote's push URL.
   ///
-  /// `pushurl()` is the deprecated name of this method.
-  ///
   /// @category Remote/Methods
   /// @signature
   /// ```ts
@@ -1678,14 +1676,6 @@ impl Remote {
       None => None,
     };
     Ok(push_url)
-  }
-
-  #[napi(catch_unwind)]
-  /// Deprecated name of `pushUrl()`.
-  ///
-  /// @deprecated Use `pushUrl()` instead.
-  pub fn pushurl(&self) -> crate::Result<Option<String>> {
-    self.push_url()
   }
 
   #[napi(catch_unwind)]
