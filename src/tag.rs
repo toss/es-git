@@ -1,8 +1,10 @@
+use crate::commit::resolve_signature;
+use crate::handle::{find, Shared};
 use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
 use crate::sync_callback::SyncCallback;
-use crate::util::{has_nul, share_owner};
+use crate::util::has_nul;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -58,7 +60,7 @@ pub fn is_valid_tag_name(tag_name: String) -> bool {
 ///
 /// [1]: https://git-scm.com/book/en/Git-Basics-Tagging
 pub struct Tag {
-  pub(crate) inner: SharedReference<Repository, git2::Tag<'static>>,
+  pub(crate) inner: Shared<git2::Tag<'static>>,
 }
 
 #[napi]
@@ -75,8 +77,8 @@ impl Tag {
   /// ```
   ///
   /// @returns ID(SHA1) of this tag.
-  pub fn id(&self) -> String {
-    self.inner.id().to_string()
+  pub fn id(&self) -> crate::Result<String> {
+    Ok(self.inner.get()?.id().to_string())
   }
 
   #[napi(catch_unwind)]
@@ -91,12 +93,15 @@ impl Tag {
   /// ```
   ///
   /// @returns Returns `null` if there is no message or if it is not valid utf8.
-  pub fn message(&self) -> Option<String> {
-    self
-      .inner
-      .message_bytes()
-      .and_then(|x| std::str::from_utf8(x).ok())
-      .map(|x| x.to_string())
+  pub fn message(&self) -> crate::Result<Option<String>> {
+    Ok(
+      self
+        .inner
+        .get()?
+        .message_bytes()
+        .and_then(|x| std::str::from_utf8(x).ok())
+        .map(|x| x.to_string()),
+    )
   }
 
   #[napi(catch_unwind)]
@@ -113,7 +118,7 @@ impl Tag {
   /// @returns Name of tag.
   /// @throws Throws error if it is not valid utf8.
   pub fn name(&self) -> crate::Result<String> {
-    let name = std::str::from_utf8(self.inner.name_bytes())?.to_string();
+    let name = std::str::from_utf8(self.inner.get()?.name_bytes())?.to_string();
     Ok(name)
   }
 
@@ -129,10 +134,9 @@ impl Tag {
   /// ```
   ///
   /// @returns Git object for this tag.
-  pub fn peel(&self, env: Env) -> crate::Result<GitObject> {
-    let object = self.inner.peel()?;
+  pub fn peel(&self) -> crate::Result<GitObject> {
     Ok(GitObject {
-      inner: share_owner(&self.inner, env, object)?,
+      inner: self.inner.sibling(self.inner.get()?.peel()?),
     })
   }
 
@@ -148,8 +152,8 @@ impl Tag {
   /// ```
   ///
   /// @returns If the author is unspecified, then `null` is returned.
-  pub fn tagger(&self) -> Option<Signature> {
-    self.inner.tagger().and_then(|x| Signature::try_from(x).ok())
+  pub fn tagger(&self) -> crate::Result<Option<Signature>> {
+    Ok(self.inner.get()?.tagger().and_then(|x| Signature::try_from(x).ok()))
   }
 
   #[napi(catch_unwind)]
@@ -167,10 +171,9 @@ impl Tag {
   /// ```
   ///
   /// @returns Tagged git object of a tag.
-  pub fn target(&self, env: Env) -> crate::Result<GitObject> {
-    let object = self.inner.target()?;
+  pub fn target(&self) -> crate::Result<GitObject> {
     Ok(GitObject {
-      inner: share_owner(&self.inner, env, object)?,
+      inner: self.inner.sibling(self.inner.get()?.target()?),
     })
   }
 
@@ -186,8 +189,8 @@ impl Tag {
   /// ```
   ///
   /// @returns OID of the tagged object of a tag.
-  pub fn target_id(&self) -> String {
-    self.inner.target_id().to_string()
+  pub fn target_id(&self) -> crate::Result<String> {
+    Ok(self.inner.get()?.target_id().to_string())
   }
 
   #[napi(catch_unwind)]
@@ -202,8 +205,8 @@ impl Tag {
   /// ```
   ///
   /// @returns ObjectType of the tagged object of a tag.
-  pub fn target_type(&self) -> Option<ObjectType> {
-    self.inner.target_type().map(|x| x.into())
+  pub fn target_type(&self) -> crate::Result<Option<ObjectType>> {
+    Ok(self.inner.get()?.target_type().map(|x| x.into()))
   }
 }
 
@@ -248,8 +251,8 @@ impl Repository {
   ///
   /// @param {string} oid - Prefix hash.
   /// @returns Returns `null` if tag does not exist.
-  pub fn find_tag(&self, this: Reference<Repository>, env: Env, oid: String) -> Option<Tag> {
-    self.get_tag(this, env, oid).ok()
+  pub fn find_tag(&self, oid: String) -> crate::Result<Option<Tag>> {
+    find(self.get_tag(oid))
   }
 
   #[napi(catch_unwind)]
@@ -265,14 +268,8 @@ impl Repository {
   ///
   /// @param {string} oid - Prefix hash.
   /// @throws Throws error if tag does not exist.
-  pub fn get_tag(&self, this: Reference<Repository>, env: Env, oid: String) -> crate::Result<Tag> {
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .find_tag_by_prefix(&oid)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn get_tag(&self, oid: String) -> crate::Result<Tag> {
+    let inner = self.inner.derive(|repo| repo.find_tag_by_prefix(&oid))?;
     Ok(Tag { inner })
   }
 
@@ -292,7 +289,8 @@ impl Repository {
   ///
   /// @param {string} [pattern] - An optional fnmatch pattern can also be specified.
   pub fn tag_names(&self, pattern: Option<String>) -> crate::Result<Vec<String>> {
-    let names = resolvable_tags(&self.inner, pattern.as_deref().unwrap_or_default())?
+    let repo = self.inner.get()?;
+    let names = resolvable_tags(&repo, pattern.as_deref().unwrap_or_default())?
       .map(|tag| tag.map(|(_, name)| name))
       .collect::<crate::Result<Vec<_>>>()?;
     Ok(names)
@@ -337,7 +335,8 @@ impl Repository {
   /// ```
   pub fn tag_foreach(&self, env: Env, callback: Function<FnArgs<(String, String)>, Unknown>) -> crate::Result<()> {
     let mut callback = SyncCallback::new(env, &callback);
-    for tag in resolvable_tags(&self.inner, "")? {
+    let repo = self.inner.get()?;
+    for tag in resolvable_tags(&repo, "")? {
       let (oid, name) = tag?;
       if !callback.call_for_continue(FnArgs::from((oid.to_string(), format!("{TAG_PREFIX}{name}")))) {
         break;
@@ -360,7 +359,7 @@ impl Repository {
   /// @param {string} name - The tag name will be checked for validity, see `isValidTagName`
   /// for some rules about valid names.
   pub fn delete_tag(&self, name: String) -> crate::Result<()> {
-    self.inner.tag_delete(&name)?;
+    self.inner.get()?.tag_delete(&name)?;
     Ok(())
   }
 
@@ -424,6 +423,7 @@ impl Repository {
     message: String,
     options: Option<CreateTagOptions>,
   ) -> crate::Result<String> {
+    let repo = self.inner.get()?;
     let (tagger, force) = match options {
       Some(opts) => {
         let force = opts.force.unwrap_or_default();
@@ -431,10 +431,9 @@ impl Repository {
       }
       None => (None, false),
     };
-    let tagger = self.resolve_signature(tagger)?;
-    let oid = self
-      .inner
-      .tag(&name, &target.inner, &tagger, &message, force)?
+    let tagger = resolve_signature(&repo, tagger)?;
+    let oid = repo
+      .tag(&name, &*target.inner.get()?, &tagger, &message, force)?
       .to_string();
     Ok(oid)
   }
@@ -474,10 +473,10 @@ impl Repository {
     message: String,
     options: Option<CreateAnnotationTagOptions>,
   ) -> crate::Result<String> {
-    let tagger = self.resolve_signature(options.and_then(|x| x.tagger))?;
-    let oid = self
-      .inner
-      .tag_annotation_create(&name, &target.inner, &tagger, &message)?
+    let repo = self.inner.get()?;
+    let tagger = resolve_signature(&repo, options.and_then(|x| x.tagger))?;
+    let oid = repo
+      .tag_annotation_create(&name, &*target.inner.get()?, &tagger, &message)?
       .to_string();
     Ok(oid)
   }
@@ -512,7 +511,12 @@ impl Repository {
   ) -> crate::Result<String> {
     let oid = self
       .inner
-      .tag_lightweight(&name, &target.inner, options.and_then(|x| x.force).unwrap_or_default())?
+      .get()?
+      .tag_lightweight(
+        &name,
+        &*target.inner.get()?,
+        options.and_then(|x| x.force).unwrap_or_default(),
+      )?
       .to_string();
     Ok(oid)
   }

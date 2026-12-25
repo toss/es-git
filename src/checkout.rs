@@ -210,8 +210,10 @@ impl Repository {
   ///
   /// @param {CheckoutOptions} [options] - Options for checkout.
   pub fn checkout_head(&self, options: Option<CheckoutOptions>) -> crate::Result<()> {
+    let repo = self.inner.get()?;
     let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
-    self.inner.checkout_head(builder.as_mut())?;
+    let _index = self.inner.change_index()?;
+    repo.checkout_head(builder.as_mut())?;
     Ok(())
   }
 
@@ -231,10 +233,15 @@ impl Repository {
   ///
   /// @param {Index} [index] - Index to checkout. If not given, the repository's index will be used.
   /// @param {CheckoutOptions} [options] - Options for checkout.
-  pub fn checkout_index(&self, index: Option<&mut Index>, options: Option<CheckoutOptions>) -> crate::Result<()> {
+  pub fn checkout_index(&self, index: Option<&Index>, options: Option<CheckoutOptions>) -> crate::Result<()> {
+    let repo = self.inner.get()?;
     let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
-    let git_index = index.map(|x| &mut x.inner);
-    self.inner.checkout_index(git_index, builder.as_mut())?;
+    let _index = match index {
+      Some(index) if index.inner.is_index_of(&self.inner) => None,
+      _ => Some(self.inner.change_index()?),
+    };
+    let mut index = index.map(|x| x.inner.get_mut()).transpose()?;
+    repo.checkout_index(index.as_deref_mut(), builder.as_mut())?;
     Ok(())
   }
 
@@ -253,8 +260,10 @@ impl Repository {
   /// @param {GitObject} treeish - Git object which tree pointed.
   /// @param {CheckoutOptions} [options] - Options for checkout.
   pub fn checkout_tree(&self, treeish: &GitObject, options: Option<CheckoutOptions>) -> crate::Result<()> {
+    let repo = self.inner.get()?;
     let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
-    self.inner.checkout_tree(&treeish.inner, builder.as_mut())?;
+    let _index = self.inner.change_index()?;
+    repo.checkout_tree(&*treeish.inner.get()?, builder.as_mut())?;
     Ok(())
   }
 }

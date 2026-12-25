@@ -28,15 +28,11 @@ pub(crate) fn define_iterable_classes(exports: &Object, env: Env) -> Result<()> 
   Ok(())
 }
 
-/// Throws `err` into JavaScript from inside a `Generator::next`, which cannot
-/// return an error itself, and ends the iteration.
-pub(crate) fn throw_from_generator<T>(env: &Env, err: crate::Error) -> Option<T> {
-  unsafe { JsError::from(err).throw_into(env.raw()) };
-  None
-}
-
-/// Runs the body of a `Generator::next` and throws if it panics, because `#[napi(catch_unwind)]` does not
-/// cover that method.
-pub(crate) fn catch_next<T>(env: &Env, next: impl FnOnce() -> Option<T>) -> Option<T> {
-  catch_panic(|| Ok(next())).unwrap_or_else(|err| throw_from_generator(env, err.into()))
+/// Runs the body of a `Generator::next`, which cannot return an error itself: throws the error into JavaScript and
+/// ends the iteration. A panic becomes an error too, because `#[napi(catch_unwind)]` does not cover that method.
+pub(crate) fn next_or_throw<T>(env: &Env, next: impl FnOnce() -> crate::Result<Option<T>>) -> Option<T> {
+  catch_panic(|| Ok(next()?)).unwrap_or_else(|err| {
+    unsafe { JsError::from(err).throw_into(env.raw()) };
+    None
+  })
 }

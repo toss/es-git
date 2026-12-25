@@ -1,8 +1,7 @@
-use crate::blob::{Blob, BlobInner};
+use crate::blob::Blob;
 use crate::commit::Commit;
+use crate::handle::{find, Shared};
 use crate::repository::Repository;
-use crate::util::share_owner;
-use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
 #[napi(string_enum)]
@@ -48,7 +47,7 @@ impl From<ObjectType> for git2::ObjectType {
 ///
 /// [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
 pub struct GitObject {
-  pub(crate) inner: SharedReference<Repository, git2::Object<'static>>,
+  pub(crate) inner: Shared<git2::Object<'static>>,
 }
 
 #[napi]
@@ -65,8 +64,8 @@ impl GitObject {
   /// ```
   ///
   /// @returns ID(SHA1) of a repository object.
-  pub fn id(&self) -> String {
-    self.inner.id().to_string()
+  pub fn id(&self) -> crate::Result<String> {
+    Ok(self.inner.get()?.id().to_string())
   }
 
   #[napi(js_name = "type", catch_unwind)]
@@ -81,8 +80,8 @@ impl GitObject {
   /// ```
   ///
   /// @returns If the type is unknown, then `null` is returned.
-  pub fn kind(&self) -> Option<ObjectType> {
-    self.inner.kind().map(|x| x.into())
+  pub fn kind(&self) -> crate::Result<Option<ObjectType>> {
+    Ok(self.inner.get()?.kind().map(|x| x.into()))
   }
 
   #[napi(catch_unwind)]
@@ -101,10 +100,9 @@ impl GitObject {
   /// referenced object is no longer a tag).
   ///
   /// @returns Git object which recursively peeled.
-  pub fn peel(&self, env: Env, obj_type: ObjectType) -> crate::Result<Self> {
-    let git_object = self.inner.peel(obj_type.into())?;
+  pub fn peel(&self, obj_type: ObjectType) -> crate::Result<Self> {
     Ok(Self {
-      inner: share_owner(&self.inner, env, git_object)?,
+      inner: self.inner.sibling(self.inner.get()?.peel(obj_type.into())?),
     })
   }
 
@@ -120,10 +118,9 @@ impl GitObject {
   /// ```
   ///
   /// @returns Git commit.
-  pub fn peel_to_commit(&self, env: Env) -> crate::Result<Commit> {
-    let git_commit = self.inner.peel_to_commit()?;
+  pub fn peel_to_commit(&self) -> crate::Result<Commit> {
     Ok(Commit {
-      inner: share_owner(&self.inner, env, git_commit)?,
+      inner: self.inner.sibling(self.inner.get()?.peel_to_commit()?),
     })
   }
 
@@ -139,16 +136,9 @@ impl GitObject {
   /// ```
   ///
   /// @returns Git blob.
-  pub fn peel_to_blob(&self, env: Env, this: Reference<GitObject>) -> crate::Result<Blob> {
-    let blob = this.share_with(env, |obj| {
-      obj
-        .inner
-        .peel_to_blob()
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn peel_to_blob(&self) -> crate::Result<Blob> {
     Ok(Blob {
-      inner: BlobInner::GitObject(blob),
+      inner: self.inner.sibling(self.inner.get()?.peel_to_blob()?),
     })
   }
 
@@ -164,12 +154,12 @@ impl GitObject {
   /// ```
   ///
   /// @returns Returns `null` if the object is not actually a commit.
-  pub fn as_commit(&self, env: Env) -> crate::Result<Option<Commit>> {
-    let Some(git_commit) = self.inner.as_commit().cloned() else {
+  pub fn as_commit(&self) -> crate::Result<Option<Commit>> {
+    let Some(git_commit) = self.inner.get()?.as_commit().cloned() else {
       return Ok(None);
     };
     Ok(Some(Commit {
-      inner: share_owner(&self.inner, env, git_commit)?,
+      inner: self.inner.sibling(git_commit),
     }))
   }
 }
@@ -189,8 +179,8 @@ impl Repository {
   ///
   /// @param {string} oid - Git object ID(SHA1) to lookup.
   /// @returns Git object. Returns `null` if the object does not exist.
-  pub fn find_object(&self, this: Reference<Repository>, env: Env, oid: String) -> Option<GitObject> {
-    self.get_object(this, env, oid).ok()
+  pub fn find_object(&self, oid: String) -> crate::Result<Option<GitObject>> {
+    find(self.get_object(oid))
   }
 
   #[napi(catch_unwind)]
@@ -207,14 +197,8 @@ impl Repository {
   /// @param {string} oid - Git object ID(SHA1) to lookup.
   /// @returns Git object.
   /// @throws Throws error if the object does not exist.
-  pub fn get_object(&self, this: Reference<Repository>, env: Env, oid: String) -> crate::Result<GitObject> {
-    let object = this.share_with(env, |repo| {
-      repo
-        .inner
-        .find_object_by_prefix(&oid, None)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn get_object(&self, oid: String) -> crate::Result<GitObject> {
+    let object = self.inner.derive(|repo| repo.find_object_by_prefix(&oid, None))?;
     Ok(GitObject { inner: object })
   }
 }

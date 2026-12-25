@@ -14,6 +14,7 @@ pub mod config;
 pub mod describe;
 pub mod diff;
 mod error;
+mod handle;
 pub mod ignore;
 pub mod index;
 mod iterable;

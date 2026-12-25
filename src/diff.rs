@@ -1,12 +1,12 @@
+use crate::handle::{Positions, Shared};
 use crate::index::Index;
-use crate::iterable::catch_next;
+use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::tree::Tree;
 use crate::util::{bitflags_contain, path_to_string, reject_nul};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
-use std::ops::Deref;
 
 #[napi]
 #[repr(u32)]
@@ -284,7 +284,7 @@ impl From<DiffFindOptions> for git2::DiffFindOptions {
 /// generator functions on the `Repository` class (e.g. `diffTreeToTree`
 /// or other `diff*` functions).
 pub struct Diff {
-  pub(crate) inner: SharedReference<Repository, git2::Diff<'static>>,
+  pub(crate) inner: Shared<git2::Diff<'static>>,
 }
 
 #[napi]
@@ -308,8 +308,8 @@ impl Diff {
   /// ```
   ///
   /// @param {Diff} diff - Another diff to merge.
-  pub fn merge(&mut self, diff: &Diff) -> crate::Result<()> {
-    self.inner.merge(diff.inner.deref())?;
+  pub fn merge(&self, diff: &Diff) -> crate::Result<()> {
+    self.inner.get_mut()?.merge(&*diff.inner.get()?)?;
     Ok(())
   }
 
@@ -325,9 +325,9 @@ impl Diff {
   /// ```
   ///
   /// @returns An iterator over the deltas in this diff.
-  pub fn deltas(&self, env: Env, this: Reference<Diff>) -> crate::Result<Deltas> {
+  pub fn deltas(&self) -> crate::Result<Deltas> {
     Ok(Deltas {
-      inner: this.share_with(env, |diff| Ok(diff.inner.deltas()))?,
+      deltas: Positions::new(&self.inner, |diff| diff.deltas().len())?,
     })
   }
 
@@ -343,8 +343,8 @@ impl Diff {
   /// ```
   ///
   /// @returns Returns `true` if deltas are sorted case insensitively.
-  pub fn is_sorted_icase(&self) -> bool {
-    self.inner.is_sorted_icase()
+  pub fn is_sorted_icase(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_sorted_icase())
   }
 
   #[napi(catch_unwind)]
@@ -361,7 +361,7 @@ impl Diff {
   /// @returns Diff statistics for all patches.
   pub fn stats(&self) -> crate::Result<DiffStats> {
     Ok(DiffStats {
-      inner: self.inner.stats()?,
+      inner: self.inner.get()?.stats()?,
     })
   }
 
@@ -404,7 +404,7 @@ impl Diff {
   pub fn print(&self, options: Option<DiffPrintOptions>) -> crate::Result<String> {
     let format = options.and_then(|x| x.format).unwrap_or_default();
     let mut output: Vec<u8> = vec![];
-    self.inner.print(format.into(), |_delta, _hunk, line| {
+    self.inner.get()?.print(format.into(), |_delta, _hunk, line| {
       if let origin @ (' ' | '+' | '-') = line.origin() {
         output.push(origin as u8);
       }
@@ -432,9 +432,10 @@ impl Diff {
   /// ```
   ///
   /// @param {DiffFindOptions} [options] - Options for finding diff.
-  pub fn find_similar(&mut self, options: Option<DiffFindOptions>) -> crate::Result<()> {
+  pub fn find_similar(&self, options: Option<DiffFindOptions>) -> crate::Result<()> {
     self
       .inner
+      .get_mut()?
       .find_similar(options.map(git2::DiffFindOptions::from).as_mut())?;
     Ok(())
   }
@@ -500,7 +501,7 @@ impl DiffStats {
 #[napi(iterator)]
 /// An iterator over the diffs in a delta.
 pub struct Deltas {
-  pub(crate) inner: SharedReference<Diff, git2::Deltas<'static>>,
+  deltas: Positions<git2::Diff<'static>>,
 }
 
 #[napi]
@@ -510,7 +511,9 @@ impl<'env> ScopedGenerator<'env> for Deltas {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || self.inner.next().map(DiffDelta::from))
+    next_or_throw(env, || {
+      self.deltas.next(|diff, x| diff.get_delta(x).map(DiffDelta::from))
+    })
   }
 }
 
@@ -1093,8 +1096,6 @@ impl Repository {
   /// @throws Throws error if the `oldTree` and `newTree` is `null`.
   pub fn diff_tree_to_tree(
     &self,
-    this: Reference<Repository>,
-    env: Env,
     old_tree: Option<&Tree>,
     new_tree: Option<&Tree>,
     options: Option<DiffOptions>,
@@ -1103,17 +1104,11 @@ impl Repository {
       .map(git2::DiffOptions::try_from)
       .transpose()?
       .unwrap_or_default();
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .diff_tree_to_tree(
-          old_tree.map(|x| x.inner.deref()),
-          new_tree.map(|x| x.inner.deref()),
-          Some(&mut opts),
-        )
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+    let old_tree = old_tree.map(|x| x.inner.get()).transpose()?;
+    let new_tree = new_tree.map(|x| x.inner.get()).transpose()?;
+    let inner = self
+      .inner
+      .derive(|repo| repo.diff_tree_to_tree(old_tree.as_deref(), new_tree.as_deref(), Some(&mut opts)))?;
     Ok(Diff { inner })
   }
 
@@ -1139,8 +1134,6 @@ impl Repository {
   /// @returns {Diff} Diff between two index objects.
   pub fn diff_index_to_index(
     &self,
-    env: Env,
-    this: Reference<Repository>,
     old_index: &Index,
     new_index: &Index,
     options: Option<DiffOptions>,
@@ -1149,13 +1142,11 @@ impl Repository {
       .map(git2::DiffOptions::try_from)
       .transpose()?
       .unwrap_or_default();
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .diff_index_to_index(&old_index.inner, &new_index.inner, Some(&mut opts))
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+    let old_index = old_index.inner.get()?;
+    let new_index = new_index.inner.get()?;
+    let inner = self
+      .inner
+      .derive(|repo| repo.diff_index_to_index(&old_index, &new_index, Some(&mut opts)))?;
     Ok(Diff { inner })
   }
 
@@ -1184,24 +1175,27 @@ impl Repository {
   /// @param {DiffOptions} [options] - Describing options about how the diff should be executed.
   ///
   /// @returns {Diff} Diff between the repository index and the workdir directory.
-  pub fn diff_index_to_workdir(
-    &self,
-    env: Env,
-    this: Reference<Repository>,
-    index: Option<&Index>,
-    options: Option<DiffOptions>,
-  ) -> crate::Result<Diff> {
+  pub fn diff_index_to_workdir(&self, index: Option<&Index>, options: Option<DiffOptions>) -> crate::Result<Diff> {
+    let updates_index = options.as_ref().is_some_and(|x| x.update_index == Some(true));
     let mut opts = options
       .map(git2::DiffOptions::try_from)
       .transpose()?
       .unwrap_or_default();
-    let inner = this.share_with(env, |repo| {
-      repo
+    let mut diff = |index: Option<&git2::Index>| {
+      self
         .inner
-        .diff_index_to_workdir(index.map(|x| &x.inner), Some(&mut opts))
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+        .derive(|repo| repo.diff_index_to_workdir(index, Some(&mut opts)))
+    };
+    let is_own_index = index.is_some_and(|x| x.inner.is_index_of(&self.inner));
+    // libgit2 updates the index of this repository, whichever one it compares.
+    let _index = (updates_index && !is_own_index)
+      .then(|| self.inner.change_index())
+      .transpose()?;
+    let inner = match index {
+      Some(index) if updates_index => diff(Some(&*index.inner.get_mut()?))?,
+      Some(index) => diff(Some(&*index.inner.get()?))?,
+      None => diff(None)?,
+    };
     Ok(Diff { inner })
   }
 
@@ -1237,24 +1231,15 @@ impl Repository {
   /// @param {DiffOptions} [options] - Describing options about how the diff should be executed.
   ///
   /// @returns {Diff} Diff between a tree and the working directory.
-  pub fn diff_tree_to_workdir(
-    &self,
-    this: Reference<Repository>,
-    env: Env,
-    old_tree: Option<&Tree>,
-    options: Option<DiffOptions>,
-  ) -> crate::Result<Diff> {
+  pub fn diff_tree_to_workdir(&self, old_tree: Option<&Tree>, options: Option<DiffOptions>) -> crate::Result<Diff> {
     let mut opts = options
       .map(git2::DiffOptions::try_from)
       .transpose()?
       .unwrap_or_default();
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .diff_tree_to_workdir(old_tree.map(|x| x.inner.deref()), Some(&mut opts))
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+    let old_tree = old_tree.map(|x| x.inner.get()).transpose()?;
+    let inner = self
+      .inner
+      .derive(|repo| repo.diff_tree_to_workdir(old_tree.as_deref(), Some(&mut opts)))?;
     Ok(Diff { inner })
   }
 
@@ -1283,22 +1268,19 @@ impl Repository {
   /// staged deletes, tracked files, etc.
   pub fn diff_tree_to_workdir_with_index(
     &self,
-    this: Reference<Repository>,
-    env: Env,
     old_tree: Option<&Tree>,
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
+    let updates_index = options.as_ref().is_some_and(|x| x.update_index == Some(true));
     let mut opts = options
       .map(git2::DiffOptions::try_from)
       .transpose()?
       .unwrap_or_default();
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .diff_tree_to_workdir_with_index(old_tree.map(|x| x.inner.deref()), Some(&mut opts))
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+    let old_tree = old_tree.map(|x| x.inner.get()).transpose()?;
+    let _index = updates_index.then(|| self.inner.change_index()).transpose()?;
+    let inner = self
+      .inner
+      .derive(|repo| repo.diff_tree_to_workdir_with_index(old_tree.as_deref(), Some(&mut opts)))?;
     Ok(Diff { inner })
   }
 }

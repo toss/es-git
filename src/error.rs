@@ -21,6 +21,8 @@ pub enum Error {
   SignatureNotFound,
   #[error("invalid signature: {0}")]
   InvalidSignature(String),
+  #[error("the object is in use by a call that has not returned")]
+  InUse,
   #[error("{message}")]
   PushRejected {
     message: String,
@@ -743,6 +745,7 @@ impl From<Error> for napi::Error {
       Error::Utf8Error(e) => ErrorData::plain("InvalidUtf8", format!("utf8 error: {e}")),
       Error::InvalidTime => ErrorData::plain("InvalidTime", value.to_string()),
       Error::SignatureNotFound => ErrorData::plain("SignatureNotFound", value.to_string()),
+      Error::InUse => ErrorData::plain("GenericFailure", value.to_string()),
       Error::InvalidSignature(_) => ErrorData::plain("InvalidArg", value.to_string()),
       Error::PushRejected { message, references } => ErrorData {
         message,

@@ -1,7 +1,8 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::checkout::CheckoutOptions;
+use crate::handle::{Borrow, Changing, Shared, UseMut};
 use crate::index::Index;
-use crate::iterable::{catch_next, throw_from_generator};
+use crate::iterable::next_or_throw;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
 use crate::signature::{to_git_signature, SignaturePayload};
@@ -9,7 +10,7 @@ use crate::util::{reject_nul, RenamedInmemory};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
-use std::ops::Deref;
+use std::rc::Rc;
 
 #[napi(object)]
 pub struct RebaseCommitOptions {
@@ -27,9 +28,35 @@ pub struct RebaseCommitOptions {
 /// Begin the rebase by iterating the returned `Rebase`
 /// (e.g., `for (const op of rebase) { ... }` or calling `next()`).
 pub struct Rebase {
-  pub(crate) inner: SharedReference<Repository, git2::Rebase<'static>>,
+  pub(crate) inner: Shared<git2::Rebase<'static>>,
   /// libgit2 keeps pointers to the paths and labels of the checkout options until the rebase is freed.
-  _options: Option<git2::RebaseOptions<'static>>,
+  _options: Option<Rc<git2::RebaseOptions<'static>>>,
+  inmemory_index: Rc<Borrow>,
+}
+
+/// A step of a rebase changes the index of the repository, or the in-memory one.
+struct RebaseStep<'a> {
+  rebase: UseMut<'a, git2::Rebase<'static>>,
+  _index: Changing,
+  _inmemory_index: Changing,
+}
+
+impl Rebase {
+  fn new(inner: Shared<git2::Rebase<'static>>, options: Option<git2::RebaseOptions<'static>>) -> Self {
+    Self {
+      inner,
+      _options: options.map(Rc::new),
+      inmemory_index: Rc::default(),
+    }
+  }
+
+  fn step(&self) -> crate::Result<RebaseStep<'_>> {
+    Ok(RebaseStep {
+      rebase: self.inner.get_mut()?,
+      _index: self.inner.change_index()?,
+      _inmemory_index: Changing::new(&self.inmemory_index)?,
+    })
+  }
 }
 
 #[napi]
@@ -46,8 +73,8 @@ impl Rebase {
   /// ```
   ///
   /// @returns The count of rebase operations.
-  pub fn len(&self) -> f64 {
-    self.inner.len() as f64
+  pub fn len(&self) -> crate::Result<f64> {
+    Ok(self.inner.get()?.len() as f64)
   }
 
   #[napi(catch_unwind)]
@@ -62,8 +89,8 @@ impl Rebase {
   /// ```
   ///
   /// @returns The original `HEAD` ref name for merge rebases.
-  pub fn origin_head_name(&self) -> Option<String> {
-    self.inner.orig_head_name().map(|x| x.to_string())
+  pub fn origin_head_name(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.orig_head_name().map(|x| x.to_string()))
   }
 
   #[napi(catch_unwind)]
@@ -78,8 +105,8 @@ impl Rebase {
   /// ```
   ///
   /// @returns The original `HEAD` id for merge rebases.
-  pub fn origin_head_id(&self) -> Option<String> {
-    self.inner.orig_head_id().map(|x| x.to_string())
+  pub fn origin_head_id(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.orig_head_id().map(|x| x.to_string()))
   }
 
   #[napi(catch_unwind)]
@@ -100,8 +127,10 @@ impl Rebase {
   /// ```
   ///
   /// @returns The index produced by the last operation.
-  pub fn in_memory_index(&mut self) -> crate::Result<Index> {
-    let index = self.inner.inmemory_index().map(|inner| Index { inner, _repo: None })?;
+  pub fn in_memory_index(&self) -> crate::Result<Index> {
+    let index = self.inner.get_mut()?.inmemory_index().map(|inner| Index {
+      inner: Shared::standalone_with(self.inmemory_index.clone(), inner),
+    })?;
     Ok(index)
   }
 
@@ -132,11 +161,12 @@ impl Rebase {
   ///   rebase.commit({ committer: sig });
   /// }
   /// ```
-  pub fn commit(&mut self, options: RebaseCommitOptions) -> crate::Result<String> {
+  pub fn commit(&self, options: RebaseCommitOptions) -> crate::Result<String> {
     let author = to_git_signature(options.author)?;
     let committer = git2::Signature::try_from(options.committer)?;
     let oid = self
-      .inner
+      .step()?
+      .rebase
       .commit(author.as_ref(), &committer, options.message.as_deref())?;
     Ok(oid.to_string())
   }
@@ -152,8 +182,8 @@ impl Rebase {
   ///   abort(): void;
   /// }
   /// ```
-  pub fn abort(&mut self) -> crate::Result<()> {
-    self.inner.abort()?;
+  pub fn abort(&self) -> crate::Result<()> {
+    self.step()?.rebase.abort()?;
     Ok(())
   }
 
@@ -170,15 +200,15 @@ impl Rebase {
   /// ```
   ///
   /// @params {SignaturePayload | undefined | null} [signature] - The identity that is finishing the rebase
-  pub fn finish(&mut self, signature: Option<SignaturePayload>) -> crate::Result<()> {
+  pub fn finish(&self, signature: Option<SignaturePayload>) -> crate::Result<()> {
     let signature = to_git_signature(signature)?;
-    self.inner.finish(signature.as_ref())?;
+    self.step()?.rebase.finish(signature.as_ref())?;
     Ok(())
   }
 
   #[napi(js_name = "next", catch_unwind)]
-  pub fn get_next(&mut self) -> crate::Result<Option<RebaseOperation>> {
-    match self.inner.next() {
+  pub fn get_next(&self) -> crate::Result<Option<RebaseOperation>> {
+    match self.step()?.rebase.next() {
       Some(x) => {
         let op = RebaseOperation::from(x?);
         Ok(Some(op))
@@ -204,14 +234,21 @@ impl Rebase {
   /// ```
   ///
   /// @returns Iterator over rebase operations. It throws if an operation fails.
-  pub fn iter(&self, this: Reference<Rebase>) -> RebaseIter {
-    RebaseIter { rebase: this }
+  pub fn iter(&self) -> crate::Result<RebaseIter> {
+    self.inner.get()?;
+    Ok(RebaseIter {
+      rebase: Rebase {
+        inner: self.inner.clone(),
+        _options: self._options.clone(),
+        inmemory_index: self.inmemory_index.clone(),
+      },
+    })
   }
 }
 
 #[napi(iterator)]
 pub struct RebaseIter {
-  rebase: Reference<Rebase>,
+  rebase: Rebase,
 }
 
 #[napi]
@@ -221,10 +258,7 @@ impl<'env> ScopedGenerator<'env> for RebaseIter {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || match self.rebase.get_next() {
-      Ok(operation) => operation,
-      Err(err) => throw_from_generator(env, err),
-    })
+    next_or_throw(env, || self.rebase.get_next())
   }
 }
 
@@ -427,26 +461,21 @@ impl Repository {
     upstream: Option<&AnnotatedCommit>,
     onto: Option<&AnnotatedCommit>,
     options: Option<RebaseOptions>,
-    env: Env,
-    this: Reference<Repository>,
   ) -> crate::Result<Rebase> {
     let mut options = options.map(git2::RebaseOptions::try_from).transpose()?;
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .rebase(
-          branch.map(|x| x.deref()),
-          upstream.map(|x| x.deref()),
-          onto.map(|x| x.deref()),
-          options.as_mut(),
-        )
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
+    let branch = branch.map(|x| x.inner.get()).transpose()?;
+    let upstream = upstream.map(|x| x.inner.get()).transpose()?;
+    let onto = onto.map(|x| x.inner.get()).transpose()?;
+    let _index = self.inner.change_index()?;
+    let inner = self.inner.derive(|repo| {
+      repo.rebase(
+        branch.as_deref(),
+        upstream.as_deref(),
+        onto.as_deref(),
+        options.as_mut(),
+      )
     })?;
-    Ok(Rebase {
-      inner,
-      _options: options,
-    })
+    Ok(Rebase::new(inner, options))
   }
 
   #[napi(catch_unwind)]
@@ -465,23 +494,9 @@ impl Repository {
   /// behavior, such as checkout options, merge options, and in-memory rebase.
   /// @returns The initialized rebase handle to iterate and apply steps.
   /// @throws Throws if the existing rebase was not found.
-  pub fn open_rebase(
-    &self,
-    options: Option<RebaseOptions>,
-    env: Env,
-    this: Reference<Repository>,
-  ) -> crate::Result<Rebase> {
+  pub fn open_rebase(&self, options: Option<RebaseOptions>) -> crate::Result<Rebase> {
     let mut options = options.map(git2::RebaseOptions::try_from).transpose()?;
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .open_rebase(options.as_mut())
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
-    Ok(Rebase {
-      inner,
-      _options: options,
-    })
+    let inner = self.inner.derive(|repo| repo.open_rebase(options.as_mut()))?;
+    Ok(Rebase::new(inner, options))
   }
 }

@@ -1,21 +1,13 @@
 use bitflags::Flags;
-use napi::bindgen_prelude::{FromNapiValue, SharedReference, ToNapiValue};
+use napi::bindgen_prelude::{FromNapiValue, ToNapiValue};
 use napi::sys;
-use napi::Env;
 use std::any::Any;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
-/// Wraps `value` so that it keeps the JavaScript object owning `shared` alive for as long as it is held.
-///
-/// Use it for a git2 value derived from `shared` that still points into the owner, such as an object that
-/// reads its repository.
-pub(crate) fn share_owner<T: 'static, S: 'static, U: 'static>(
-  shared: &SharedReference<T, S>,
-  env: Env,
-  value: U,
-) -> napi::Result<SharedReference<T, U>> {
-  shared.clone_owner(env)?.share_with(env, move |_| Ok(value))
+/// Converts a count or a position for JavaScript. Saturates.
+pub(crate) fn to_u32(value: usize) -> u32 {
+  u32::try_from(value).unwrap_or(u32::MAX)
 }
 
 pub(crate) fn path_to_string(p: &Path) -> String {

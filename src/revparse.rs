@@ -83,7 +83,8 @@ impl Repository {
   /// @param {string} spec - Revision string.
   /// @returns
   pub fn revparse(&self, spec: String) -> crate::Result<Revspec> {
-    let revspec = self.inner.revparse(&spec)?;
+    let repo = self.inner.get()?;
+    let revspec = repo.revparse(&spec)?;
     Ok(revspec.into())
   }
 
@@ -102,7 +103,8 @@ impl Repository {
   /// @returns OID of single object.
   /// @throws Throws error if the object does not exist.
   pub fn revparse_single(&self, spec: String) -> crate::Result<String> {
-    let object = self.inner.revparse_single(&spec)?;
+    let repo = self.inner.get()?;
+    let object = repo.revparse_single(&spec)?;
     Ok(object.id().to_string())
   }
 }

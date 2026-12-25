@@ -26,13 +26,21 @@ impl FromNapiValue for AbortSignal {
 ///
 /// If the signal is already aborted, the promise rejects with its `reason` and the task never starts.
 pub struct AsyncTask<T: Task> {
-  task: T,
+  task: Result<T>,
   signal: Option<AbortSignal>,
 }
 
 impl<T: Task> AsyncTask<T> {
   pub fn with_optional_signal(task: T, signal: Option<AbortSignal>) -> Self {
-    Self { task, signal }
+    Self { task: Ok(task), signal }
+  }
+
+  /// Rejects the promise when there is no task to run.
+  pub fn try_with_optional_signal(task: crate::Result<T>, signal: Option<AbortSignal>) -> Self {
+    Self {
+      task: task.map_err(Error::from),
+      signal,
+    }
   }
 }
 
@@ -40,15 +48,23 @@ impl<T: Task + 'static> ToNapiValue for AsyncTask<T> {
   unsafe fn to_napi_value(raw_env: sys::napi_env, value: Self) -> Result<sys::napi_value> {
     let Self { task, signal } = value;
     let env = Env::from_raw(raw_env);
-    let Some(AbortSignal(signal)) = signal else {
+    let signal = signal
+      .map(|AbortSignal(signal)| unsafe { Object::from_napi_value(raw_env, signal) })
+      .transpose()?;
+    if let Some(signal) = signal {
+      if signal.get_named_property::<bool>("aborted")? {
+        let reason: Unknown = signal.get_named_property("reason")?;
+        return Ok(PromiseRaw::<()>::reject(&env, reason)?.raw());
+      }
+    }
+    let task = match task {
+      Ok(task) => task,
+      Err(err) => return Ok(PromiseRaw::<()>::reject(&env, err)?.raw()),
+    };
+    let Some(signal) = signal else {
       let task = AbortableTask { task, relay: None };
       return unsafe { ToNapiValue::to_napi_value(raw_env, NapiAsyncTask::new(task)) };
     };
-    let signal = unsafe { Object::from_napi_value(raw_env, signal) }?;
-    if signal.get_named_property::<bool>("aborted")? {
-      let reason: Unknown = signal.get_named_property("reason")?;
-      return Ok(PromiseRaw::<()>::reject(&env, reason)?.raw());
-    }
     let (relay, napi_signal) = relay_abort(&env, signal)?;
     let task = AbortableTask {
       task,

@@ -1,4 +1,6 @@
-use crate::iterable::catch_next;
+use crate::commit::resolve_signature;
+use crate::handle::{find, Shared};
+use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
 use git2::Oid;
@@ -11,7 +13,7 @@ use napi_derive::napi;
 ///
 /// [1]: http://alblue.bandlem.com/2011/11/git-tip-of-week-git-notes.html
 pub struct Note {
-  pub(crate) inner: SharedReference<Repository, git2::Note<'static>>,
+  pub(crate) inner: Shared<git2::Note<'static>>,
 }
 
 #[napi]
@@ -28,8 +30,8 @@ impl Note {
   /// ```
   ///
   /// @returns The note object's id.
-  pub fn id(&self) -> String {
-    self.inner.id().to_string()
+  pub fn id(&self) -> crate::Result<String> {
+    Ok(self.inner.get()?.id().to_string())
   }
 
   #[napi(catch_unwind)]
@@ -45,7 +47,8 @@ impl Note {
   ///
   /// @returns The note author signature.
   pub fn author(&self) -> crate::Result<Signature> {
-    let sig = self.inner.author();
+    let note = self.inner.get()?;
+    let sig = note.author();
     Signature::try_from(sig)
   }
 
@@ -62,7 +65,8 @@ impl Note {
   ///
   /// @returns The note committer signature.
   pub fn committer(&self) -> crate::Result<Signature> {
-    let sig = self.inner.committer();
+    let note = self.inner.get()?;
+    let sig = note.committer();
     Signature::try_from(sig)
   }
 
@@ -80,7 +84,8 @@ impl Note {
   /// @returns The note message as a string
   /// @throws Throws error if message is not utf-8.
   pub fn message(&self) -> crate::Result<String> {
-    let message = std::str::from_utf8(self.inner.message_bytes())?;
+    let note = self.inner.get()?;
+    let message = std::str::from_utf8(note.message_bytes())?;
     Ok(message.to_string())
   }
 }
@@ -134,7 +139,7 @@ pub struct DeleteNoteOptions {
 #[napi(iterator)]
 /// An iterator over all of the notes within a repository.
 pub struct Notes {
-  pub(crate) inner: SharedReference<Repository, git2::Notes<'static>>,
+  pub(crate) inner: Shared<git2::Notes<'static>>,
 }
 
 #[napi(object)]
@@ -150,11 +155,13 @@ impl<'env> ScopedGenerator<'env> for Notes {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || {
-      self.inner.next().and_then(|x| {
-        x.ok().map(|(note_id, annotated_id)| NoteIterItem {
-          note_id: note_id.to_string(),
-          annotated_id: annotated_id.to_string(),
+    next_or_throw(env, || {
+      self.inner.get_mut().map(|mut x| {
+        x.next().and_then(|x| {
+          x.ok().map(|(note_id, annotated_id)| NoteIterItem {
+            note_id: note_id.to_string(),
+            annotated_id: annotated_id.to_string(),
+          })
         })
       })
     })
@@ -183,15 +190,14 @@ impl Repository {
   /// @param {CreateNoteOptions} [options] - Options for creating note.
   /// @returns OID for the note.
   pub fn note(&self, oid: String, note: String, options: Option<CreateNoteOptions>) -> crate::Result<String> {
+    let repo = self.inner.get()?;
     let opts = options.unwrap_or_default();
     let oid = Oid::from_str(&oid)?;
-    let author = self.resolve_signature(opts.author)?;
-    let committer = self.resolve_signature(opts.committer)?;
+    let author = resolve_signature(&repo, opts.author)?;
+    let committer = resolve_signature(&repo, opts.committer)?;
     let notes_ref = opts.notes_ref;
     let force = opts.force.unwrap_or_default();
-    let note_oid = self
-      .inner
-      .note(&author, &committer, notes_ref.as_deref(), oid, &note, force)?;
+    let note_oid = repo.note(&author, &committer, notes_ref.as_deref(), oid, &note, force)?;
     Ok(note_oid.to_string())
   }
 
@@ -208,7 +214,7 @@ impl Repository {
   ///
   /// @returns The default notes reference.
   pub fn note_default_ref(&self) -> crate::Result<String> {
-    let default_ref = self.inner.note_default_ref()?;
+    let default_ref = self.inner.get()?.note_default_ref()?;
     Ok(default_ref)
   }
 
@@ -240,14 +246,8 @@ impl Repository {
   ///   const commit = repo.getCommit(annotatedId);
   /// }
   /// ```
-  pub fn notes(&self, this: Reference<Repository>, env: Env, notes_ref: Option<String>) -> crate::Result<Notes> {
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .notes(notes_ref.as_deref())
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn notes(&self, notes_ref: Option<String>) -> crate::Result<Notes> {
+    let inner = self.inner.derive(|repo| repo.notes(notes_ref.as_deref()))?;
     Ok(Notes { inner })
   }
 
@@ -271,23 +271,11 @@ impl Repository {
   /// @param {FindNoteOptions} [options] - Options for finding note.
   /// @returns Instance of the note.
   /// @throws Throws error if note does not exists.
-  pub fn get_note(
-    &self,
-    this: Reference<Repository>,
-    env: Env,
-    id: String,
-    options: Option<FindNoteOptions>,
-  ) -> crate::Result<Note> {
+  pub fn get_note(&self, id: String, options: Option<FindNoteOptions>) -> crate::Result<Note> {
     let opts = options.unwrap_or_default();
     let oid = Oid::from_str(&id)?;
     let notes_ref = opts.notes_ref;
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .find_note(notes_ref.as_deref(), oid)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+    let inner = self.inner.derive(|repo| repo.find_note(notes_ref.as_deref(), oid))?;
     Ok(Note { inner })
   }
 
@@ -310,14 +298,8 @@ impl Repository {
   /// @param {string} id - OID of the git object to read the note from.
   /// @param {FindNoteOptions} [options] - Options for finding note.
   /// @returns Instance of the note. If does not exists, returns `null`.
-  pub fn find_note(
-    &self,
-    this: Reference<Repository>,
-    env: Env,
-    id: String,
-    options: Option<FindNoteOptions>,
-  ) -> Option<Note> {
-    self.get_note(this, env, id, options).ok()
+  pub fn find_note(&self, id: String, options: Option<FindNoteOptions>) -> crate::Result<Option<Note>> {
+    find(self.get_note(id, options))
   }
 
   #[napi(catch_unwind)]
@@ -339,12 +321,13 @@ impl Repository {
   /// @param {string} id - OID of the git object to remove the note from.
   /// @param {DeleteNoteOptions} [options] - Options for deleting note.
   pub fn delete_note(&self, id: String, options: Option<DeleteNoteOptions>) -> crate::Result<()> {
+    let repo = self.inner.get()?;
     let opts = options.unwrap_or_default();
     let id = Oid::from_str(&id)?;
-    let author = self.resolve_signature(opts.author)?;
-    let committer = self.resolve_signature(opts.committer)?;
+    let author = resolve_signature(&repo, opts.author)?;
+    let committer = resolve_signature(&repo, opts.committer)?;
     let notes_ref = opts.notes_ref;
-    self.inner.note_delete(id, notes_ref.as_deref(), &author, &committer)?;
+    repo.note_delete(id, notes_ref.as_deref(), &author, &committer)?;
     Ok(())
   }
 }

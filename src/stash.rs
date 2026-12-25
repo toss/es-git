@@ -1,10 +1,11 @@
-use crate::iterable::catch_next;
+use crate::commit::resolve_signature;
+use crate::handle::{Positions, Shared};
+use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::signature::SignaturePayload;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
-use std::ops::Deref;
 
 #[napi(object)]
 #[derive(Default)]
@@ -83,34 +84,6 @@ impl From<StashApplyOptions> for git2::StashApplyOptions<'_> {
   }
 }
 
-pub(crate) enum StashEntryInner {
-  StashList(SharedReference<StashList, (usize, git2::Oid, Option<String>)>),
-  Owned((usize, git2::Oid, Option<String>)),
-}
-
-impl StashEntryInner {
-  fn index(&self) -> usize {
-    match self {
-      Self::StashList(list) => list.0,
-      Self::Owned((index, _, _)) => *index,
-    }
-  }
-
-  fn oid(&self) -> &git2::Oid {
-    match self {
-      Self::StashList(list) => &list.1,
-      Self::Owned((_, oid, _)) => oid,
-    }
-  }
-
-  fn message(&self) -> Option<&str> {
-    match self {
-      Self::StashList(list) => list.2.as_deref(),
-      Self::Owned((_, _, message)) => message.as_deref(),
-    }
-  }
-}
-
 #[napi]
 /// A class to represent a git stash entry.
 ///
@@ -118,7 +91,7 @@ impl StashEntryInner {
 /// temporarily. Each stash entry has an index (position in the stash stack), an ID (commit SHA),
 /// and an optional message describing the changes.
 pub struct StashEntry {
-  pub(crate) inner: StashEntryInner,
+  pub(crate) inner: (usize, git2::Oid, Option<String>),
 }
 
 #[napi]
@@ -148,7 +121,7 @@ impl StashEntry {
   /// console.log(stash?.index()); // 0
   /// ```
   pub fn index(&self) -> u32 {
-    self.inner.index() as u32
+    crate::util::to_u32(self.inner.0)
   }
 
   #[napi(catch_unwind)]
@@ -176,7 +149,7 @@ impl StashEntry {
   /// console.log(stash?.id()); // e.g., "a1b2c3d4e5f6..."
   /// ```
   pub fn id(&self) -> String {
-    self.inner.oid().to_string()
+    self.inner.1.to_string()
   }
 
   #[napi(catch_unwind)]
@@ -206,7 +179,7 @@ impl StashEntry {
   /// console.log(stash?.message()); // e.g., "WIP on main: abc1234 fix: typo"
   /// ```
   pub fn message(&self) -> Option<String> {
-    self.inner.message().map(|s| s.to_string())
+    self.inner.2.clone()
   }
 }
 
@@ -231,7 +204,7 @@ impl StashEntry {
 /// }
 /// ```
 pub struct StashList {
-  pub(crate) inner: SharedReference<Repository, Vec<(usize, git2::Oid, Option<String>)>>,
+  pub(crate) inner: Shared<Vec<(usize, git2::Oid, Option<String>)>>,
 }
 
 #[napi]
@@ -263,24 +236,9 @@ impl StashList {
   ///   console.log(stash.message());
   /// }
   /// ```
-  pub fn get(&self, index: u32, this: Reference<StashList>, env: Env) -> Option<StashEntry> {
-    let idx = index as usize;
-    if idx >= self.inner.len() {
-      return None;
-    }
-
-    this
-      .share_with(env, move |list| {
-        list
-          .inner
-          .get(idx)
-          .cloned()
-          .ok_or(Error::new(napi::Status::GenericFailure, "index out of bounds"))
-      })
-      .ok()
-      .map(|entry| StashEntry {
-        inner: StashEntryInner::StashList(entry),
-      })
+  pub fn get(&self, index: u32) -> crate::Result<Option<StashEntry>> {
+    let entry = self.inner.get()?.get(index as usize).cloned();
+    Ok(entry.map(|inner| StashEntry { inner }))
   }
 
   #[napi(catch_unwind)]
@@ -295,8 +253,8 @@ impl StashList {
   /// ```
   ///
   /// @returns If there are no stashes in the repository, this should return 0.
-  pub fn len(&self) -> u32 {
-    self.inner.len() as u32
+  pub fn len(&self) -> crate::Result<u32> {
+    Ok(crate::util::to_u32(self.inner.get()?.len()))
   }
 
   #[napi(catch_unwind)]
@@ -325,8 +283,8 @@ impl StashList {
   ///   console.log(`Found ${stashList.len()} stashes`);
   /// }
   /// ```
-  pub fn is_empty(&self) -> bool {
-    self.inner.is_empty()
+  pub fn is_empty(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_empty())
   }
 
   #[napi(catch_unwind)]
@@ -356,17 +314,16 @@ impl StashList {
   ///   console.log(`${stash.index()}: ${stash.message()}`);
   /// }
   /// ```
-  pub fn iter(&self, this: Reference<StashList>, env: Env) -> crate::Result<StashListIter> {
-    let entries = self.inner.deref().clone();
-    let inner = this.share_with(env, move |_| Ok(entries))?;
-    Ok(StashListIter { inner, index: 0 })
+  pub fn iter(&self) -> crate::Result<StashListIter> {
+    Ok(StashListIter {
+      entries: Positions::new(&self.inner, Vec::len)?,
+    })
   }
 }
 
 #[napi(iterator)]
 pub struct StashListIter {
-  pub(crate) inner: SharedReference<StashList, Vec<(usize, git2::Oid, Option<String>)>>,
-  index: usize,
+  entries: Positions<Vec<(usize, git2::Oid, Option<String>)>>,
 }
 
 #[napi]
@@ -376,17 +333,10 @@ impl<'env> ScopedGenerator<'env> for StashListIter {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || {
-      let current_index = self.index;
-      if current_index >= self.inner.len() {
-        return None;
-      }
-
-      self.index += 1;
-
-      self.inner.get(current_index).map(|entry| StashEntry {
-        inner: StashEntryInner::Owned(entry.clone()),
-      })
+    next_or_throw(env, || {
+      self
+        .entries
+        .next(|stashes, x| stashes.get(x).cloned().map(|inner| StashEntry { inner }))
     })
   }
 }
@@ -430,10 +380,12 @@ impl Repository {
   ///   includeUntracked: true
   /// });
   /// ```
-  pub fn stash_save(&mut self, options: Option<StashSaveOptions>) -> crate::Result<String> {
+  pub fn stash_save(&self, options: Option<StashSaveOptions>) -> crate::Result<String> {
+    let mut repo = self.inner.get_mut()?;
+    let _index = self.inner.change_index()?;
     let options = options.unwrap_or_default();
 
-    let stasher = self.resolve_signature(options.stasher)?;
+    let stasher = resolve_signature(&repo, options.stasher)?;
 
     let mut flags = git2::StashFlags::empty();
     if options.include_untracked.unwrap_or(false) {
@@ -446,9 +398,7 @@ impl Repository {
       flags |= git2::StashFlags::KEEP_INDEX;
     }
 
-    let oid = self
-      .inner
-      .stash_save2(&stasher, options.message.as_deref(), Some(flags))?;
+    let oid = repo.stash_save2(&stasher, options.message.as_deref(), Some(flags))?;
     Ok(oid.to_string())
   }
 
@@ -483,15 +433,17 @@ impl Repository {
   /// // Apply with options
   /// repo.stashApply(0, { reinstantiateIndex: true });
   /// ```
-  pub fn stash_apply(&mut self, index: u32, options: Option<StashApplyOptions>) -> crate::Result<()> {
+  pub fn stash_apply(&self, index: u32, options: Option<StashApplyOptions>) -> crate::Result<()> {
+    let mut repo = self.inner.get_mut()?;
+    let _index = self.inner.change_index()?;
     let idx = index as usize;
     match options {
       Some(o) => {
         let mut opts = o.into();
-        self.inner.stash_apply(idx, Some(&mut opts))?;
+        repo.stash_apply(idx, Some(&mut opts))?;
       }
       None => {
-        self.inner.stash_apply(idx, None)?;
+        repo.stash_apply(idx, None)?;
       }
     }
     Ok(())
@@ -527,8 +479,8 @@ impl Repository {
   /// // Drop the third stash
   /// repo.stashDrop(2);
   /// ```
-  pub fn stash_drop(&mut self, index: u32) -> crate::Result<()> {
-    self.inner.stash_drop(index as usize)?;
+  pub fn stash_drop(&self, index: u32) -> crate::Result<()> {
+    self.inner.get_mut()?.stash_drop(index as usize)?;
     Ok(())
   }
 
@@ -563,15 +515,17 @@ impl Repository {
   /// // Pop with options
   /// repo.stashPop(0, { reinstantiateIndex: true });
   /// ```
-  pub fn stash_pop(&mut self, index: u32, options: Option<StashApplyOptions>) -> crate::Result<()> {
+  pub fn stash_pop(&self, index: u32, options: Option<StashApplyOptions>) -> crate::Result<()> {
+    let mut repo = self.inner.get_mut()?;
+    let _index = self.inner.change_index()?;
     let idx = index as usize;
     match options {
       Some(o) => {
         let mut opts = o.into();
-        self.inner.stash_pop(idx, Some(&mut opts))?;
+        repo.stash_pop(idx, Some(&mut opts))?;
       }
       None => {
-        self.inner.stash_pop(idx, None)?;
+        repo.stash_pop(idx, None)?;
       }
     }
     Ok(())
@@ -607,26 +561,27 @@ impl Repository {
   ///   }
   /// }
   /// ```
-  pub fn stash_list(&self, this: Reference<Repository>, env: Env) -> crate::Result<StashList> {
-    let inner = this.share_with(env, move |repo| {
+  pub fn stash_list(&self) -> crate::Result<StashList> {
+    let inner = self.inner.derive(|repo| {
       // `git2::Repository::stash_foreach` panics on a message that is not valid utf8. The stash list
       // is the reflog of `refs/stash`.
-      match repo.inner.find_reference("refs/stash") {
-        Ok(_) => {}
-        Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(crate::Error::from(e).into()),
+      match repo.find_reference("refs/stash") {
+        Ok(_) => Ok(stash_entries(&repo.reflog("refs/stash")?)),
+        Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
       }
-      let reflog = repo.inner.reflog("refs/stash").map_err(crate::Error::from)?;
-      let entries = reflog
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
-          let message = entry.message_bytes().map(|x| String::from_utf8_lossy(x).into_owned());
-          (index, entry.id_new(), message)
-        })
-        .collect();
-      Ok(entries)
     })?;
     Ok(StashList { inner })
   }
+}
+
+fn stash_entries(reflog: &git2::Reflog) -> Vec<(usize, git2::Oid, Option<String>)> {
+  reflog
+    .iter()
+    .enumerate()
+    .map(|(index, entry)| {
+      let message = entry.message_bytes().map(|x| String::from_utf8_lossy(x).into_owned());
+      (index, entry.id_new(), message)
+    })
+    .collect()
 }

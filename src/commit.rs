@@ -1,12 +1,10 @@
+use crate::handle::{find, Shared};
 use crate::object::GitObject;
 use crate::repository::Repository;
 use crate::signature::{configured_signature, to_git_signature, Signature, SignaturePayload};
-use crate::tree::{Tree, TreeInner};
-use crate::util::share_owner;
+use crate::tree::Tree;
 use chrono::{DateTime, Utc};
-use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::ops::Deref;
 
 #[napi(object)]
 pub struct CommitOptions {
@@ -84,7 +82,7 @@ pub struct AmendOptions {
 #[napi]
 /// A class to represent a git commit.
 pub struct Commit {
-  pub(crate) inner: SharedReference<Repository, git2::Commit<'static>>,
+  pub(crate) inner: Shared<git2::Commit<'static>>,
 }
 
 #[napi]
@@ -102,8 +100,8 @@ impl Commit {
   /// ```
   ///
   /// @returns ID(SHA1) of a repository commit.
-  pub fn id(&self) -> String {
-    self.inner.id().to_string()
+  pub fn id(&self) -> crate::Result<String> {
+    Ok(self.inner.get()?.id().to_string())
   }
 
   #[napi(catch_unwind)]
@@ -120,7 +118,7 @@ impl Commit {
   ///
   /// @returns Author signature of this commit.
   pub fn author(&self) -> crate::Result<Signature> {
-    let signature = Signature::try_from(self.inner.author())?;
+    let signature = Signature::try_from(self.inner.get()?.author())?;
     Ok(signature)
   }
 
@@ -138,7 +136,7 @@ impl Commit {
   ///
   /// @returns Committer signature of this commit.
   pub fn committer(&self) -> crate::Result<Signature> {
-    let signature = Signature::try_from(self.inner.committer())?;
+    let signature = Signature::try_from(self.inner.get()?.committer())?;
     Ok(signature)
   }
 
@@ -162,7 +160,7 @@ impl Commit {
   /// @returns Full message of this commit.
   /// @throws If the message is not valid utf-8.
   pub fn message(&self) -> crate::Result<String> {
-    let message = std::str::from_utf8(self.inner.message_raw_bytes())?.to_string();
+    let message = std::str::from_utf8(self.inner.get()?.message_raw_bytes())?.to_string();
     Ok(message)
   }
 
@@ -186,7 +184,7 @@ impl Commit {
   /// @returns Short summary of this commit message.
   /// @throws If the summary is not valid utf-8.
   pub fn summary(&self) -> crate::Result<Option<String>> {
-    let summary = match self.inner.summary_bytes() {
+    let summary = match self.inner.get()?.summary_bytes() {
       Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
       None => None,
     };
@@ -214,7 +212,7 @@ impl Commit {
   /// @returns Long body of this commit message.
   /// @throws If the body is not valid utf-8.
   pub fn body(&self) -> crate::Result<Option<String>> {
-    let body = match self.inner.body_bytes() {
+    let body = match self.inner.get()?.body_bytes() {
       Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
       None => None,
     };
@@ -235,7 +233,7 @@ impl Commit {
   ///
   /// @returns Commit time of a commit.
   pub fn time(&self) -> crate::Result<DateTime<Utc>> {
-    let time = DateTime::from_timestamp(self.inner.time().seconds(), 0).ok_or(crate::Error::InvalidTime)?;
+    let time = DateTime::from_timestamp(self.inner.get()?.time().seconds(), 0).ok_or(crate::Error::InvalidTime)?;
     Ok(time)
   }
 
@@ -254,8 +252,8 @@ impl Commit {
   /// ```
   ///
   /// @returns Get the id of the tree pointed to by a commit.
-  pub fn tree_id(&self) -> String {
-    self.inner.tree_id().to_string()
+  pub fn tree_id(&self) -> crate::Result<String> {
+    Ok(self.inner.get()?.tree_id().to_string())
   }
 
   #[napi(catch_unwind)]
@@ -271,12 +269,9 @@ impl Commit {
   /// ```
   ///
   /// @returns Tree pointed to by a commit.
-  pub fn tree(&self, this: Reference<Commit>, env: Env) -> crate::Result<Tree> {
-    let tree = this.share_with(env, |commit| {
-      commit.inner.tree().map_err(crate::Error::from).map_err(|e| e.into())
-    })?;
+  pub fn tree(&self) -> crate::Result<Tree> {
     Ok(Tree {
-      inner: TreeInner::Commit(tree),
+      inner: self.inner.sibling(self.inner.get()?.tree()?),
     })
   }
 
@@ -293,10 +288,9 @@ impl Commit {
   /// ```
   ///
   /// @returns `GitObject` that casted from this commit.
-  pub fn as_object(&self, env: Env) -> crate::Result<GitObject> {
-    let obj = self.inner.as_object().clone();
+  pub fn as_object(&self) -> crate::Result<GitObject> {
     Ok(GitObject {
-      inner: share_owner(&self.inner, env, obj)?,
+      inner: self.inner.sibling(self.inner.get()?.as_object().clone()),
     })
   }
 
@@ -327,13 +321,14 @@ impl Commit {
     let message = opts.message;
     let message_encoding = opts.message_encoding;
 
-    let oid = self.inner.amend(
+    let tree = tree.map(|x| x.inner.get()).transpose()?;
+    let oid = self.inner.get()?.amend(
       update_ref.as_deref(),
       author.as_ref(),
       committer.as_ref(),
       message_encoding.as_deref(),
       message.as_deref(),
-      tree.map(|x| x.inner.deref()),
+      tree.as_deref(),
     )?;
     Ok(oid.to_string())
   }
@@ -356,8 +351,8 @@ impl Repository {
   /// ```
   /// @param {string} oid - Commit ID(SHA1) to lookup.
   /// @returns Commit instance found by oid. Returns `null` if the commit does not exist.
-  pub fn find_commit(&self, this: Reference<Repository>, env: Env, oid: String) -> Option<Commit> {
-    self.get_commit(this, env, oid).ok()
+  pub fn find_commit(&self, oid: String) -> crate::Result<Option<Commit>> {
+    find(self.get_commit(oid))
   }
 
   #[napi(catch_unwind)]
@@ -375,14 +370,8 @@ impl Repository {
   /// @param {string} oid - Commit ID(SHA1) to lookup.
   /// @returns Commit instance found by oid.
   /// @throws Throws error if the commit does not exist.
-  pub fn get_commit(&self, this: Reference<Repository>, env: Env, oid: String) -> crate::Result<Commit> {
-    let commit = this.share_with(env, |repo| {
-      repo
-        .inner
-        .find_commit_by_prefix(&oid)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn get_commit(&self, oid: String) -> crate::Result<Commit> {
+    let commit = self.inner.derive(|repo| repo.find_commit_by_prefix(&oid))?;
     Ok(Commit { inner: commit })
   }
 
@@ -443,14 +432,15 @@ impl Repository {
     message: String,
     options: Option<CommitCreateBufferOptions>,
   ) -> crate::Result<String> {
+    let repo = self.inner.get()?;
     let (author, committer, parents) = match options {
       Some(opts) => (opts.author, opts.committer, opts.parents),
       None => (None, None, None),
     };
-    let author = self.resolve_signature(author)?;
-    let committer = self.resolve_signature(committer)?;
-    let parents = self.resolve_parents(parents)?;
-    self.create_commit_content(tree, &message, &author, &committer, &parents)
+    let author = resolve_signature(&repo, author)?;
+    let committer = resolve_signature(&repo, committer)?;
+    let parents = resolve_parents(&repo, parents)?;
+    create_commit_content(&repo, tree, &message, &author, &committer, &parents)
   }
 
   #[napi(catch_unwind)]
@@ -497,7 +487,8 @@ impl Repository {
     signature: String,
     signature_field: Option<String>,
   ) -> crate::Result<String> {
-    let oid = self.write_signed_commit(&commit_content, &signature, signature_field.as_deref())?;
+    let repo = self.inner.get()?;
+    let oid = write_signed_commit(&repo, &commit_content, &signature, signature_field.as_deref())?;
     Ok(oid.to_string())
   }
 
@@ -535,6 +526,7 @@ impl Repository {
   /// be updated. For signed commits, also throws if `signatureField` is empty or contains
   /// whitespace or NUL bytes. Invalid explicit identities never fall back to the repository default.
   pub fn commit(&self, tree: &Tree, message: String, options: Option<CommitOptions>) -> crate::Result<String> {
+    let repo = self.inner.get()?;
     let (update_ref, author, committer, parents, signature, signature_field) = match options {
       Some(opts) => (
         opts.update_ref,
@@ -546,9 +538,9 @@ impl Repository {
       ),
       None => (None, None, None, None, None, None),
     };
-    let author = self.resolve_signature(author)?;
-    let committer = self.resolve_signature(committer)?;
-    let parents = self.resolve_parents(parents)?;
+    let author = resolve_signature(&repo, author)?;
+    let committer = resolve_signature(&repo, committer)?;
+    let parents = resolve_parents(&repo, parents)?;
 
     let oid = if let Some(signature_str) = signature {
       // `commit_signed()` only writes the commit object, unlike `commit()` which
@@ -556,7 +548,7 @@ impl Repository {
       // libgit2. Mirror that behavior here so both paths behave the same.
       let update_target = update_ref
         .as_deref()
-        .map(|name| self.resolve_commit_update_ref(name))
+        .map(|name| resolve_commit_update_ref(&repo, name))
         .transpose()?;
 
       if let Some(CommitUpdateRef::Resolved(reference)) = &update_target {
@@ -575,21 +567,21 @@ impl Repository {
         }
       }
 
-      let commit_content = self.create_commit_content(tree, &message, &author, &committer, &parents)?;
-      let oid = self.write_signed_commit(&commit_content, &signature_str, signature_field.as_deref())?;
+      let commit_content = create_commit_content(&repo, tree, &message, &author, &committer, &parents)?;
+      let oid = write_signed_commit(&repo, &commit_content, &signature_str, signature_field.as_deref())?;
 
       if let Some(update_target) = update_target {
-        self.update_ref_for_commit(update_target, oid)?;
+        update_ref_for_commit(&repo, update_target, oid)?;
       }
 
       oid
     } else {
-      self.inner.commit(
+      repo.commit(
         update_ref.as_deref(),
         &author,
         &committer,
         &message,
-        &tree.inner,
+        &*tree.inner.get()?,
         &parents.iter().collect::<Vec<_>>(),
       )?
     };
@@ -608,102 +600,109 @@ enum CommitUpdateRef<'repo> {
   Create(String),
 }
 
-impl Repository {
-  pub(crate) fn resolve_signature(&self, payload: Option<SignaturePayload>) -> crate::Result<git2::Signature<'static>> {
-    match payload {
-      Some(payload) => git2::Signature::try_from(payload),
-      None => configured_signature(&self.inner).map_err(|_| crate::Error::SignatureNotFound),
+pub(crate) fn resolve_signature(
+  repo: &git2::Repository,
+  payload: Option<SignaturePayload>,
+) -> crate::Result<git2::Signature<'static>> {
+  match payload {
+    Some(payload) => git2::Signature::try_from(payload),
+    None => configured_signature(repo).map_err(|_| crate::Error::SignatureNotFound),
+  }
+}
+
+fn resolve_parents<'repo>(
+  repo: &'repo git2::Repository,
+  parents: Option<Vec<String>>,
+) -> crate::Result<Vec<git2::Commit<'repo>>> {
+  parents
+    .unwrap_or_default()
+    .iter()
+    .map(|oid| repo.find_commit_by_prefix(oid).map_err(crate::Error::from))
+    .collect()
+}
+
+fn create_commit_content(
+  repo: &git2::Repository,
+  tree: &Tree,
+  message: &str,
+  author: &git2::Signature<'_>,
+  committer: &git2::Signature<'_>,
+  parents: &[git2::Commit<'_>],
+) -> crate::Result<String> {
+  let content = repo.commit_create_buffer(
+    author,
+    committer,
+    message,
+    &*tree.inner.get()?,
+    &parents.iter().collect::<Vec<_>>(),
+  )?;
+  Ok(std::str::from_utf8(&content)?.to_string())
+}
+
+fn write_signed_commit(
+  repo: &git2::Repository,
+  content: &str,
+  signature: &str,
+  signature_field: Option<&str>,
+) -> crate::Result<git2::Oid> {
+  if let Some(field) = signature_field {
+    if field.is_empty() || field.chars().any(|c| c.is_whitespace() || c == '\0') {
+      return Err(
+        napi::Error::new(
+          napi::Status::InvalidArg,
+          "signature field must not be empty or contain whitespace or NUL bytes",
+        )
+        .into(),
+      );
     }
   }
+  let signature = signature.strip_suffix('\n').unwrap_or(signature);
+  Ok(repo.commit_signed(content, signature, signature_field)?)
+}
 
-  fn resolve_parents(&self, parents: Option<Vec<String>>) -> crate::Result<Vec<git2::Commit<'_>>> {
-    parents
-      .unwrap_or_default()
-      .iter()
-      .map(|oid| self.inner.find_commit_by_prefix(oid).map_err(crate::Error::from))
-      .collect()
-  }
-
-  fn create_commit_content(
-    &self,
-    tree: &Tree,
-    message: &str,
-    author: &git2::Signature<'_>,
-    committer: &git2::Signature<'_>,
-    parents: &[git2::Commit<'_>],
-  ) -> crate::Result<String> {
-    let content = self.inner.commit_create_buffer(
-      author,
-      committer,
-      message,
-      &tree.inner,
-      &parents.iter().collect::<Vec<_>>(),
-    )?;
-    Ok(std::str::from_utf8(&content)?.to_string())
-  }
-
-  fn write_signed_commit(
-    &self,
-    content: &str,
-    signature: &str,
-    signature_field: Option<&str>,
-  ) -> crate::Result<git2::Oid> {
-    if let Some(field) = signature_field {
-      if field.is_empty() || field.chars().any(|c| c.is_whitespace() || c == '\0') {
-        return Err(
-          napi::Error::new(
-            napi::Status::InvalidArg,
-            "signature field must not be empty or contain whitespace or NUL bytes",
-          )
-          .into(),
-        );
+/// Mirrors `git_reference_lookup_resolved` as used by libgit2 when creating
+/// a commit: a missing ref or a symbolic ref to an unborn branch (e.g. HEAD
+/// in a fresh repository) is not an error, anything else propagates.
+fn resolve_commit_update_ref<'repo>(
+  repo: &'repo git2::Repository,
+  name: &str,
+) -> crate::Result<CommitUpdateRef<'repo>> {
+  match repo.find_reference(name) {
+    Ok(reference) => match reference.resolve() {
+      Ok(resolved) => Ok(CommitUpdateRef::Resolved(resolved)),
+      Err(e) if e.code() == git2::ErrorCode::NotFound => {
+        let target = reference.symbolic_target().unwrap_or(name).to_string();
+        Ok(CommitUpdateRef::Create(target))
       }
-    }
-    let signature = signature.strip_suffix('\n').unwrap_or(signature);
-    Ok(self.inner.commit_signed(content, signature, signature_field)?)
-  }
-
-  /// Mirrors `git_reference_lookup_resolved` as used by libgit2 when creating
-  /// a commit: a missing ref or a symbolic ref to an unborn branch (e.g. HEAD
-  /// in a fresh repository) is not an error, anything else propagates.
-  fn resolve_commit_update_ref(&self, name: &str) -> crate::Result<CommitUpdateRef<'_>> {
-    match self.inner.find_reference(name) {
-      Ok(reference) => match reference.resolve() {
-        Ok(resolved) => Ok(CommitUpdateRef::Resolved(resolved)),
-        Err(e) if e.code() == git2::ErrorCode::NotFound => {
-          let target = reference.symbolic_target().unwrap_or(name).to_string();
-          Ok(CommitUpdateRef::Create(target))
-        }
-        Err(e) => Err(e.into()),
-      },
-      Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(CommitUpdateRef::Create(name.to_string())),
       Err(e) => Err(e.into()),
-    }
+    },
+    Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(CommitUpdateRef::Create(name.to_string())),
+    Err(e) => Err(e.into()),
   }
+}
 
-  /// Points the resolved ref at the new commit, mirroring
-  /// `git_reference__update_for_commit`: same reflog message format, and
-  /// updating an existing ref asserts its target has not moved since it was
-  /// resolved. The reflog identity falls back to the repository default since
-  /// git2 does not accept a signature on reference updates.
-  fn update_ref_for_commit(&self, target: CommitUpdateRef<'_>, oid: git2::Oid) -> crate::Result<()> {
-    let commit = self.inner.find_commit(oid)?;
-    let commit_type = match commit.parent_count() {
-      0 => " (initial)",
-      1 => "",
-      _ => " (merge)",
-    };
-    let reflog_message = format!("commit{}: {}", commit_type, commit.summary().unwrap_or_default());
-    match target {
-      CommitUpdateRef::Resolved(mut reference) => {
-        reference.set_target(oid, &reflog_message)?;
-      }
-      CommitUpdateRef::Create(name) => {
-        // Create-only (no force), like libgit2's `git_reference__update_terminal`:
-        // if the ref appeared in the meantime this errors instead of clobbering it.
-        self.inner.reference(&name, oid, false, &reflog_message)?;
-      }
+/// Points the resolved ref at the new commit, mirroring
+/// `git_reference__update_for_commit`: same reflog message format, and
+/// updating an existing ref asserts its target has not moved since it was
+/// resolved. The reflog identity falls back to the repository default since
+/// git2 does not accept a signature on reference updates.
+fn update_ref_for_commit(repo: &git2::Repository, target: CommitUpdateRef<'_>, oid: git2::Oid) -> crate::Result<()> {
+  let commit = repo.find_commit(oid)?;
+  let commit_type = match commit.parent_count() {
+    0 => " (initial)",
+    1 => "",
+    _ => " (merge)",
+  };
+  let reflog_message = format!("commit{}: {}", commit_type, commit.summary().unwrap_or_default());
+  match target {
+    CommitUpdateRef::Resolved(mut reference) => {
+      reference.set_target(oid, &reflog_message)?;
     }
-    Ok(())
+    CommitUpdateRef::Create(name) => {
+      // Create-only (no force), like libgit2's `git_reference__update_terminal`:
+      // if the ref appeared in the meantime this errors instead of clobbering it.
+      repo.reference(&name, oid, false, &reflog_message)?;
+    }
   }
+  Ok(())
 }

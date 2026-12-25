@@ -1,6 +1,6 @@
-use crate::iterable::catch_next;
+use crate::handle::{Positions, Shared};
+use crate::iterable::next_or_throw;
 use git2::Oid;
-use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi::Env;
 use napi_derive::napi;
@@ -112,7 +112,7 @@ impl ReflogEntry {
 #[napi(iterator)]
 /// An iterator over the entries in a reflog.
 pub struct ReflogIter {
-  pub(crate) inner: SharedReference<Reflog, git2::ReflogIter<'static>>,
+  entries: Positions<git2::Reflog>,
 }
 
 #[napi]
@@ -122,14 +122,18 @@ impl<'env> ScopedGenerator<'env> for ReflogIter {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || self.inner.next().map(|entry| ReflogEntry::from(&entry)))
+    next_or_throw(env, || {
+      self
+        .entries
+        .next(|reflog, x| reflog.get(x).map(|entry| ReflogEntry::from(&entry)))
+    })
   }
 }
 
 #[napi]
 /// A class to represent a git reflog.
 pub struct Reflog {
-  pub(crate) inner: SharedReference<Repository, git2::Reflog>,
+  pub(crate) inner: Shared<git2::Reflog>,
 }
 
 #[napi]
@@ -150,10 +154,13 @@ impl Reflog {
   /// @param {SignaturePayload} committer - Committer signature for this reflog entry.
   /// @param {string} [msg] - Optional message for this reflog entry.
   /// @throws Throws error if the OID is invalid, the committer signature is invalid, or if appending fails.
-  pub fn append(&mut self, new_oid: String, committer: SignaturePayload, msg: Option<String>) -> crate::Result<()> {
+  pub fn append(&self, new_oid: String, committer: SignaturePayload, msg: Option<String>) -> crate::Result<()> {
     let git2_new_oid = Oid::from_str(&new_oid)?;
     let git2_committer: git2::Signature<'_> = git2::Signature::try_from(committer)?;
-    self.inner.append(git2_new_oid, &git2_committer, msg.as_deref())?;
+    self
+      .inner
+      .get_mut()?
+      .append(git2_new_oid, &git2_committer, msg.as_deref())?;
     Ok(())
   }
 
@@ -172,8 +179,11 @@ impl Reflog {
   /// @param {number} i - Index of the entry to remove.
   /// @param {boolean} [rewritePreviousEntry] - Whether to rewrite the previous entry. Defaults to `false`.
   /// @throws Throws error if the index is invalid or if removal fails.
-  pub fn remove(&mut self, i: u32, rewrite_previous_entry: Option<bool>) -> crate::Result<()> {
-    self.inner.remove(i as usize, rewrite_previous_entry.unwrap_or(false))?;
+  pub fn remove(&self, i: u32, rewrite_previous_entry: Option<bool>) -> crate::Result<()> {
+    self
+      .inner
+      .get_mut()?
+      .remove(i as usize, rewrite_previous_entry.unwrap_or(false))?;
     Ok(())
   }
 
@@ -191,8 +201,8 @@ impl Reflog {
   ///
   /// @param {number} i - Index of the entry to get.
   /// @returns Reflog entry at the given index. Returns `null` if the index is out of bounds.
-  pub fn get(&self, i: u32) -> Option<ReflogEntry> {
-    self.inner.get(i as usize).map(|entry| ReflogEntry::from(&entry))
+  pub fn get(&self, i: u32) -> crate::Result<Option<ReflogEntry>> {
+    Ok(self.inner.get()?.get(i as usize).map(|entry| ReflogEntry::from(&entry)))
   }
 
   #[napi(catch_unwind)]
@@ -208,8 +218,8 @@ impl Reflog {
   /// ```
   ///
   /// @returns Number of entries in the reflog.
-  pub fn len(&self) -> u32 {
-    self.inner.len() as u32
+  pub fn len(&self) -> crate::Result<u32> {
+    Ok(crate::util::to_u32(self.inner.get()?.len()))
   }
 
   #[napi(catch_unwind)]
@@ -225,8 +235,8 @@ impl Reflog {
   /// ```
   ///
   /// @returns `true` if the reflog is empty, `false` otherwise.
-  pub fn is_empty(&self) -> bool {
-    self.inner.is_empty()
+  pub fn is_empty(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_empty())
   }
 
   #[napi(catch_unwind)]
@@ -243,9 +253,9 @@ impl Reflog {
   ///
   /// @returns Iterator over the reflog entries.
   /// @throws Throws error if the reflog cannot be accessed.
-  pub fn iter(&self, this: Reference<Reflog>, env: Env) -> crate::Result<ReflogIter> {
-    let inner = this.share_with(env, |reflog| Ok(reflog.inner.iter()))?;
-    Ok(ReflogIter { inner })
+  pub fn iter(&self) -> crate::Result<ReflogIter> {
+    let entries = Positions::new(&self.inner, git2::Reflog::len)?;
+    Ok(ReflogIter { entries })
   }
 
   #[napi(catch_unwind)]
@@ -261,8 +271,8 @@ impl Reflog {
   /// ```
   ///
   /// @throws Throws error if writing fails.
-  pub fn write(&mut self) -> crate::Result<()> {
-    self.inner.write().map_err(crate::Error::from)
+  pub fn write(&self) -> crate::Result<()> {
+    self.inner.get_mut()?.write().map_err(crate::Error::from)
   }
 }
 
@@ -283,14 +293,8 @@ impl Repository {
   /// @param {string} name - Name of the reference whose reflog to lookup (e.g., "HEAD", "refs/heads/main").
   /// @returns Reflog instance for the given reference name.
   /// @throws Throws error if the reflog does not exist or cannot be opened.
-  pub fn reflog(&self, this: Reference<Repository>, env: Env, name: String) -> crate::Result<Reflog> {
-    let inner = this.share_with(env, move |repo| {
-      repo
-        .inner
-        .reflog(&name)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn reflog(&self, name: String) -> crate::Result<Reflog> {
+    let inner = self.inner.derive(|repo| repo.reflog(&name))?;
     Ok(Reflog { inner })
   }
 
@@ -312,6 +316,7 @@ impl Repository {
   pub fn reflog_rename(&self, old_name: String, new_name: String) -> crate::Result<()> {
     self
       .inner
+      .get()?
       .reflog_rename(&old_name, &new_name)
       .map_err(crate::Error::from)
   }
@@ -331,6 +336,6 @@ impl Repository {
   /// @param {string} name - Name of the reference whose reflog to delete.
   /// @throws Throws error if deletion fails.
   pub fn reflog_delete(&self, name: String) -> crate::Result<()> {
-    self.inner.reflog_delete(&name).map_err(crate::Error::from)
+    self.inner.get()?.reflog_delete(&name).map_err(crate::Error::from)
   }
 }

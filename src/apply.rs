@@ -1,4 +1,5 @@
 use crate::diff::Diff;
+use crate::handle::Shared;
 use crate::index::Index;
 use crate::repository::Repository;
 use crate::tree::Tree;
@@ -68,9 +69,9 @@ impl Repository {
   /// @param {ApplyLocation} location - The location to apply
   /// @param {ApplyOptions} [options] - The options for the apply
   pub fn apply(&self, diff: &Diff, location: ApplyLocation, options: Option<ApplyOptions>) -> crate::Result<()> {
-    self
-      .inner
-      .apply(&diff.inner, location.into(), options.map(|x| x.into()).as_mut())?;
+    let repo = self.inner.get()?;
+    let _index = self.inner.change_index()?;
+    repo.apply(&*diff.inner.get()?, location.into(), options.map(|x| x.into()).as_mut())?;
     Ok(())
   }
 
@@ -95,9 +96,13 @@ impl Repository {
   ///
   /// @returns The postimage of the application
   pub fn apply_to_tree(&self, tree: &Tree, diff: &Diff, options: Option<ApplyOptions>) -> crate::Result<Index> {
-    let inner = self
-      .inner
-      .apply_to_tree(&tree.inner, &diff.inner, options.map(|x| x.into()).as_mut())?;
-    Ok(Index { inner, _repo: None })
+    let inner = self.inner.get()?.apply_to_tree(
+      &*tree.inner.get()?,
+      &*diff.inner.get()?,
+      options.map(|x| x.into()).as_mut(),
+    )?;
+    Ok(Index {
+      inner: Shared::standalone(inner),
+    })
   }
 }

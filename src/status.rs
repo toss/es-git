@@ -1,5 +1,6 @@
 use crate::diff::DiffDelta;
-use crate::iterable::catch_next;
+use crate::handle::{find, Positions, Shared};
+use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::util::reject_nul;
 use napi::bindgen_prelude::*;
@@ -286,7 +287,7 @@ impl TryFrom<StatusOptions> for git2::StatusOptions {
 /// Iterate over it, or use `len()` and `get(index)`. It is not an array:
 /// `statuses[0]` is `undefined`.
 pub struct Statuses {
-  pub(crate) inner: SharedReference<Repository, git2::Statuses<'static>>,
+  pub(crate) inner: Shared<git2::Statuses<'static>>,
 }
 
 #[napi]
@@ -305,8 +306,8 @@ impl Statuses {
   /// @param {number} index - Index of the status entry to get.
   /// @returns A status entry from this list at the specified index. Returns `null` if the status
   /// entry does not exist.
-  pub fn get(&self, index: u32) -> Option<StatusEntry> {
-    self.inner.get(index as usize).map(StatusEntry::from)
+  pub fn get(&self, index: u32) -> crate::Result<Option<StatusEntry>> {
+    Ok(self.inner.get()?.get(index as usize).map(StatusEntry::from))
   }
 
   #[napi(catch_unwind)]
@@ -322,8 +323,8 @@ impl Statuses {
   ///
   /// @returns If there are no changes in status (according to the options given
   /// when the status list was created), this should return 0.
-  pub fn len(&self) -> f64 {
-    self.inner.len() as f64
+  pub fn len(&self) -> crate::Result<f64> {
+    Ok(self.inner.get()?.len() as f64)
   }
 
   #[napi(catch_unwind)]
@@ -336,21 +337,22 @@ impl Statuses {
   /// ```
   ///
   /// @returns Return `true` if there is no status entry in this list.
-  pub fn is_empty(&self) -> bool {
-    self.inner.is_empty()
+  pub fn is_empty(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_empty())
   }
 
   #[napi(catch_unwind)]
   /// Returns an iterator over the statuses in this list.
-  pub fn iter(&self, this: Reference<Statuses>, env: Env) -> crate::Result<StatusesIter> {
-    let inner = this.share_with(env, move |statuses| Ok(statuses.inner.iter()))?;
-    Ok(StatusesIter { inner })
+  pub fn iter(&self) -> crate::Result<StatusesIter> {
+    Ok(StatusesIter {
+      entries: Positions::new(&self.inner, git2::Statuses::len)?,
+    })
   }
 }
 
 #[napi(iterator)]
 pub struct StatusesIter {
-  pub(crate) inner: SharedReference<Statuses, git2::StatusIter<'static>>,
+  entries: Positions<git2::Statuses<'static>>,
 }
 
 #[napi]
@@ -360,7 +362,9 @@ impl<'env> ScopedGenerator<'env> for StatusesIter {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || self.inner.next().map(StatusEntry::from))
+    next_or_throw(env, || {
+      self.entries.next(|statuses, x| statuses.get(x).map(StatusEntry::from))
+    })
   }
 }
 
@@ -478,7 +482,7 @@ impl Repository {
   /// @param {string} path - A given file path.
   /// @returns Returns `true` if the ignore rules apply to a given file.
   pub fn status_should_ignore(&self, path: String) -> crate::Result<bool> {
-    Ok(self.inner.status_should_ignore(Path::new(&path))?)
+    Ok(self.inner.get()?.status_should_ignore(Path::new(&path))?)
   }
 
   #[napi(catch_unwind)]
@@ -511,8 +515,7 @@ impl Repository {
   /// @returns The `Status` of this single file.
   /// @throws Throws error if the status file does not exist.
   pub fn get_status_file(&self, path: String) -> crate::Result<Status> {
-    let status: Status = self.inner.status_file(Path::new(&path))?.into();
-    Ok(status)
+    Ok(self.inner.get()?.status_file(Path::new(&path))?.into())
   }
 
   #[napi(catch_unwind)]
@@ -543,8 +546,8 @@ impl Repository {
   ///
   /// @param {string} path - A single file path.
   /// @returns The `Status` of this single file. If the status file does not exists, returns `null`.
-  pub fn find_status_file(&self, path: String) -> Option<Status> {
-    self.get_status_file(path).ok()
+  pub fn find_status_file(&self, path: String) -> crate::Result<Option<Status>> {
+    find(self.get_status_file(path))
   }
 
   #[napi(catch_unwind)]
@@ -578,20 +581,11 @@ impl Repository {
   ///   console.log(entry.path(), entry.status());
   /// }
   /// ```
-  pub fn statuses(
-    &self,
-    options: Option<StatusOptions>,
-    this: Reference<Repository>,
-    env: Env,
-  ) -> crate::Result<Statuses> {
+  pub fn statuses(&self, options: Option<StatusOptions>) -> crate::Result<Statuses> {
+    let updates_index = options.as_ref().is_some_and(|x| x.update_index == Some(true));
     let mut options = options.map(git2::StatusOptions::try_from).transpose()?;
-    let inner = this.share_with(env, move |repo| {
-      repo
-        .inner
-        .statuses(options.as_mut())
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+    let _index = updates_index.then(|| self.inner.change_index()).transpose()?;
+    let inner = self.inner.derive(|repo| repo.statuses(options.as_mut()))?;
     Ok(Statuses { inner })
   }
 }
