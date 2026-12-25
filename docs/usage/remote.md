@@ -55,6 +55,13 @@ const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
 
+::: warning
+Do not change the config of a repository while `fetch()`, `push()`, `prune()` or `defaultBranch()` runs on one of its
+remotes. Wait until the returned promise settles. These methods read the config on another thread, and a change at the
+same time can crash the process. Besides the `set*` and `remove*` methods of `Config`, methods such as `createRemote()`
+and `Branch.setUpstream()` change the config too.
+:::
+
 ## Pulling from a Remote
 
 To fetch a branch and integrate it into the current branch in one step, like `git pull`, use [`pull()`](../reference/Repository/Methods/pull.md).
@@ -96,6 +103,9 @@ await repo.pull({
   },
 });
 ```
+
+After a pull with `fetch: { unshallow: true }`, the open `Repository` still sees the shortened history. Open the
+repository again with `openRepository()` to read the added commits.
 
 When the merge or rebase stops on conflicts, `pull()` returns the `Conflict` status and leaves the repository as git
 does: for a merge, `MERGE_HEAD` and the conflicts in the index; for a rebase, the rebase in progress.

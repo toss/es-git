@@ -55,6 +55,12 @@ const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
 
+::: warning
+리모트에서 `fetch()`, `push()`, `prune()`, `defaultBranch()`가 실행되는 동안에는 그 리포지토리의 설정을 바꾸지 마세요. 반환된
+Promise가 끝난 뒤에 바꾸세요. 이 메서드들은 다른 스레드에서 설정을 읽기 때문에, 동시에 설정을 바꾸면 프로세스가 비정상 종료될 수
+있어요. `Config`의 `set*`, `remove*` 메서드뿐 아니라 `createRemote()`, `Branch.setUpstream()` 같은 메서드도 설정을 바꿔요.
+:::
+
 ## 리모트에서 Pull 하기
 
 `git pull`처럼 브랜치를 가져와서 현재 브랜치에 한 번에 반영하려면 [`pull()`](../reference/Repository/Methods/pull.md)를 사용해요.
@@ -96,6 +102,9 @@ await repo.pull({
   },
 });
 ```
+
+`fetch: { unshallow: true }`로 pull한 뒤에도 이미 열려 있는 `Repository`에서는 잘린 히스토리가 보여요. 추가된 커밋을 읽으려면
+`openRepository()`로 리포지토리를 다시 여세요.
 
 머지나 리베이스가 충돌로 멈추면 `pull()`은 `Conflict` 상태를 돌려주고, 리포지토리를 git과 같은 상태로 남겨요.
 머지라면 `MERGE_HEAD`와 인덱스의 충돌이, 리베이스라면 진행 중인 리베이스가 남아요.

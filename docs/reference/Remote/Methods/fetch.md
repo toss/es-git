@@ -4,6 +4,9 @@ Download new data and update tips.
 
 Convenience function to connect to a remote, download the data, disconnect and update the remote-tracking branches.
 
+Do not change the config of the repository until the returned promise settles: it is read on another thread, and a
+change at the same time can crash the process.
+
 ## Signature
 
 ```ts

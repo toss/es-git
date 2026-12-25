@@ -2822,6 +2822,9 @@ export declare class Remote {
    *
    * Convenience function to connect to a remote, download the data, disconnect and update the remote-tracking branches.
    *
+   * Do not change the config of the repository until the returned promise settles: it is read on another thread, and a
+   * change at the same time can crash the process.
+   *
    * @category Remote/Methods
    * @signature
    * ```ts
@@ -2880,6 +2883,9 @@ export declare class Remote {
    * Perform all the steps for a push.
    * If no refspecs are passed, then the configured refspecs will be used.
    *
+   * Do not change the config of the repository until the returned promise settles: it is read on another thread, and a
+   * change at the same time can crash the process.
+   *
    * @category Remote/Methods
    * @signature
    * ```ts
@@ -2935,6 +2941,9 @@ export declare class Remote {
   push(refspecs: Array<string>, options?: PushOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<PushResult>
   /**
    * Prune tracking refs that are no longer present on remote.
+   *
+   * Compares with the references the remote had when this `Remote` last connected to it, so call `fetch()` first. Do so again
+   * after a signal or an error in a callback interrupted a call.
    *
    * @category Remote/Methods
    * @signature
