@@ -66,7 +66,7 @@ import { openRepository } from 'es-git';
 const repo = await openRepository('/path/to/repo');
 
 const result = await repo.pull();
-console.log(result.status); // "upToDate", "fastForward", "merge", "rebase" or "conflict"
+console.log(result.status); // "UpToDate", "FastForward", "Merge", "Rebase" or "Conflict"
 console.log(result.head); // Commit id HEAD points to after the pull
 ```
 
@@ -75,10 +75,10 @@ fast-forward is allowed, and `pull()` throws when the branches have diverged. Pa
 
 ```ts
 // Create a merge commit when the branches have diverged
-await repo.pull({ strategy: 'merge' });
+await repo.pull({ strategy: 'Merge' });
 
 // Replay local commits on top of "main" from "origin"
-await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
+await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
 ```
 
 A merge commit, and the committer of rebased commits, use the repository's default signature (`user.name` and
@@ -86,7 +86,7 @@ A merge commit, and the committer of rebased commits, use the repository's defau
 
 ```ts
 await repo.pull({
-  strategy: 'merge',
+  strategy: 'Merge',
   signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
   fetch: {
     credential: {
@@ -97,12 +97,12 @@ await repo.pull({
 });
 ```
 
-When the merge or rebase stops on conflicts, `pull()` returns the `conflict` status and leaves the repository as git
+When the merge or rebase stops on conflicts, `pull()` returns the `Conflict` status and leaves the repository as git
 does: for a merge, `MERGE_HEAD` and the conflicts in the index; for a rebase, the rebase in progress.
 
 ```ts
-const result = await repo.pull({ strategy: 'rebase' });
-if (result.status === 'conflict') {
+const result = await repo.pull({ strategy: 'Rebase' });
+if (result.status === 'Conflict') {
   const rebase = repo.openRebase();
   // Resolve the conflicts and continue with `rebase`, or give up:
   rebase.abort();

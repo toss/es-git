@@ -262,7 +262,7 @@ class Repository {
         <span class="param-name">strategy</span><span class="param-type">PullStrategy</span>
         <br>
         <p class="param-description">로컬 브랜치에 가져온 브랜치를 반영하는 방식이에요. 생략하면 git과 같은 우선순위로 git 설정을 따라요. <code>pull.ff=only</code>, <code>branch.&lt;name&gt;.rebase</code>, <code>pull.rebase</code>, <code>pull.ff</code> 순서예요. 아무것도 설정되어 있지 않으면 fast-forward만 허용하고, 브랜치가 갈라졌으면 에러를 던져요.</p>
-        <p class="param-description"><code>pull()</code>이 로컬 브랜치에 가져온 브랜치를 반영하는 방식이에요.<br><br>- <code>ffOnly</code>: fast-forward만 해요. 브랜치가 갈라졌으면 에러를 던져요.<br>- <code>merge</code>: 가능하면 fast-forward하고, 아니면 머지 커밋을 만들어요. git 설정에 <code>pull.ff=false</code>가 있으면 fast-forward가 가능해도 머지 커밋을 만들어요.<br>- <code>rebase</code>: 가능하면 fast-forward하고, 아니면 가져온 브랜치 위에 로컬 커밋을 다시 적용해요.</p>
+        <p class="param-description"><code>pull()</code>이 로컬 브랜치에 가져온 브랜치를 반영하는 방식이에요.<br><br>- <code>FfOnly</code>: fast-forward만 해요. 브랜치가 갈라졌으면 에러를 던져요.<br>- <code>Merge</code>: 가능하면 fast-forward하고, 아니면 머지 커밋을 만들어요. git 설정에 <code>pull.ff=false</code>가 있으면 fast-forward가 가능해도 머지 커밋을 만들어요.<br>- <code>Rebase</code>: 가능하면 fast-forward하고, 아니면 가져온 브랜치 위에 로컬 커밋을 다시 적용해요.</p>
       </li>
     </ul>
   </li>
@@ -289,7 +289,7 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">다음 경우에는 로컬 브랜치를 바꾸지 않고 에러를 던져요. bare 리포지토리인 경우, 다른 작업(머지, 리베이스 등)이 진행 중인 경우, 인덱스에 충돌이 있는 경우,<br>HEAD가 분리되어 있는데 <code>remote</code>나 <code>branch</code>가 없는 경우, 현재 브랜치에 업스트림이 없는 경우, <code>branch</code>가 올바른 브랜치 이름이 아닌 경우,<br><code>mergeOptions.failOnConflict</code>가 <code>true</code>인 경우, <code>pull.rebase</code>가 <code>merges</code>나 <code>interactive</code>인 경우, fetch에 실패한 경우,<br><code>ffOnly</code> 방식에서 브랜치가 갈라진 경우, 커밋하지 않은 변경사항이 있는데 리베이스하려는 경우, fast-forward가 로컬 변경사항을 덮어써야 하는 경우,<br>서명이 필요한데 설정된 서명이 없는 경우예요.</p>
+    <p class="param-description">다음 경우에는 로컬 브랜치를 바꾸지 않고 에러를 던져요. bare 리포지토리인 경우, 다른 작업(머지, 리베이스 등)이 진행 중인 경우, 인덱스에 충돌이 있는 경우,<br>HEAD가 분리되어 있는데 <code>remote</code>나 <code>branch</code>가 없는 경우, 현재 브랜치에 업스트림이 없는 경우, <code>branch</code>가 올바른 브랜치 이름이 아닌 경우,<br><code>mergeOptions.failOnConflict</code>가 <code>true</code>인 경우, <code>pull.rebase</code>가 <code>merges</code>나 <code>interactive</code>인 경우, fetch에 실패한 경우,<br><code>FfOnly</code> 방식에서 브랜치가 갈라진 경우, 커밋하지 않은 변경사항이 있는데 리베이스하려는 경우, fast-forward가 로컬 변경사항을 덮어써야 하는 경우,<br>서명이 필요한데 설정된 서명이 없는 경우예요.</p>
   </li>
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
@@ -307,11 +307,11 @@ const repo = await openRepository('/path/to/repo');
 
 // git 설정에 따라 현재 브랜치의 업스트림을 pull 해요.
 const result = await repo.pull();
-console.log(result.status); // "fastForward"
+console.log(result.status); // "FastForward"
 
 // "origin"의 "main"을 리베이스로 pull 해요.
-const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
-if (rebased.status === 'conflict') {
+const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
+if (rebased.status === 'Conflict') {
   // 충돌을 해결한 뒤 리베이스를 이어가거나 중단해요.
   const rebase = repo.openRebase();
   rebase.abort();

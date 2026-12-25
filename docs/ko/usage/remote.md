@@ -66,7 +66,7 @@ import { openRepository } from 'es-git';
 const repo = await openRepository('/path/to/repo');
 
 const result = await repo.pull();
-console.log(result.status); // "upToDate", "fastForward", "merge", "rebase", "conflict" 중 하나
+console.log(result.status); // "UpToDate", "FastForward", "Merge", "Rebase", "Conflict" 중 하나
 console.log(result.head); // pull 이후 HEAD가 가리키는 커밋 ID
 ```
 
@@ -75,10 +75,10 @@ fast-forward만 허용하고, 브랜치가 갈라졌을 때는 에러를 던져�
 
 ```ts
 // 브랜치가 갈라졌으면 머지 커밋을 만들어요
-await repo.pull({ strategy: 'merge' });
+await repo.pull({ strategy: 'Merge' });
 
 // "origin"의 "main" 위에 로컬 커밋을 다시 적용해요
-await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
+await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
 ```
 
 머지 커밋과 리베이스된 커밋의 커미터에는 리포지토리의 기본 서명(`user.name`, `user.email`)을 사용해요.
@@ -86,7 +86,7 @@ await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
 
 ```ts
 await repo.pull({
-  strategy: 'merge',
+  strategy: 'Merge',
   signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
   fetch: {
     credential: {
@@ -97,12 +97,12 @@ await repo.pull({
 });
 ```
 
-머지나 리베이스가 충돌로 멈추면 `pull()`은 `conflict` 상태를 돌려주고, 리포지토리를 git과 같은 상태로 남겨요.
+머지나 리베이스가 충돌로 멈추면 `pull()`은 `Conflict` 상태를 돌려주고, 리포지토리를 git과 같은 상태로 남겨요.
 머지라면 `MERGE_HEAD`와 인덱스의 충돌이, 리베이스라면 진행 중인 리베이스가 남아요.
 
 ```ts
-const result = await repo.pull({ strategy: 'rebase' });
-if (result.status === 'conflict') {
+const result = await repo.pull({ strategy: 'Rebase' });
+if (result.status === 'Conflict') {
   const rebase = repo.openRebase();
   // 충돌을 해결하고 `rebase`로 이어가거나, 그만두려면:
   rebase.abort();

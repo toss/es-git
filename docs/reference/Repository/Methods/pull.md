@@ -266,7 +266,7 @@ class Repository {
         <span class="param-name">strategy</span><span class="param-type">PullStrategy</span>
         <br>
         <p class="param-description">How to reconcile the local branch with the fetched branch.  When omitted, git config decides with git&#39;s precedence: <code>pull.ff=only</code> first, then <code>branch.&lt;name&gt;.rebase</code>, then <code>pull.rebase</code>, then <code>pull.ff</code>. With none of them set, only fast-forwards are allowed and diverged branches throw.</p>
-        <p class="param-description">How <code>pull()</code> reconciles the local branch with the fetched branch.<br><br>- <code>ffOnly</code>: Only fast-forward. Throws when the branches have diverged.<br>- <code>merge</code>: Fast-forward when possible, otherwise create a merge commit. With <code>pull.ff=false</code> in git config, a merge commit is created even when a fast-forward is possible.<br>- <code>rebase</code>: Fast-forward when possible, otherwise replay the local commits on top of the fetched branch.</p>
+        <p class="param-description">How <code>pull()</code> reconciles the local branch with the fetched branch.<br><br>- <code>FfOnly</code>: Only fast-forward. Throws when the branches have diverged.<br>- <code>Merge</code>: Fast-forward when possible, otherwise create a merge commit. With <code>pull.ff=false</code> in git config, a merge commit is created even when a fast-forward is possible.<br>- <code>Rebase</code>: Fast-forward when possible, otherwise replay the local commits on top of the fetched branch.</p>
       </li>
     </ul>
   </li>
@@ -293,7 +293,7 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws without changing the local branch when the repository is bare, another<br>operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and<br> <code>remote</code>  or  <code>branch</code>  is missing, the current branch has no upstream,  <code>branch</code>  is not a valid<br>branch name,  <code>mergeOptions.failOnConflict</code>  is  <code>true</code> ,  <code>pull.rebase</code>  is  <code>merges</code>  or<br> <code>interactive</code> , the fetch fails, the branches have diverged with the  <code>ffOnly</code>  strategy, a<br>rebase is requested with uncommitted changes, a fast-forward would overwrite local changes,<br>or a signature is needed and none is configured.</p>
+    <p class="param-description">Throws without changing the local branch when the repository is bare, another<br>operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and<br> <code>remote</code>  or  <code>branch</code>  is missing, the current branch has no upstream,  <code>branch</code>  is not a valid<br>branch name,  <code>mergeOptions.failOnConflict</code>  is  <code>true</code> ,  <code>pull.rebase</code>  is  <code>merges</code>  or<br> <code>interactive</code> , the fetch fails, the branches have diverged with the  <code>FfOnly</code>  strategy, a<br>rebase is requested with uncommitted changes, a fast-forward would overwrite local changes,<br>or a signature is needed and none is configured.</p>
   </li>
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
@@ -311,11 +311,11 @@ const repo = await openRepository('/path/to/repo');
 
 // Pull the upstream of the current branch, following git config.
 const result = await repo.pull();
-console.log(result.status); // "fastForward"
+console.log(result.status); // "FastForward"
 
 // Pull "main" from "origin" with a rebase.
-const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
-if (rebased.status === 'conflict') {
+const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
+if (rebased.status === 'Conflict') {
   // Resolve the conflicts, then continue or abort the rebase.
   const rebase = repo.openRebase();
   rebase.abort();

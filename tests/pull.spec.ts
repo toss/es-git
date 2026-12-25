@@ -111,7 +111,7 @@ describe('pull', () => {
       name: 'nothing new upstream',
       remote: null,
       localCommit: null,
-      status: 'upToDate',
+      status: 'UpToDate',
       head: ctx => ctx.localHead,
       state: 'Clean',
     },
@@ -119,8 +119,8 @@ describe('pull', () => {
       name: 'rebase with only local commits',
       remote: null,
       localCommit: { 'l.txt': 'l\n' },
-      strategy: 'rebase',
-      status: 'upToDate',
+      strategy: 'Rebase',
+      status: 'UpToDate',
       head: ctx => ctx.localHead,
       state: 'Clean',
     },
@@ -128,7 +128,7 @@ describe('pull', () => {
       name: 'fast-forward',
       remote: { 'a.txt': 'a\n' },
       localCommit: null,
-      status: 'fastForward',
+      status: 'FastForward',
       head: ctx => ctx.fetched,
       state: 'Clean',
       verify: async ({ local }) => {
@@ -141,8 +141,8 @@ describe('pull', () => {
       name: 'merge',
       remote: { 'a.txt': 'a\n' },
       localCommit: { 'l.txt': 'l\n' },
-      strategy: 'merge',
-      status: 'merge',
+      strategy: 'Merge',
+      status: 'Merge',
       head: () => 'new',
       state: 'Clean',
       verify: async ({ local, localHead, fetched, remotePath }) => {
@@ -158,8 +158,8 @@ describe('pull', () => {
       name: 'merge with conflict',
       remote: { 'base.txt': 'remote\n' },
       localCommit: { 'base.txt': 'local\n' },
-      strategy: 'merge',
-      status: 'conflict',
+      strategy: 'Merge',
+      status: 'Conflict',
       head: ctx => ctx.localHead,
       state: 'Merge',
       verify: async ({ local, fetched }) => {
@@ -171,8 +171,8 @@ describe('pull', () => {
       name: 'rebase',
       remote: { 'a.txt': 'a\n' },
       localCommit: { 'l.txt': 'l\n' },
-      strategy: 'rebase',
-      status: 'rebase',
+      strategy: 'Rebase',
+      status: 'Rebase',
       head: () => 'new',
       state: 'Clean',
       verify: async ({ local, fetched }) => {
@@ -187,8 +187,8 @@ describe('pull', () => {
       name: 'rebase with conflict',
       remote: { 'base.txt': 'remote\n' },
       localCommit: { 'base.txt': 'local\n' },
-      strategy: 'rebase',
-      status: 'conflict',
+      strategy: 'Rebase',
+      status: 'Conflict',
       head: ctx => ctx.fetched,
       state: 'RebaseMerge',
       verify: async ({ local }) => {
@@ -216,7 +216,7 @@ describe('pull', () => {
         expectedHead === 'new' ? expect.not.stringMatching(new RegExp(`^(${localHead}|${fetched})$`)) : expectedHead,
       previousHead: localHead,
       fetchHead: fetched,
-      strategy: strategy ?? 'ffOnly',
+      strategy: strategy ?? 'FfOnly',
     });
     expect(headOf(ctx.local)).toBe(result.head);
     expect(ctx.local.state()).toBe(state);
@@ -224,7 +224,7 @@ describe('pull', () => {
   });
 
   it.each<{ name: string; options: PullOptions; diverged: boolean; error: RegExp }>([
-    { name: 'ffOnly on diverged branches', options: { strategy: 'ffOnly' }, diverged: true, error: /have diverged/ },
+    { name: 'ffOnly on diverged branches', options: { strategy: 'FfOnly' }, diverged: true, error: /have diverged/ },
     {
       name: 'fast-forward over local changes',
       options: {},
@@ -233,7 +233,7 @@ describe('pull', () => {
     },
     {
       name: 'rebase with local changes',
-      options: { strategy: 'rebase' },
+      options: { strategy: 'Rebase' },
       diverged: true,
       error: /uncommitted changes/,
     },
@@ -284,7 +284,7 @@ describe('pull', () => {
     },
     {
       name: 'failOnConflict',
-      options: { strategy: 'merge', mergeOptions: { failOnConflict: true } },
+      options: { strategy: 'Merge', mergeOptions: { failOnConflict: true } },
       error: /failOnConflict/,
     },
   ])('rejects before fetching: $name', async ({ prepare, options, error }) => {
@@ -300,9 +300,9 @@ describe('pull', () => {
 
   it.for<{ name: string; config: Record<string, string>; strategy?: PullStrategy; expected: PullStrategy | Error }>([
     { name: 'no config', config: {}, expected: new Error('have diverged') },
-    { name: 'pull.rebase=true', config: { 'pull.rebase': 'true' }, expected: 'rebase' },
-    { name: 'pull.rebase=false', config: { 'pull.rebase': 'false' }, expected: 'merge' },
-    { name: 'pull.ff=true', config: { 'pull.ff': 'true' }, expected: 'merge' },
+    { name: 'pull.rebase=true', config: { 'pull.rebase': 'true' }, expected: 'Rebase' },
+    { name: 'pull.rebase=false', config: { 'pull.rebase': 'false' }, expected: 'Merge' },
+    { name: 'pull.ff=true', config: { 'pull.ff': 'true' }, expected: 'Merge' },
     {
       name: 'pull.ff=only wins over pull.rebase',
       config: { 'pull.ff': 'only', 'pull.rebase': 'true' },
@@ -311,18 +311,18 @@ describe('pull', () => {
     {
       name: 'branch.main.rebase wins over pull.rebase (false)',
       config: { 'pull.rebase': 'true', 'branch.main.rebase': 'false' },
-      expected: 'merge',
+      expected: 'Merge',
     },
     {
       name: 'branch.main.rebase wins over pull.rebase (true)',
       config: { 'pull.rebase': 'false', 'branch.main.rebase': 'true' },
-      expected: 'rebase',
+      expected: 'Rebase',
     },
     {
       name: 'explicit strategy wins over config',
       config: { 'pull.ff': 'only', 'pull.rebase': 'true' },
-      strategy: 'merge',
-      expected: 'merge',
+      strategy: 'Merge',
+      expected: 'Merge',
     },
   ])('picks the strategy from config: $name', async ({ config, strategy, expected }, { skip }) => {
     skip(Object.keys(config).length === 0 && systemPullConfig, 'the system git config sets pull.*');
@@ -351,7 +351,7 @@ describe('pull', () => {
 
     const result = await local.pull({ signature: sig });
 
-    expect(result).toMatchObject({ status: 'merge', strategy: 'merge', previousHead: before, fetchHead: fetched });
+    expect(result).toMatchObject({ status: 'Merge', strategy: 'Merge', previousHead: before, fetchHead: fetched });
     expect(local.revparseSingle(`${result.head}^1`)).toBe(before);
     expect(local.revparseSingle(`${result.head}^2`)).toBe(fetched);
   });
@@ -365,11 +365,11 @@ describe('pull', () => {
     const result = await local.pull({ remote: 'origin', branch: 'main' });
 
     expect(result).toEqual({
-      status: 'fastForward',
+      status: 'FastForward',
       head: fetched,
       previousHead: undefined,
       fetchHead: fetched,
-      strategy: 'ffOnly',
+      strategy: 'FfOnly',
     });
     expect(local.head().name()).toBe('refs/heads/main');
     expect(await readFile(local, 'a.txt')).toBe('a\n');
@@ -405,9 +405,9 @@ describe('pull', () => {
     await commitOnHead(ctx.local, { 'l.txt': 'l\n' }, 'local');
     const newUpstream = await rewrite(ctx);
 
-    const result = await ctx.local.pull({ strategy: 'rebase', signature: sig });
+    const result = await ctx.local.pull({ strategy: 'Rebase', signature: sig });
 
-    expect(result).toMatchObject({ status: 'rebase', fetchHead: newUpstream });
+    expect(result).toMatchObject({ status: 'Rebase', fetchHead: newUpstream });
     expect(ctx.local.revparseSingle(`${result.head}^`)).toBe(newUpstream);
     for (const [name, content] of Object.entries(files)) {
       expect(await readFile(ctx.local, name)).toBe(content);
@@ -425,9 +425,9 @@ describe('pull', () => {
     await author.getRemote('origin').push(['refs/heads/main:refs/heads/main']);
     await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
 
-    const result = await local.pull({ strategy: 'rebase', signature: sig });
+    const result = await local.pull({ strategy: 'Rebase', signature: sig });
 
-    expect(result).toMatchObject({ status: 'rebase', fetchHead: fetched });
+    expect(result).toMatchObject({ status: 'Rebase', fetchHead: fetched });
     expect(local.revparseSingle(`${result.head}^`)).toBe(fetched);
     expect(local.revparseSingle(`${fetched}^`)).toBe(shared);
     expect(await readFile(local, 'a.txt')).toBe('changed\n');

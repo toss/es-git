@@ -7,26 +7,26 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::path::{Path, PathBuf};
 
-#[napi(string_enum = "camelCase")]
+#[napi(string_enum)]
 /// How `pull()` reconciles the local branch with the fetched branch.
 ///
-/// - `ffOnly`: Only fast-forward. Throws when the branches have diverged.
-/// - `merge`: Fast-forward when possible, otherwise create a merge commit. With `pull.ff=false` in git config, a merge commit is created even when a fast-forward is possible.
-/// - `rebase`: Fast-forward when possible, otherwise replay the local commits on top of the fetched branch.
+/// - `FfOnly`: Only fast-forward. Throws when the branches have diverged.
+/// - `Merge`: Fast-forward when possible, otherwise create a merge commit. With `pull.ff=false` in git config, a merge commit is created even when a fast-forward is possible.
+/// - `Rebase`: Fast-forward when possible, otherwise replay the local commits on top of the fetched branch.
 pub enum PullStrategy {
   FfOnly,
   Merge,
   Rebase,
 }
 
-#[napi(string_enum = "camelCase")]
+#[napi(string_enum)]
 /// Outcome of `pull()`.
 ///
-/// - `upToDate`: The local branch already contains the fetched commit. Nothing changed.
-/// - `fastForward`: The local branch was moved forward to the fetched commit, or created when it was unborn.
-/// - `merge`: A merge commit was created.
-/// - `rebase`: The local commits were replayed on top of the fetched commit.
-/// - `conflict`: The merge or rebase stopped on conflicts. For a merge, `MERGE_HEAD` and the conflicts in the index are left in place. For a rebase, the rebase is left in progress so it can be continued with `openRebase()` or aborted.
+/// - `UpToDate`: The local branch already contains the fetched commit. Nothing changed.
+/// - `FastForward`: The local branch was moved forward to the fetched commit, or created when it was unborn.
+/// - `Merge`: A merge commit was created.
+/// - `Rebase`: The local commits were replayed on top of the fetched commit.
+/// - `Conflict`: The merge or rebase stopped on conflicts. For a merge, `MERGE_HEAD` and the conflicts in the index are left in place. For a rebase, the rebase is left in progress so it can be continued with `openRebase()` or aborted.
 pub enum PullStatus {
   UpToDate,
   FastForward,
@@ -173,7 +173,7 @@ impl Repository {
   /// operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and
   /// `remote` or `branch` is missing, the current branch has no upstream, `branch` is not a valid
   /// branch name, `mergeOptions.failOnConflict` is `true`, `pull.rebase` is `merges` or
-  /// `interactive`, the fetch fails, the branches have diverged with the `ffOnly` strategy, a
+  /// `interactive`, the fetch fails, the branches have diverged with the `FfOnly` strategy, a
   /// rebase is requested with uncommitted changes, a fast-forward would overwrite local changes,
   /// or a signature is needed and none is configured.
   /// @throws Throws after something changed when a later step fails; nothing is rolled back and
@@ -188,11 +188,11 @@ impl Repository {
   ///
   /// // Pull the upstream of the current branch, following git config.
   /// const result = await repo.pull();
-  /// console.log(result.status); // "fastForward"
+  /// console.log(result.status); // "FastForward"
   ///
   /// // Pull "main" from "origin" with a rebase.
-  /// const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'rebase' });
-  /// if (rebased.status === 'conflict') {
+  /// const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
+  /// if (rebased.status === 'Conflict') {
   ///   // Resolve the conflicts, then continue or abort the rebase.
   ///   const rebase = repo.openRebase();
   ///   rebase.abort();
@@ -385,7 +385,7 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
     }
     Plan::FfOnly => Err(pull_error(format!(
       "not possible to fast-forward: '{}' and '{}' from '{}' have diverged; \
-       pass `strategy: 'merge'` or `strategy: 'rebase'` to reconcile them",
+       pass `strategy: 'Merge'` or `strategy: 'Rebase'` to reconcile them",
       head.refname(),
       upstream.merge_ref,
       upstream.remote,
