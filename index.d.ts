@@ -655,6 +655,20 @@ export declare class Commit {
   committerWithMailmap(mailmap: Mailmap): Signature
 }
 
+/**
+ * Git configuration read from one file or merged from several.
+ *
+ * Reading returns the value from the highest level that has one: `Local` wins over
+ * `Global`, and `Global` over `System`. Setting and removing only change the file with
+ * the highest level; for `Repository.config()` that is usually the repository's own file.
+ *
+ * `get*` methods throw when the variable is missing or cannot be parsed. `find*` methods
+ * return `null` in both cases.
+ *
+ * Integers are JavaScript numbers, so `getI64`, `findI64` and `parseConfigI64` round
+ * values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1). Use `getString` to read such a
+ * value exactly and `setString` to write it.
+ */
 export declare class Config {
   /**
    * Delete a config variable from the config file with the highest level
@@ -779,7 +793,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of an integer config variable.
+   * @returns The value of an integer config variable. Rounded when beyond
+   * `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
    */
   getI64(name: string): number
   /**
@@ -798,7 +813,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of an integer config variable.
+   * @returns The value of an integer config variable. Rounded when beyond
+   * `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
    */
   findI64(name: string): number | null
   /**
@@ -969,9 +985,7 @@ export declare class Config {
    * @param {string} name - The name of config entry.
    * @param {string} [regexp] - If `regexp` is provided, then the iterator will only iterate over all
    * values which match the pattern.
-   * The regular expression is applied case-sensitively on the normalized form of
-   * the variable name: the section and variable parts are lower-cased. The
-   * subsection is left unchanged.
+   * The regular expression is applied case-sensitively on the value.
    *
    * @returns An iterator over the `ConfigEntry` values of a config.
    */
@@ -1005,7 +1019,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @param {number} value - The value of config entry.
+   * @param {number} value - The value of config entry. A fraction is dropped. Values
+   * outside the 32-bit range wrap around without an error; use `setI64` for them.
    */
   setI32(name: string, value: number): void
   /**
@@ -1021,7 +1036,9 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @param {number} value - The value of config entry.
+   * @param {number} value - The value of config entry. A fraction is dropped, and `NaN`
+   * and `Infinity` are stored as 0. Use `setString` for integers beyond
+   * `Number.MAX_SAFE_INTEGER`.
    */
   setI64(name: string, value: number): void
   /**
@@ -1192,6 +1209,10 @@ export declare class Diff {
    * headers (`@@ ... @@`), binary notices and `\ No newline at end of file`
    * markers are emitted as-is.
    *
+   * Bytes that are not valid UTF-8, such as the contents of a Latin-1 or Shift-JIS
+   * file, are replaced with U+FFFD. No line is dropped, but the original bytes are
+   * lost, so such a patch may not apply.
+   *
    * @category Diff/Methods
    * @signature
    * ```ts
@@ -1202,6 +1223,7 @@ export declare class Diff {
    *
    * @param {DiffPrintOptions} [options] - Print options for diff.
    * @returns Formatted text output. With the default `Patch` format, this is a unified patch like `git diff`.
+   * @throws If the diff cannot be generated, for example because a file changed or was removed after the diff was created.
    * @example
    * ```ts
    * const diff = repo.diffIndexToWorkdir();
@@ -2054,7 +2076,7 @@ export declare class Rebase {
    * @signature
    * ```ts
    * class Rebase {
-   *   len(): number;
+   *   len(): bigint;
    * }
    * ```
    *
@@ -6000,8 +6022,8 @@ export declare class StatusEntry {
 /**
  * A container for a list of status information about a repository.
  *
- * Each instance appears as if it were a collection, having a length and
- * allowing indexing, as well as providing an iterator.
+ * Iterate over it, or use `len()` and `get(index)`. It is not an array:
+ * `statuses[0]` is `undefined`.
  */
 export declare class Statuses {
   /**
@@ -6027,7 +6049,7 @@ export declare class Statuses {
    * @signature
    * ```ts
    * class Statuses {
-   *   len(): number;
+   *   len(): bigint;
    * }
    * ```
    *
@@ -6913,12 +6935,10 @@ export interface AddMailmapEntryData {
 
 export interface AmendOptions {
   /**
-   * If not NULL, name of the reference that will be updated to point to this commit.
-   * If the reference is not direct, it will be resolved to a direct reference.
-   * Use "HEAD" to update the HEAD of the current branch and make it point to this commit.
+   * Name of the reference to move to the new commit, such as `HEAD` for the current
+   * branch. It must already exist, and the commit being amended must be its tip.
    *
-   * If the reference doesn't exist yet, it will be created.
-   * If it does exist, the first parent must be the tip of this branch.
+   * If omitted, no reference moves: the current branch keeps the old commit.
    */
   updateRef?: string
   /** Signature for author. */
@@ -7070,13 +7090,13 @@ export type BranchType =  'Local'|
 /**
  * Certificate or host key the remote presented, passed to a certificate check callback.
  *
- * - `x509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
- * - `hostkey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
+ * - `X509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
+ * - `HostKey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
  *   transport provides them.
  */
 export type Certificate =
-  | { type: 'x509', data: Uint8Array }
-  | { type: 'hostkey', hostkeyType?: SshHostKeyType, md5?: Uint8Array, sha1?: Uint8Array, sha256?: Uint8Array, hostkey?: Uint8Array }
+  | { type: 'X509', data: Uint8Array }
+  | { type: 'HostKey', hostKeyType?: SshHostKeyType, md5?: Uint8Array, sha1?: Uint8Array, sha256?: Uint8Array, hostKey?: Uint8Array }
 
 /** Arguments passed to a certificate check callback. */
 export interface CertificateCheckArgs {
@@ -7346,6 +7366,14 @@ export interface CommitCreateBufferOptions {
 }
 
 export interface CommitOptions {
+  /**
+   * Full name of the reference to move to the new commit, such as `HEAD` or
+   * `refs/heads/main`. `HEAD` moves the current branch. The reference is created
+   * if it does not exist; if it does, `parents[0]` must be its current commit.
+   *
+   * If omitted, no reference moves: the commit is written, but no branch contains
+   * it, and `git gc` can eventually delete it.
+   */
   updateRef?: string
   /**
    * Author identity (name, email and time).
@@ -7361,6 +7389,13 @@ export interface CommitOptions {
    * If there is no default signature set for the repository, an error will occur.
    */
   committer?: SignaturePayload
+  /**
+   * Parent commit IDs, first parent first. IDs can be abbreviated; branch names
+   * are not accepted.
+   *
+   * If omitted, the commit has no parents (a root commit). The current `HEAD` is
+   * never used as a default.
+   */
   parents?: Array<string>
   /**
    * ASCII-armored signature over the exact UTF-8 commit content. It is not verified.
@@ -8259,17 +8294,46 @@ export interface IndexAddAllOptions {
   onMatch?: (args: IndexOnMatchCallbackArgs) => number
 }
 
+/**
+ * A file recorded in the index.
+ *
+ * `ctime`, `mtime`, `dev`, `ino`, `uid`, `gid` and `fileSize` are a copy of the file's
+ * `stat` data from when it was staged or last refreshed. Git uses them to notice
+ * changes without reading the file. They are not the current state of the file, and
+ * are zero for entries not made from a file, such as the sides of a conflict.
+ */
 export interface IndexEntry {
+  /** Time of the last change to the file's metadata, as recorded. */
   ctime: Date
+  /** Time of the last change to the file's content, as recorded. */
   mtime: Date
+  /** Device number, cut to 32 bits. */
   dev: number
+  /** Inode number, cut to 32 bits. */
   ino: number
+  /**
+   * Type and permission: `0o100644` (file), `0o100755` (executable file),
+   * `0o120000` (symbolic link) or `0o160000` (submodule). Other permission bits are
+   * not stored.
+   */
   mode: number
+  /** User ID of the file's owner. */
   uid: number
+  /** Group ID of the file's owner. */
   gid: number
+  /** Size in bytes, cut to 32 bits: wrong for files of 4 GiB or more. */
   fileSize: number
+  /** ID(SHA1) of the staged blob. For a submodule, ID of its commit. */
   id: string
+  /**
+   * Bit field. `(flags & 0x3000) >> 12` is the conflict stage: 0 normal, 1 ancestor,
+   * 2 ours, 3 theirs. `0x8000` is set by `git update-index --assume-unchanged`.
+   */
   flags: number
+  /**
+   * Bit field. `0x4000` is set by `git update-index --skip-worktree` and `0x2000` by
+   * `git add --intent-to-add`.
+   */
   flagsExtended: number
   /**
    * The path of this index entry as a byte vector. Regardless of the
@@ -8826,7 +8890,7 @@ export declare function parseConfigI32(value: string): number
  * ```
  *
  * @param {string} value - Input value.
- * @returns Parsed i64 value.
+ * @returns Parsed i64 value. Rounded when beyond `Number.MAX_SAFE_INTEGER`.
  */
 export declare function parseConfigI64(value: string): number
 
@@ -9439,21 +9503,21 @@ export interface SignatureTimeOptions {
 /**
  * Type of an SSH host key.
  *
- * - `rsa` : `ssh-rsa`.
- * - `dss` : `ssh-dss`.
- * - `ecdsa256` : `ecdsa-sha2-nistp256`.
- * - `ecdsa384` : `ecdsa-sha2-nistp384`.
- * - `ecdsa521` : `ecdsa-sha2-nistp521`.
- * - `ed25519` : `ssh-ed25519`.
- * - `unknown` : A type libgit2 does not know.
+ * - `Rsa` : `ssh-rsa`.
+ * - `Dss` : `ssh-dss`.
+ * - `Ecdsa256` : `ecdsa-sha2-nistp256`.
+ * - `Ecdsa384` : `ecdsa-sha2-nistp384`.
+ * - `Ecdsa521` : `ecdsa-sha2-nistp521`.
+ * - `Ed25519` : `ssh-ed25519`.
+ * - `Unknown` : A type libgit2 does not know.
  */
-export type SshHostKeyType =  'rsa'|
-'dss'|
-'ecdsa256'|
-'ecdsa384'|
-'ecdsa521'|
-'ed25519'|
-'unknown';
+export type SshHostKeyType =  'Rsa'|
+'Dss'|
+'Ecdsa256'|
+'Ecdsa384'|
+'Ecdsa521'|
+'Ed25519'|
+'Unknown';
 
 /**
  * Options for applying a stash.
@@ -9535,20 +9599,52 @@ export interface StashSaveOptions {
   keepIndex?: boolean
 }
 
+/**
+ * State of one path. `index*` fields compare `HEAD` with the index (staged changes),
+ * `wt*` fields compare the index with the working directory (changes not staged).
+ * Several can be `true` at once, for example for a file edited again after staging.
+ */
 export interface Status {
+  /** The file is unchanged: every other field is `false`. */
   current: boolean
+  /** Staged as a new file: in the index, not in `HEAD`. */
   indexNew: boolean
+  /** Staged with different content or a different executable bit than in `HEAD`. */
   indexModified: boolean
+  /** Staged as deleted: in `HEAD`, not in the index. */
   indexDeleted: boolean
+  /**
+   * Staged under a new path. Only set with `renamesHeadToIndex`; without it, a rename
+   * is one `indexDeleted` entry and one `indexNew` entry.
+   */
   indexRenamed: boolean
+  /** Staged as a different type than in `HEAD`, such as a file replaced by a symbolic link. */
   indexTypechange: boolean
+  /** Untracked: in the working directory, not in the index. */
   wtNew: boolean
+  /** Changed in the working directory since it was staged or committed. */
   wtModified: boolean
+  /** In the index, missing from the working directory. */
   wtDeleted: boolean
+  /**
+   * Different type in the working directory than in the index, such as a file replaced
+   * by a symbolic link.
+   */
   wtTypechange: boolean
+  /**
+   * Moved in the working directory without staging. Only set with
+   * `renamesIndexToWorkdir`; without it, a rename is one `wtDeleted` entry and one
+   * `wtNew` entry.
+   */
   wtRenamed: boolean
+  /**
+   * File information (`stat`) could not be read. Only set with `includeUnreadable`. Lacking
+   * read permission on the file itself does not set it.
+   */
   wtUnreadable: boolean
+  /** Untracked and matched by an ignore rule. */
   ignored: boolean
+  /** Has an unresolved merge conflict in the index. */
   conflicted: boolean
 }
 
@@ -9648,13 +9744,16 @@ export interface StatusOptions {
    */
   updateIndex?: boolean
   /**
-   * Report files that cannot be read, as `wtUnreadable`, instead of skipping them.
+   * Report files whose information (`stat`) cannot be read, as `wtUnreadable`, instead
+   * of skipping them. This does not cover files that only lack read permission: if the
+   * content of one has to be compared, the call throws.
    * Cannot be combined with `includeUnreadableAsUntracked`.
    * Default: `false`.
    */
   includeUnreadable?: boolean
   /**
-   * Report files that cannot be read as untracked (`wtNew`) instead of skipping them.
+   * Report files whose information (`stat`) cannot be read as untracked (`wtNew`)
+   * instead of skipping them.
    * Cannot be combined with `includeUnreadable`.
    * Default: `false`.
    */

@@ -427,17 +427,17 @@ fn callback_error(code: git2::ErrorCode, message: impl AsRef<str>) -> git2::Erro
   git2::Error::new(code, git2::ErrorClass::Callback, message)
 }
 
-#[napi(string_enum = "camelCase")]
+#[napi(string_enum)]
 #[derive(Copy, Clone)]
 /// Type of an SSH host key.
 ///
-/// - `rsa` : `ssh-rsa`.
-/// - `dss` : `ssh-dss`.
-/// - `ecdsa256` : `ecdsa-sha2-nistp256`.
-/// - `ecdsa384` : `ecdsa-sha2-nistp384`.
-/// - `ecdsa521` : `ecdsa-sha2-nistp521`.
-/// - `ed25519` : `ssh-ed25519`.
-/// - `unknown` : A type libgit2 does not know.
+/// - `Rsa` : `ssh-rsa`.
+/// - `Dss` : `ssh-dss`.
+/// - `Ecdsa256` : `ecdsa-sha2-nistp256`.
+/// - `Ecdsa384` : `ecdsa-sha2-nistp384`.
+/// - `Ecdsa521` : `ecdsa-sha2-nistp521`.
+/// - `Ed25519` : `ssh-ed25519`.
+/// - `Unknown` : A type libgit2 does not know.
 pub enum SshHostKeyType {
   Rsa,
   Dss,
@@ -462,11 +462,11 @@ impl From<git2::cert::SshHostKeyType> for SshHostKeyType {
   }
 }
 
-#[napi(discriminant = "type", discriminant_case = "camelCase", object_from_js = false)]
+#[napi(discriminant = "type", object_from_js = false)]
 /// Certificate or host key the remote presented, passed to a certificate check callback.
 ///
-/// - `x509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
-/// - `hostkey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
+/// - `X509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
+/// - `HostKey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
 ///   transport provides them.
 // One value is built per connection and handed straight to JavaScript, so its size does not matter.
 #[allow(clippy::large_enum_variant)]
@@ -474,12 +474,12 @@ pub enum Certificate {
   X509 {
     data: Uint8Array,
   },
-  Hostkey {
-    hostkey_type: Option<SshHostKeyType>,
+  HostKey {
+    host_key_type: Option<SshHostKeyType>,
     md5: Option<Uint8Array>,
     sha1: Option<Uint8Array>,
     sha256: Option<Uint8Array>,
-    hostkey: Option<Uint8Array>,
+    host_key: Option<Uint8Array>,
   },
 }
 
@@ -490,13 +490,13 @@ impl Certificate {
         data: Uint8Array::from(x509.data()),
       });
     }
-    let hostkey = cert.as_hostkey()?;
-    Some(Self::Hostkey {
-      hostkey_type: hostkey.hostkey_type().map(SshHostKeyType::from),
-      md5: hostkey.hash_md5().map(|x| Uint8Array::from(&x[..])),
-      sha1: hostkey.hash_sha1().map(|x| Uint8Array::from(&x[..])),
-      sha256: hostkey.hash_sha256().map(|x| Uint8Array::from(&x[..])),
-      hostkey: hostkey.hostkey().map(Uint8Array::from),
+    let host_key = cert.as_hostkey()?;
+    Some(Self::HostKey {
+      host_key_type: host_key.hostkey_type().map(SshHostKeyType::from),
+      md5: host_key.hash_md5().map(|x| Uint8Array::from(&x[..])),
+      sha1: host_key.hash_sha1().map(|x| Uint8Array::from(&x[..])),
+      sha256: host_key.hash_sha256().map(|x| Uint8Array::from(&x[..])),
+      host_key: host_key.hostkey().map(Uint8Array::from),
     })
   }
 }
