@@ -24,9 +24,9 @@ class Index {
     <p class="param-description">Options for remove all matching index entry.</p>
     <ul class="param-ul">
       <li class="param-li">
-        <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number</span>
+        <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number | &#39;skip&#39; | &#39;stop&#39; | null | void</span>
         <br>
-        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the index immediately before it is removed. Return 0 to remove the item, &gt; 0 to skip the item, and &lt; 0 to abort the scan.</p>
+        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the index immediately before it is removed. Return nothing, <code>null</code> or <code>0</code> to remove the item, <code>&#39;skip&#39;</code> or a positive number to skip it, and <code>&#39;stop&#39;</code> to end the scan before it. A negative number ends the scan by throwing an error. Either way, items that were already handled stay changed in the index. Any other value throws a <code>TypeError</code>.</p>
       </li>
     </ul>
   </li>

@@ -39,9 +39,9 @@ class Index {
         <p class="param-description">Files that are ignored will be skipped (unlike <code>addPath</code>). If a file is already tracked in the index, then it will be updated even if it is ignored. Pass the <code>force</code> flag to skip the checking of ignore rules.</p>
       </li>
       <li class="param-li">
-        <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number</span>
+        <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number | &#39;skip&#39; | &#39;stop&#39; | null | void</span>
         <br>
-        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the working directory immediately before it is added to / updated in the index. Returning zero will add the item to the index, greater than zero will skip the item, and less than zero will abort the scan an return an error to the caller.</p>
+        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the working directory immediately before it is added to / updated in the index. Return nothing, <code>null</code> or <code>0</code> to add the item, <code>&#39;skip&#39;</code> or a positive number to skip it, and <code>&#39;stop&#39;</code> to end the scan before it. A negative number ends the scan by throwing an error. Either way, items that were already handled stay changed in the index. Any other value throws a <code>TypeError</code>.</p>
       </li>
     </ul>
   </li>

@@ -3,12 +3,32 @@ use napi::{check_status, sys, Env, Error, JsValue, Status, ValueType};
 use std::ffi::CString;
 use std::ptr;
 
-/// Return value that makes libgit2 stop a traversal.
+/// Return values that libgit2 traversals act on.
+const PROCEED: i32 = 0;
+const SKIP: i32 = 1;
 const ABORT: i32 = -1;
 
 enum Failure {
   Thrown(sys::napi_value),
   Napi(Error),
+}
+
+enum Returned {
+  Nothing,
+  Boolean(bool),
+  Number(f64),
+  String(String),
+  Other(ValueType),
+}
+
+/// Keeps the sign of a fraction, which a plain cast would turn into zero.
+#[expect(clippy::cast_possible_truncation, reason = "a cast from f64 saturates")]
+fn to_code(number: f64) -> i32 {
+  if number < 0.0 {
+    number.floor() as i32
+  } else {
+    number.ceil() as i32
+  }
 }
 
 impl From<Error> for Failure {
@@ -30,6 +50,7 @@ pub(crate) struct SyncCallback {
   env: sys::napi_env,
   callback: sys::napi_value,
   failure: Option<Failure>,
+  stopped: bool,
 }
 
 impl SyncCallback {
@@ -41,34 +62,54 @@ impl SyncCallback {
       env: env.raw(),
       callback: callback.raw(),
       failure: None,
+      stopped: false,
     }
   }
 
-  /// Calls the function and returns its integer result, or a negative number,
-  /// which aborts the traversal, when it threw or did not return a number.
+  /// Calls the function and returns what libgit2 expects from a traversal that
+  /// can skip items: zero to proceed, positive to skip, negative to abort.
+  ///
+  /// The function may return nothing, a number, `'skip'` or `'stop'`. Anything
+  /// else, like a throw, aborts and is reported by `check()`.
   pub(crate) fn call_for_number(&mut self, args: impl JsValuesTupleIntoVec) -> i32 {
-    let result = self.try_call(args).and_then(|value| self.to_number(value));
+    let result = self.try_call(args).and_then(|value| match self.classify(value)? {
+      Returned::Nothing => Ok(PROCEED),
+      Returned::Number(number) if !number.is_nan() => Ok(to_code(number)),
+      Returned::String(text) if text == "skip" => Ok(SKIP),
+      Returned::String(text) if text == "stop" => {
+        self.stopped = true;
+        Ok(ABORT)
+      }
+      other => Err(self.unexpected("nothing, a number, 'skip' or 'stop'", other)?),
+    });
     self.record(result).unwrap_or(ABORT)
   }
 
-  /// Calls the function and returns whether to continue: `false` when it threw
-  /// or returned anything but `true`.
+  /// Calls the function and returns whether to continue, for traversals that
+  /// have nothing to skip.
+  ///
+  /// The function may return nothing, a boolean or `'stop'`. Anything else, like
+  /// a throw, stops and is reported by `check()`.
   pub(crate) fn call_for_continue(&mut self, args: impl JsValuesTupleIntoVec) -> bool {
-    let result = self.try_call(args);
-    self
-      .record(result)
-      .is_some_and(|value| unsafe { bool::from_napi_value(self.env, value) }.unwrap_or(false))
+    let result = self.try_call(args).and_then(|value| match self.classify(value)? {
+      Returned::Nothing => Ok(true),
+      Returned::Boolean(proceed) => Ok(proceed),
+      Returned::String(text) if text == "stop" => Ok(false),
+      other => Err(self.unexpected("nothing, a boolean or 'stop'", other)?),
+    });
+    self.record(result).unwrap_or(false)
   }
 
   /// Throws what went wrong in the function, if anything, ahead of the libgit2
-  /// call's own result.
-  pub(crate) fn check<T>(self, result: Result<T, git2::Error>) -> crate::Result<T> {
+  /// call's own result. The error libgit2 reports for `'stop'` is dropped.
+  pub(crate) fn check(self, result: Result<(), git2::Error>) -> crate::Result<()> {
     match self.failure {
       Some(Failure::Thrown(value)) => {
         check_status!(unsafe { sys::napi_throw(self.env, value) })?;
         Err(Error::from_status(Status::PendingException).into())
       }
       Some(Failure::Napi(err)) => Err(err.into()),
+      None if self.stopped => Ok(()),
       None => Ok(result?),
     }
   }
@@ -101,14 +142,27 @@ impl SyncCallback {
     Ok(returned)
   }
 
-  fn to_number(&self, value: sys::napi_value) -> Result<i32, Failure> {
+  fn classify(&self, value: sys::napi_value) -> Result<Returned, Failure> {
     let mut value_type = sys::ValueType::napi_undefined;
     check_status!(unsafe { sys::napi_typeof(self.env, value, &mut value_type) })?;
-    if value_type == sys::ValueType::napi_number {
-      return Ok(unsafe { i32::from_napi_value(self.env, value) }?);
-    }
-    let returned = ValueType::from(value_type).to_string().to_lowercase();
-    Err(self.type_error(&format!("callback must return a number, but returned {returned}"))?)
+    Ok(match ValueType::from(value_type) {
+      ValueType::Undefined | ValueType::Null => Returned::Nothing,
+      ValueType::Boolean => Returned::Boolean(unsafe { bool::from_napi_value(self.env, value) }?),
+      ValueType::Number => Returned::Number(unsafe { f64::from_napi_value(self.env, value) }?),
+      ValueType::String => Returned::String(unsafe { String::from_napi_value(self.env, value) }?),
+      other => Returned::Other(other),
+    })
+  }
+
+  fn unexpected(&self, expected: &str, returned: Returned) -> Result<Failure, Error> {
+    let returned = match returned {
+      Returned::Nothing => "nothing".to_string(),
+      Returned::Boolean(value) => value.to_string(),
+      Returned::Number(value) => value.to_string(),
+      Returned::String(value) => format!("{value:?}"),
+      Returned::Other(value_type) => value_type.to_string().to_lowercase(),
+    };
+    self.type_error(&format!("callback must return {expected}, but returned {returned}"))
   }
 
   fn type_error(&self, message: &str) -> Result<Failure, Error> {

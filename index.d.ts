@@ -5274,6 +5274,9 @@ export declare class Repository {
   /**
    * Get a list with all the tags in the repository.
    *
+   * Tags whose name is not valid utf8 are left out, and so are tags that do not resolve to an
+   * object id, such as a symbolic reference to a missing tag.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -5289,16 +5292,20 @@ export declare class Repository {
    * Iterate over all tags calling `callback` on each.
    * The callback is provided the tag id and name.
    *
+   * Like `tagNames()`, this leaves out tags whose name is not valid utf8 and tags that do not
+   * resolve to an object id, such as a symbolic reference to a missing tag.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
    * class Repository {
-   *   tagForeach(callback: (oid: string, name: string) => boolean): void;
+   *   tagForeach(callback: (oid: string, name: string) => boolean | 'stop' | null | void): void;
    * }
    * ```
    *
-   * @param {(oid: string, name: string) => boolean} callback - If you wish to stop iteration,
-   * return `false` in the callback.
+   * @param {(oid: string, name: string) => boolean | 'stop' | null | void} callback - Return
+   * nothing, `null` or `true` to continue, and `'stop'` or `false` to stop the iteration. Any other value
+   * throws a `TypeError`.
    *
    * @example
    * ```ts
@@ -5308,7 +5315,6 @@ export declare class Repository {
    * const tags = [];
    * repo.tagForeach((sha, name) => {
    *   tags.push([name, sha]);
-   *   return true;
    * });
    *
    * console.log(tags);
@@ -5317,7 +5323,7 @@ export declare class Repository {
    * //  ['567aa5c6b219312dc7758ab88ebb7a1e5d36d26b', 'refs/tags/v2']]
    * ```
    */
-  tagForeach(callback: (oid: string, name: string) => boolean): void
+  tagForeach(callback: (oid: string, name: string) => boolean | 'stop' | null | void): void
   /**
    * Delete an existing tag reference.
    *
@@ -6673,20 +6679,20 @@ export declare class Tree {
    * @signature
    * ```ts
    * class Tree {
-   *   walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number): void;
+   *   walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void): void;
    * }
    * ```
    *
    * @param {TreeWalkMode} mode - A indicator of whether a tree walk should be performed
    * in pre-order or post-order.
    *
-   * @param {(entry: TreeEntry) => number} callback - The callback function will be run on
-   * each node of the tree that's walked. The return code of this function will determine
-   * how the walk continues.
-   * `libgit2` requires that the callback be an integer, where 0 indicates a successful visit,
-   * 1 skips the node, and -1 aborts the traversal completely.
+   * @param {(entry: TreeEntry) => number | 'skip' | 'stop' | null | void} callback - The callback function will be run on
+   * each node of the tree that's walked. Return nothing, `null` or `0` to continue, `'skip'` or a positive
+   * number to not descend into the entry, and `'stop'` to end the walk. A negative number ends the
+   * walk by throwing an error. Skipping has no effect in post-order, where the entries below a tree
+   * are visited before the tree itself. Any other value throws a `TypeError`.
    */
-  walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number): void
+  walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void): void
   /**
    * Lookup a tree entry by SHA value.
    *
@@ -8353,11 +8359,13 @@ export interface IndexAddAllOptions {
   /**
    * If you provide a callback function, it will be invoked on each matching
    * item in the working directory immediately before it is added to /
-   * updated in the index. Returning zero will add the item to the index,
-   * greater than zero will skip the item, and less than zero will abort the
-   * scan an return an error to the caller.
+   * updated in the index. Return nothing, `null` or `0` to add the item, `'skip'` or
+   * a positive number to skip it, and `'stop'` to end the scan before it. A
+   * negative number ends the scan by throwing an error. Either way, items
+   * that were already handled stay changed in the index. Any other value
+   * throws a `TypeError`.
    */
-  onMatch?: (args: IndexOnMatchCallbackArgs) => number
+  onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }
 
 /**
@@ -8423,10 +8431,13 @@ export interface IndexOnMatchCallbackArgs {
 export interface IndexRemoveAllOptions {
   /**
    * If you provide a callback function, it will be invoked on each matching
-   * item in the index immediately before it is removed. Return 0 to remove
-   * the item, > 0 to skip the item, and < 0 to abort the scan.
+   * item in the index immediately before it is removed. Return nothing, `null` or `0`
+   * to remove the item, `'skip'` or a positive number to skip it, and `'stop'`
+   * to end the scan before it. A negative number ends the scan by throwing an
+   * error. Either way, items that were already handled stay changed in the
+   * index. Any other value throws a `TypeError`.
    */
-  onMatch?: (args: IndexOnMatchCallbackArgs) => number
+  onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }
 
 export interface IndexRemoveOptions {
@@ -8450,10 +8461,13 @@ export interface IndexUpdateAllOptions {
   /**
    * If you provide a callback function, it will be invoked on each matching
    * item in the index immediately before it is updated (either refreshed or
-   * removed depending on working directory state). Return 0 to proceed with
-   * updating the item, > 0 to skip the item, and < 0 to abort the scan.
+   * removed depending on working directory state). Return nothing, `null` or `0` to
+   * update the item, `'skip'` or a positive number to skip it, and `'stop'` to
+   * end the scan before it. A negative number ends the scan by throwing an
+   * error. Either way, items that were already handled stay changed in the
+   * index. Any other value throws a `TypeError`.
    */
-  onMatch?: (args: IndexOnMatchCallbackArgs) => number
+  onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }
 
 /**
