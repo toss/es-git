@@ -152,13 +152,15 @@ pub struct IndexAddAllOptions {
   /// already in the index. If this check fails, the function will return
   /// an error.
   pub check_pathspec: Option<bool>,
-  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number")]
+  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void")]
   /// If you provide a callback function, it will be invoked on each matching
   /// item in the working directory immediately before it is added to /
-  /// updated in the index. Returning zero will add the item to the index,
-  /// greater than zero will skip the item, and less than zero will abort the
-  /// scan an return an error to the caller.
-  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, i32>>,
+  /// updated in the index. Return nothing, `null` or `0` to add the item, `'skip'` or
+  /// a positive number to skip it, and `'stop'` to end the scan before it. A
+  /// negative number ends the scan by throwing an error. Either way, items
+  /// that were already handled stay changed in the index. Any other value
+  /// throws a `TypeError`.
+  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
 impl IndexAddAllOptions {
@@ -212,21 +214,27 @@ pub struct IndexRemoveOptions {
 
 #[napi(object)]
 pub struct IndexRemoveAllOptions {
-  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number")]
+  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void")]
   /// If you provide a callback function, it will be invoked on each matching
-  /// item in the index immediately before it is removed. Return 0 to remove
-  /// the item, > 0 to skip the item, and < 0 to abort the scan.
-  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, i32>>,
+  /// item in the index immediately before it is removed. Return nothing, `null` or `0`
+  /// to remove the item, `'skip'` or a positive number to skip it, and `'stop'`
+  /// to end the scan before it. A negative number ends the scan by throwing an
+  /// error. Either way, items that were already handled stay changed in the
+  /// index. Any other value throws a `TypeError`.
+  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
 #[napi(object)]
 pub struct IndexUpdateAllOptions {
-  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number")]
+  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void")]
   /// If you provide a callback function, it will be invoked on each matching
   /// item in the index immediately before it is updated (either refreshed or
-  /// removed depending on working directory state). Return 0 to proceed with
-  /// updating the item, > 0 to skip the item, and < 0 to abort the scan.
-  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, i32>>,
+  /// removed depending on working directory state). Return nothing, `null` or `0` to
+  /// update the item, `'skip'` or a positive number to skip it, and `'stop'` to
+  /// end the scan before it. A negative number ends the scan by throwing an
+  /// error. Either way, items that were already handled stay changed in the
+  /// index. Any other value throws a `TypeError`.
+  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
 #[napi]

@@ -6,7 +6,7 @@ Traverse the entries in a tree and its subtrees in post or pre-order.
 
 ```ts
 class Tree {
-  walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number): void;
+  walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void): void;
 }
 ```
 
@@ -20,8 +20,8 @@ class Tree {
     <p class="param-description">- <code>PreOrder</code> : Runs the traversal in pre-order.<br>- <code>PostOrder</code> : Runs the traversal in post-order.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">callback</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">(entry: TreeEntry) =&gt; number</span>
+    <span class="param-name">callback</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">(entry: TreeEntry) =&gt; number | &#39;skip&#39; | &#39;stop&#39; | null | void</span>
     <br>
-    <p class="param-description">The callback function will be run on each node of the tree that&#39;s walked. The return code of this function will determine how the walk continues. <code>libgit2</code> requires that the callback be an integer, where 0 indicates a successful visit, 1 skips the node, and -1 aborts the traversal completely.</p>
+    <p class="param-description">The callback function will be run on each node of the tree that&#39;s walked. Return nothing, <code>null</code> or <code>0</code> to continue, <code>&#39;skip&#39;</code> or a positive number to not descend into the entry, and <code>&#39;stop&#39;</code> to end the walk. A negative number ends the walk by throwing an error. Skipping has no effect in post-order, where the entries below a tree are visited before the tree itself. Any other value throws a <code>TypeError</code>.</p>
   </li>
 </ul>

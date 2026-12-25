@@ -2,6 +2,8 @@
 
 Get a list with all the tags in the repository.
 
+Tags whose name is not valid utf8 are left out, and so are tags that do not resolve to an object id, such as a symbolic reference to a missing tag.
+
 ## Signature
 
 ```ts

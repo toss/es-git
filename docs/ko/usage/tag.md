@@ -18,18 +18,19 @@ console.log(tagNames); // ["v0", "v1", "v2"]
 const tags = [];
 repo.tagForeach((sha, name) => {
   tags.push([sha, name]);
-  return true;
 });
 console.log(tags);
 // [['aa0040546ed22b8bb33f3bd621e8d10ed849b02c', 'refs/tags/v0'],
 //  ['674e3327707fcf32a348ecfc0cb6b93e57398b8c', 'refs/tags/v1'],
 //  ['567aa5c6b219312dc7758ab88ebb7a1e5d36d26b', 'refs/tags/v2']]
 
-// 순회를 멈추고 싶다면 콜백에서 false를 반환하세요.
+// 순회를 멈추고 싶다면 콜백에서 'stop'을 반환하세요.
 const v0to1Tags = [];
 repo.tagForeach((sha, name) => {
   v0to1Tags.push([sha, name]);
-  return name !== 'refs/tags/v1';
+  if (name === 'refs/tags/v1') {
+    return 'stop';
+  }
 });
 console.log(v0to1Tags);
 // [['aa0040546ed22b8bb33f3bd621e8d10ed849b02c', 'refs/tags/v0'],

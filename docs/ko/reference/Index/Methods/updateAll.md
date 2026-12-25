@@ -26,9 +26,9 @@ class Index {
     <p class="param-description">인덱스 항목을 업데이트하는데 사용할 옵션이에요.</p>
     <ul class="param-ul">
       <li class="param-li">
-        <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number</span>
+        <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number | &#39;skip&#39; | &#39;stop&#39; | null | void</span>
         <br>
-        <p class="param-description">콜백 함수를 제공하면, 작업 디렉터리에서 일치하는 각 항목을 <code>index</code>에 추가하거나 업데이트하기 직전에 실행돼요. 콜백이 <code>0</code>을 반환하면 해당 항목이 <code>index</code>에 추가되고, <code>0</code>보다 큰 값을 반환하면 건너뛰며, <code>0</code>보다 작은 값을 반환하면 스캔을 중단하고 에러를 반환해요.</p>
+        <p class="param-description">콜백 함수를 제공하면, <code>index</code>에서 일치하는 각 항목을 업데이트하기 직전에(작업 디렉터리 상태에 따라 갱신하거나 제거해요) 실행돼요. 아무것도 반환하지 않거나 <code>null</code> 또는 <code>0</code>을 반환하면 해당 항목이 업데이트되고, <code>&#39;skip&#39;</code> 또는 양수를 반환하면 건너뛰며, <code>&#39;stop&#39;</code>을 반환하면 해당 항목을 처리하지 않고 스캔을 끝내요. 음수를 반환하면 스캔을 중단하고 에러가 발생해요. 어느 경우든 이미 처리한 항목의 변경은 <code>index</code>에 남아요. 그 외의 값을 반환하면 <code>TypeError</code>가 발생해요.</p>
       </li>
     </ul>
   </li>

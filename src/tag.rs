@@ -6,6 +6,36 @@ use crate::util::share_owner;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
+const TAG_PREFIX: &str = "refs/tags/";
+
+/// Lists the object id and the name without `refs/tags/` of the tags that match
+/// `pattern`, or of all tags when it is empty.
+///
+/// libgit2's own tag listing ends at a tag that does not resolve, without
+/// reporting it. This leaves out such tags and tags whose name is not valid
+/// utf8, and yields any other error.
+fn resolvable_tags<'repo>(
+  repo: &'repo git2::Repository,
+  pattern: &str,
+) -> crate::Result<impl Iterator<Item = crate::Result<(git2::Oid, String)>> + 'repo> {
+  let pattern = if pattern.is_empty() { "*" } else { pattern };
+  // libgit2 opens the directory a glob names before its first special character. The backslash
+  // ends that part, so `pattern` is only ever matched against names, never used as a path.
+  let references = repo.references_glob(&format!(r"refs/tags\/{pattern}"))?;
+  Ok(references.filter_map(|reference| {
+    let reference = match reference {
+      Ok(reference) => reference,
+      Err(e) => return Some(Err(e.into())),
+    };
+    let name = std::str::from_utf8(reference.name_bytes()).ok()?;
+    match repo.refname_to_id(name) {
+      Ok(oid) => Some(Ok((oid, name.strip_prefix(TAG_PREFIX)?.to_string()))),
+      Err(e) if e.code() == git2::ErrorCode::NotFound || e.class() == git2::ErrorClass::Reference => None,
+      Err(e) => Some(Err(e.into())),
+    }
+  }))
+}
+
 #[napi]
 /// Determine whether a tag name is valid, meaning that (when prefixed with refs/tags/) that
 /// it is a valid reference name, and that any additional tag name restrictions are imposed
@@ -249,6 +279,9 @@ impl Repository {
   #[napi]
   /// Get a list with all the tags in the repository.
   ///
+  /// Tags whose name is not valid utf8 are left out, and so are tags that do not resolve to an
+  /// object id, such as a symbolic reference to a missing tag.
+  ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
@@ -259,29 +292,30 @@ impl Repository {
   ///
   /// @param {string} [pattern] - An optional fnmatch pattern can also be specified.
   pub fn tag_names(&self, pattern: Option<String>) -> crate::Result<Vec<String>> {
-    let names = self
-      .inner
-      .tag_names(pattern.as_deref())?
-      .iter()
-      .filter_map(|x| x.map(|x| x.to_string()))
-      .collect::<Vec<_>>();
+    let names = resolvable_tags(&self.inner, pattern.as_deref().unwrap_or_default())?
+      .map(|tag| tag.map(|(_, name)| name))
+      .collect::<crate::Result<Vec<_>>>()?;
     Ok(names)
   }
 
-  #[napi(ts_args_type = "callback: (oid: string, name: string) => boolean")]
+  #[napi(ts_args_type = "callback: (oid: string, name: string) => boolean | 'stop' | null | void")]
   /// Iterate over all tags calling `callback` on each.
   /// The callback is provided the tag id and name.
+  ///
+  /// Like `tagNames()`, this leaves out tags whose name is not valid utf8 and tags that do not
+  /// resolve to an object id, such as a symbolic reference to a missing tag.
   ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
   /// class Repository {
-  ///   tagForeach(callback: (oid: string, name: string) => boolean): void;
+  ///   tagForeach(callback: (oid: string, name: string) => boolean | 'stop' | null | void): void;
   /// }
   /// ```
   ///
-  /// @param {(oid: string, name: string) => boolean} callback - If you wish to stop iteration,
-  /// return `false` in the callback.
+  /// @param {(oid: string, name: string) => boolean | 'stop' | null | void} callback - Return
+  /// nothing, `null` or `true` to continue, and `'stop'` or `false` to stop the iteration. Any other value
+  /// throws a `TypeError`.
   ///
   /// @example
   /// ```ts
@@ -291,7 +325,6 @@ impl Repository {
   /// const tags = [];
   /// repo.tagForeach((sha, name) => {
   ///   tags.push([name, sha]);
-  ///   return true;
   /// });
   ///
   /// console.log(tags);
@@ -299,18 +332,15 @@ impl Repository {
   /// //  ['674e3327707fcf32a348ecfc0cb6b93e57398b8c', 'refs/tags/v1'],
   /// //  ['567aa5c6b219312dc7758ab88ebb7a1e5d36d26b', 'refs/tags/v2']]
   /// ```
-  pub fn tag_foreach(&self, env: Env, callback: Function<FnArgs<(String, String)>, bool>) -> crate::Result<()> {
+  pub fn tag_foreach(&self, env: Env, callback: Function<FnArgs<(String, String)>, Unknown>) -> crate::Result<()> {
     let mut callback = SyncCallback::new(env, &callback);
-    let result = self.inner.tag_foreach(|oid, name| {
-      let oid = oid.to_string();
-      let name = std::str::from_utf8(name).ok().map(|x| x.to_string());
-      if let Some(name) = name {
-        callback.call_for_continue(FnArgs::from((oid, name)))
-      } else {
-        false
+    for tag in resolvable_tags(&self.inner, "")? {
+      let (oid, name) = tag?;
+      if !callback.call_for_continue(FnArgs::from((oid.to_string(), format!("{TAG_PREFIX}{name}")))) {
+        break;
       }
-    });
-    callback.check(result)
+    }
+    callback.check(Ok(()))
   }
 
   #[napi]

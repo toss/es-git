@@ -125,26 +125,31 @@ impl Tree {
     Ok(TreeIter { inner })
   }
 
-  #[napi(ts_args_type = "mode: TreeWalkMode, callback: (entry: TreeEntry) => number")]
+  #[napi(ts_args_type = "mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void")]
   /// Traverse the entries in a tree and its subtrees in post or pre-order.
   ///
   /// @category Tree/Methods
   /// @signature
   /// ```ts
   /// class Tree {
-  ///   walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number): void;
+  ///   walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void): void;
   /// }
   /// ```
   ///
   /// @param {TreeWalkMode} mode - A indicator of whether a tree walk should be performed
   /// in pre-order or post-order.
   ///
-  /// @param {(entry: TreeEntry) => number} callback - The callback function will be run on
-  /// each node of the tree that's walked. The return code of this function will determine
-  /// how the walk continues.
-  /// `libgit2` requires that the callback be an integer, where 0 indicates a successful visit,
-  /// 1 skips the node, and -1 aborts the traversal completely.
-  pub fn walk(&self, env: Env, mode: TreeWalkMode, callback: Function<'static, TreeEntry, i32>) -> crate::Result<()> {
+  /// @param {(entry: TreeEntry) => number | 'skip' | 'stop' | null | void} callback - The callback function will be run on
+  /// each node of the tree that's walked. Return nothing, `null` or `0` to continue, `'skip'` or a positive
+  /// number to not descend into the entry, and `'stop'` to end the walk. A negative number ends the
+  /// walk by throwing an error. Skipping has no effect in post-order, where the entries below a tree
+  /// are visited before the tree itself. Any other value throws a `TypeError`.
+  pub fn walk(
+    &self,
+    env: Env,
+    mode: TreeWalkMode,
+    callback: Function<'static, TreeEntry, Unknown>,
+  ) -> crate::Result<()> {
     let mut callback = SyncCallback::new(env, &callback);
     let result = self
       .inner
