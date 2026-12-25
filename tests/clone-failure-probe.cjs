@@ -147,7 +147,7 @@ async function main() {
   const { dir, run, retry } = await cases[name](await listen());
   const error = await run().then(
     () => null,
-    e => e.message
+    e => ({ message: e.message, errorClass: e.errorClass })
   );
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : null;
   const retried = await retry().catch(e => e.message);

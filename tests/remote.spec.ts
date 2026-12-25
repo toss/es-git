@@ -27,7 +27,9 @@ describe('remote', () => {
     const remote = repo.getRemote('origin');
     expect(remote.name()).toEqual('origin');
     expect(remote.url()).toEqual('https://github.com/seokju-na/dummy-repo');
-    expect(() => repo.getRemote('not_exists')).toThrowError(/libgit2 error: remote 'not_exists' does not exist/);
+    expect(() => repo.getRemote('not_exists')).toThrowError(
+      expect.objectContaining({ code: 'NotFound', errorClass: 'Config' })
+    );
   });
 
   it('create remote', async () => {

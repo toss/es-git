@@ -127,12 +127,12 @@ impl Task for PullTask {
     Ok(output)
   }
 
-  fn reject(&mut self, _env: Env, err: Error) -> Result<Self::JsValue> {
+  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
     if !self.started {
-      return Err(err);
+      return Err(crate::error::reject(env, err));
     }
     match self.reload_index() {
-      Ok(()) => Err(err),
+      Ok(()) => Err(crate::error::reject(env, err)),
       Err(reload) => Err(Error::new(
         err.status,
         format!("{}; the index could not be re-read: {}", err.reason, reload.reason),
@@ -260,6 +260,10 @@ fn git(e: git2::Error) -> Error {
 
 fn pull_error(message: String) -> Error {
   Error::new(Status::GenericFailure, format!("pull: {message}"))
+}
+
+fn invalid_option(message: String) -> Error {
+  Error::new(Status::InvalidArg, format!("pull: {message}"))
 }
 
 /// The pull works on the index file, so changes that exist only in this handle's index would be lost.
@@ -421,7 +425,9 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
     merge_options: None,
   });
   if merge_options.as_ref().and_then(|x| x.fail_on_conflict) == Some(true) {
-    return Err(pull_error("`mergeOptions.failOnConflict` is not supported".to_string()));
+    return Err(invalid_option(
+      "`mergeOptions.failOnConflict` is not supported".to_string(),
+    ));
   }
   if let Some(payload) = &signature {
     git2::Signature::try_from(payload.clone())?;
@@ -606,6 +612,9 @@ fn resolve_upstream(
   remote: Option<String>,
   branch: Option<String>,
 ) -> Result<Upstream> {
+  if let Some(remote) = &remote {
+    ensure_remote_name(remote)?;
+  }
   let Some(branch_name) = head.branch_name() else {
     let (Some(remote), Some(branch)) = (remote, branch) else {
       return Err(pull_error(
@@ -640,18 +649,23 @@ fn resolve_upstream(
   Upstream::new(remote, &branch)
 }
 
+fn ensure_remote_name(remote: &str) -> Result<()> {
+  if remote.contains('\0') || !git2::Remote::is_valid_name(remote) {
+    return Err(invalid_option(format!("'{remote}' is not a valid remote name")));
+  }
+  Ok(())
+}
+
 impl Upstream {
   fn new(remote: String, branch: &str) -> Result<Self> {
-    if remote.contains('\0') || !git2::Remote::is_valid_name(&remote) {
-      return Err(pull_error(format!("'{remote}' is not a valid remote name")));
-    }
+    ensure_remote_name(&remote)?;
     let merge_ref = if branch.starts_with("refs/") {
       branch.to_string()
     } else {
       format!("refs/heads/{branch}")
     };
     if merge_ref.contains('\0') || !git2::Reference::is_valid_name(&merge_ref) {
-      return Err(pull_error(format!("'{branch}' is not a valid branch name")));
+      return Err(invalid_option(format!("'{branch}' is not a valid branch name")));
     }
     Ok(Self { remote, merge_ref })
   }

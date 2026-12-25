@@ -44,5 +44,15 @@ pub mod tree;
 pub(crate) mod util;
 pub mod worktree;
 
+use napi::bindgen_prelude::{Env, Object};
+use napi_derive::napi;
+
 pub use error::Error;
 pub type Result<T> = std::result::Result<T, Error>;
+
+// napi-rs runs only one `module_exports` hook per addon, so this one calls every module that needs it.
+#[napi(module_exports)]
+pub fn init_exports(mut exports: Object, env: Env) -> napi::Result<()> {
+  error::register_error_classes(&mut exports, env)?;
+  iterable::define_iterable_classes(&exports, env)
+}

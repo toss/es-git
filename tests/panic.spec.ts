@@ -77,12 +77,12 @@ describe('calls that git2 panics on', () => {
   });
 
   it.each([
-    ['statusesGet', 'a method', 'unknown mode'],
-    ['diffDeltasIterator', 'an iterator', 'unknown mode'],
-    ['pushCallback', 'a callback of an async operation', 'Utf8Error'],
-  ])('%s turns a panic in %s into an error', async (name, _, message) => {
+    ['statusesGet', 'a method', 'GenericFailure', 'unknown mode'],
+    ['diffDeltasIterator', 'an iterator', 'GenericFailure', 'unknown mode'],
+    ['pushCallback', 'a callback of an async operation', 'GenericError', 'Utf8Error'],
+  ])('%s turns a panic in %s into an error', async (name, _, code, message) => {
     expect(await runProbe(name)).toEqual({
-      code: 'GenericFailure',
+      code,
       message: expect.stringContaining(message),
       head: true,
     });
@@ -129,7 +129,7 @@ describe('calls that end the process inside libgit2 or napi-rs', () => {
     ['a path that is not UTF-8', 'submodulesWithStraySectionAndSharedNonUtf8Path', "'l\uFFFD'"],
   ])('submodules rejects %s that two sections share, next to a section that is not a submodule', async (_, name, path) => {
     expect(await runProbe(name)).toEqual({
-      code: 'GenericFailure',
+      code: 'GenericError',
       message: expect.stringContaining(`duplicated submodule path ${path}`),
       head: true,
     });

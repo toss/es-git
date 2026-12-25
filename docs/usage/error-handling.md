@@ -1,0 +1,133 @@
+# Error Handling
+
+## GitError
+
+Every failure reported by libgit2 is thrown as a `GitError`, both from synchronous methods and from promises
+returned by asynchronous ones (`openRepository()`, `cloneRepository()`, `Remote.fetch()`, `Remote.push()`,
+submodule operations and so on).
+
+`GitError` extends `Error`, so `message` and `stack` work as usual. Use `code` to decide what to do, and test for the
+error with [`isGitError()`](../reference/Error/isGitError.md) or `instanceof GitError`.
+
+```ts
+import { GitError, isGitError, openRepository } from 'es-git';
+
+const repo = await openRepository('/path/to/repo');
+
+try {
+  repo.head();
+} catch (e) {
+  if (isGitError(e) && e.code === 'UnbornBranch') {
+    console.log('No commits yet');
+  } else {
+    throw e;
+  }
+}
+
+try {
+  await repo.getRemote('origin').push(['refs/heads/main:refs/heads/main']);
+} catch (e) {
+  if (e instanceof GitError && e.code === 'NotFastForward') {
+    console.log('Pull first');
+  } else {
+    throw e;
+  }
+}
+```
+
+| Property     | Type            | Description                                                                       |
+| ------------ | --------------- | --------------------------------------------------------------------------------- |
+| `name`       | `'GitError'`    | Always `'GitError'`.                                                              |
+| `message`    | `string`        | libgit2's own message, e.g. `reference 'refs/heads/main' not found`.              |
+| `code`       | `GitErrorCode`  | What went wrong. See the table below.                                            |
+| `errorClass` | `GitErrorClass` | The libgit2 subsystem the error came from, e.g. `'Reference'`, `'Odb'`, `'Net'`. |
+| `rawCode`    | `number`        | libgit2's numeric error code (`git_error_code`), e.g. `-3`.                       |
+| `rawClass`   | `number`        | libgit2's numeric error class (`git_error_t`), e.g. `4`.                          |
+
+## Error Codes
+
+`GitErrorCode` mirrors libgit2's `git_error_code`.
+
+| `code`              | Meaning                                                 |
+| ------------------- | ------------------------------------------------------- |
+| `'GenericError'`    | Generic error. Check `errorClass` and `message`.        |
+| `'NotFound'`        | Requested object could not be found.                    |
+| `'Exists'`          | Object exists preventing operation.                     |
+| `'Ambiguous'`       | More than one object matches.                           |
+| `'BufSize'`         | Output buffer too short to hold data.                   |
+| `'User'`            | User-generated error.                                   |
+| `'BareRepo'`        | Operation not allowed on bare repository.               |
+| `'UnbornBranch'`    | HEAD refers to branch with no commits.                  |
+| `'Unmerged'`        | Merge in progress prevented operation.                  |
+| `'NotFastForward'`  | Reference was not fast-forwardable.                     |
+| `'InvalidSpec'`     | Name/ref spec was not in a valid format.                |
+| `'Conflict'`        | Checkout conflicts prevented operation.                 |
+| `'Locked'`          | Lock file prevented operation.                          |
+| `'Modified'`        | Reference value does not match expected.                |
+| `'Auth'`            | Authentication error.                                   |
+| `'Certificate'`     | Server certificate is invalid.                          |
+| `'Applied'`         | Patch/merge has already been applied.                   |
+| `'Peel'`            | The requested peel operation is not possible.           |
+| `'Eof'`             | Unexpected EOF.                                         |
+| `'Invalid'`         | Invalid operation or input.                             |
+| `'Uncommitted'`     | Uncommitted changes in index prevented operation.       |
+| `'Directory'`       | Operation was not valid for a directory.                |
+| `'MergeConflict'`   | A merge conflict exists and cannot continue.            |
+| `'HashsumMismatch'` | Hashsum mismatch in object.                             |
+| `'IndexDirty'`      | Unsaved changes in the index would be overwritten.      |
+| `'ApplyFail'`       | Patch application failed.                               |
+| `'Owner'`           | The object is not owned by the current user.            |
+| `'Timeout'`         | Timeout.                                                |
+| `'Unchanged'`       | There were no changes.                                  |
+| `'NotSupported'`    | An option is not supported.                             |
+| `'ReadOnly'`        | The subject is read-only.                               |
+
+`GitErrorClass` mirrors libgit2's `git_error_t`: `'None'`, `'NoMemory'`, `'Os'`, `'Invalid'`, `'Reference'`,
+`'Zlib'`, `'Repository'`, `'Config'`, `'Regex'`, `'Odb'`, `'Index'`, `'Object'`, `'Net'`, `'Tag'`, `'Tree'`,
+`'Indexer'`, `'Ssl'`, `'Submodule'`, `'Thread'`, `'Stash'`, `'Checkout'`, `'FetchHead'`, `'Merge'`, `'Ssh'`,
+`'Filter'`, `'Revert'`, `'Callback'`, `'CherryPick'`, `'Describe'`, `'Rebase'`, `'Filesystem'`, `'Patch'`,
+`'Worktree'`, `'Sha1'` and `'Http'`.
+
+## Other Errors
+
+Errors raised by es-git itself, not by libgit2, are plain `Error`s. `isGitError()` returns `false` for them, and
+each has a stable string `code`.
+
+| `code`                | When                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `'InvalidArg'`        | An argument was rejected by es-git, e.g. an invalid signature field or index.         |
+| `'StringExpected'`, … | An argument has the wrong JavaScript type. These codes come from napi-rs.             |
+| `'InvalidUtf8'`       | Data read from the repository, such as a commit message, is not valid UTF-8.          |
+| `'InvalidTime'`       | A timestamp stored in the repository cannot be represented as a `Date`.               |
+| `'SignatureNotFound'` | No signature was given and none is configured (`user.name` and `user.email`).        |
+| `'GenericFailure'`    | Any other failure inside es-git.                                                      |
+
+An asynchronous operation cancelled with an `AbortSignal` before it starts rejects with an `Error` whose `name` is
+`'AbortError'` and `code` is `'Cancelled'`.
+
+## Migrating From Message Parsing
+
+Before, every error had `code: 'GenericFailure'` and a message such as
+`libgit2 error: reference 'refs/heads/main' not found; class=Reference (4); code=NotFound (-3)`, so the only way to
+tell errors apart was to parse the message. The message is now libgit2's text alone, and the kind of error is in
+`code` and `errorClass`.
+
+```ts
+// Before
+try {
+  repo.getReference('refs/heads/main');
+} catch (e) {
+  if (e instanceof Error && /code=NotFound/.test(e.message)) {
+    // ...
+  }
+}
+
+// After
+try {
+  repo.getReference('refs/heads/main');
+} catch (e) {
+  if (isGitError(e) && e.code === 'NotFound') {
+    // ...
+  }
+}
+```

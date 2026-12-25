@@ -1,7 +1,7 @@
 import { createHash, X509Certificate } from 'node:crypto';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { type CertificateCheckArgs, cloneRepository, openRepository } from '../index';
+import { type CertificateCheckArgs, cloneRepository, isGitError, openRepository } from '../index';
 import { useFixture } from './fixtures';
 import { createGitHttpsServer, createSelfSignedCertificate, hasGitHttpBackend } from './http-server';
 import { createSshServer } from './ssh-server';
@@ -44,11 +44,11 @@ describe.skipIf(tls == null)('certificate check callback (needs openssl and git 
   it('accepts a self-signed certificate only when the callback returns true', async () => {
     const { head, url } = await serveOverHttps();
     // SecureTransport and OpenSSL report class Ssl; WinHTTP reports class Http with code Certificate.
-    const untrusted = /class=Ssl|code=Certificate/;
-    await expect(cloneRepository(url, await makeTmpDir('clone'))).rejects.toThrow(untrusted);
+    const untrusted = (e: unknown) => isGitError(e) && (e.errorClass === 'Ssl' || e.code === 'Certificate');
+    await expect(cloneRepository(url, await makeTmpDir('clone'))).rejects.toSatisfy(untrusted);
     await expect(
       cloneRepository(url, await makeTmpDir('clone'), { fetch: { callbacks: { certificateCheck: () => undefined } } })
-    ).rejects.toThrow(untrusted);
+    ).rejects.toSatisfy(untrusted);
 
     for (const certificateCheck of [() => true, async () => true]) {
       const repo = await cloneRepository(url, await makeTmpDir('clone'), {
