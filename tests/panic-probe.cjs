@@ -116,6 +116,14 @@ const cases = {
   revertCheckoutPath: ({ repo, head }) => repo.revert(head, { checkoutOptions: { path: NUL } }),
   rebaseNotesRef: ({ repo }) => repo.rebase(null, null, null, { rewriteNotesRef: NUL }),
   rebaseCheckoutPath: ({ repo }) => repo.openRebase({ checkoutOptions: { path: NUL } }),
+  describeNotACommit: ({ repo, tree }) =>
+    [tree.id(), repo.index().getByPath('file.txt').id].map(id => {
+      try {
+        return repo.getObject(id).describe();
+      } catch (e) {
+        return e.message;
+      }
+    }),
   describePattern: ({ repo }) => repo.describe({ pattern: NUL }),
   describeDirtySuffix: ({ repo }) => repo.describe({ showCommitOidAsFallback: true }).format({ dirtySuffix: NUL }),
   diffOldPrefix: ({ repo }) => repo.diffIndexToWorkdir(null, { oldPrefix: NUL }),
