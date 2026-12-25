@@ -28,6 +28,7 @@ describe('AbortSignal', () => {
       openRepository: () => openRepository(source, null, signal),
       discoverRepository: () => discoverRepository(source, signal),
       cloneRepository: () => cloneRepository(source, path.join(tmp, 'clone'), null, signal),
+      pull: () => repo.pull({ remote: 'origin', branch: 'main' }, signal),
       fetch: () => remote.fetch([], null, signal),
       push: () => remote.push(['refs/heads/main'], null, signal),
       prune: () => remote.prune(null, signal),

@@ -5,6 +5,7 @@ The calls in this table return a promise. Everything else runs synchronously and
 | Returns a promise | |
 | --- | --- |
 | Functions | `openRepository()`, `initRepository()`, `cloneRepository()`, `discoverRepository()` |
+| `Repository` | `pull()` |
 | `Remote` | `fetch()`, `push()`, `prune()`, `defaultBranch()` |
 | `Submodule` | `init()`, `repoInit()`, `open()`, `reload()`, `sync()`, `update()`, `clone()` |
 

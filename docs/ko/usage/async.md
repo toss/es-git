@@ -5,6 +5,7 @@
 | 프로미스를 반환하는 것 | |
 | --- | --- |
 | 함수 | `openRepository()`, `initRepository()`, `cloneRepository()`, `discoverRepository()` |
+| `Repository` | `pull()` |
 | `Remote` | `fetch()`, `push()`, `prune()`, `defaultBranch()` |
 | `Submodule` | `init()`, `repoInit()`, `open()`, `reload()`, `sync()`, `update()`, `clone()` |
 
