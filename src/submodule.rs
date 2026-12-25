@@ -747,7 +747,7 @@ pub(crate) fn update_submodule(
       let url = configured_url(repo, submodule, &name, init).map_err(crate::Error::from)?;
       fetch_like_clone(&mut fetch_options, options);
       existing
-        .map_or_else(|| create_repository(submodule, &path), Ok)
+        .map_or_else(|| create_repository(repo, submodule, &path), Ok)
         .and_then(|submodule_repo| update_first(&submodule_repo, &url, target, &mut fetch_options, checkout, options))
     }
   };
@@ -765,12 +765,20 @@ fn is_half_created(repo: &git2::Repository, submodule: &git2::Submodule<'_>, pat
   };
   let linked = path.join(link.trim_start_matches("gitdir:").trim());
   let is_ours = matches!((linked.canonicalize(), expected.canonicalize()), (Ok(x), Ok(y)) if x == y);
-  is_ours && !expected.join("HEAD").exists()
+  is_ours && matches!(expected.join("HEAD").try_exists(), Ok(false))
 }
 
-fn create_repository(submodule: &mut git2::Submodule<'_>, path: &Path) -> GitResult<git2::Repository> {
+fn create_repository(
+  repo: &git2::Repository,
+  submodule: &mut git2::Submodule<'_>,
+  path: &Path,
+) -> GitResult<git2::Repository> {
   // libgit2 cannot link the repository to a directory that does not exist.
   std::fs::create_dir_all(path).map_err(io_error)?;
+  // On Windows the link is a hidden file, which libgit2 cannot write again.
+  if is_half_created(repo, submodule, path) {
+    std::fs::remove_file(path.join(".git")).map_err(io_error)?;
+  }
   let repo = submodule.repo_init(true)?;
   std::fs::write(repo.path().join(UNFINISHED_MARKER), "").map_err(io_error)?;
   Ok(repo)
