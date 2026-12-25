@@ -2,7 +2,7 @@ use crate::abort::{AbortSignal, AsyncTask};
 use crate::error::PullConflictCode;
 use crate::merge::MergeOptions;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
-use crate::repository::Repository;
+use crate::repository::{Repository, RepositoryLocation};
 use crate::signature::{configured_signature, SignaturePayload};
 use git2::{ErrorCode, Oid};
 use napi::bindgen_prelude::*;
@@ -88,8 +88,7 @@ pub struct PullResult {
 
 pub struct PullTask {
   repo: Reference<Repository>,
-  gitdir: PathBuf,
-  workdir: Option<PathBuf>,
+  location: RepositoryLocation,
   options: Option<PullOptions>,
   /// Problems that only the handle `pull()` was called on can show. `compute` opens its own.
   precheck: Result<()>,
@@ -116,10 +115,7 @@ impl Task for PullTask {
   fn compute(&mut self) -> Result<Self::Output> {
     std::mem::replace(&mut self.precheck, Ok(()))?;
     self.started = true;
-    let repo = git2::Repository::open(&self.gitdir).map_err(git)?;
-    if let Some(workdir) = &self.workdir {
-      repo.set_workdir(workdir, false).map_err(git)?;
-    }
+    let repo = self.location.open().map_err(git)?;
     pull(&repo, self.options.take())
   }
 
@@ -241,8 +237,7 @@ impl Repository {
   ) -> Result<AsyncTask<PullTask>> {
     Ok(AsyncTask::with_optional_signal(
       PullTask {
-        gitdir: self.inner.path().to_path_buf(),
-        workdir: self.inner.workdir().map(Path::to_path_buf),
+        location: RepositoryLocation::of(&self.inner, self.from_env),
         precheck: self.ensure_reopenable().and_then(|()| ensure_index_saved(&self.inner)),
         started: false,
         repo: this,

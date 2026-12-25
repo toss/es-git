@@ -558,6 +558,37 @@ impl Repository {
   }
 }
 
+/// Where a repository is, for work on another thread: libgit2 lets only one thread at a time use a repository's
+/// index and submodules, so that thread opens its own handle.
+pub(crate) struct RepositoryLocation {
+  gitdir: PathBuf,
+  workdir: Option<PathBuf>,
+  from_env: bool,
+}
+
+impl RepositoryLocation {
+  pub(crate) fn of(repo: &git2::Repository, from_env: bool) -> Self {
+    Self {
+      gitdir: repo.path().to_path_buf(),
+      workdir: repo.workdir().map(Path::to_path_buf),
+      from_env,
+    }
+  }
+
+  pub(crate) fn open(&self) -> std::result::Result<git2::Repository, git2::Error> {
+    let repo = if self.from_env {
+      let flags = git2::RepositoryOpenFlags::FROM_ENV | git2::RepositoryOpenFlags::NO_SEARCH;
+      git2::Repository::open_ext(&self.gitdir, flags, std::iter::empty::<&Path>())?
+    } else {
+      git2::Repository::open(&self.gitdir)?
+    };
+    if let Some(workdir) = &self.workdir {
+      repo.set_workdir(workdir, false)?;
+    }
+    Ok(repo)
+  }
+}
+
 fn update_submodules(repo: &git2::Repository) -> crate::Result<()> {
   fn add_subrepos(repo: &git2::Repository, list: &mut Vec<git2::Repository>) -> crate::Result<()> {
     for mut subm in crate::submodule_list::submodules(repo)? {
