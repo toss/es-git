@@ -8,5 +8,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["consumer.ts"]
+  "include": ["consumer.ts", "package-name.ts"]
 }

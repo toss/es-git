@@ -9,7 +9,7 @@ We welcome contribution from everyone in the community. All communications in th
 
 You can contribute to es-git via:
 
-- Improving our [docs](https://es-git.slash.page)
+- Improving our [docs](https://es-git.dev)
 - [Reporting a bug in our issues tab](https://github.com/toss/es-git/issues/new/choose)
 - [Requesting a new feature or package](https://github.com/toss/es-git/issues/new/choose)
 - [Having a look at our issue list](https://github.com/toss/es-git/issues) to see what's to be fixed
@@ -59,7 +59,7 @@ just docs
 ### Generated Files
 
 `index.js` and `index.d.ts` are written by the build, but they are committed to the repository:
-`index.js` is the package entry point, and the [reference documentation](https://es-git.slash.page)
+`index.js` is the package entry point, and the [reference documentation](https://es-git.dev)
 is generated from `index.d.ts`.
 
 If you change the public API on the Rust side, run `just build` and commit the result together with

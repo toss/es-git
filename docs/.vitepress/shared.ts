@@ -91,14 +91,14 @@ export const shared = defineConfig({
       'meta',
       {
         property: 'og:image',
-        content: 'https://es-git.slash.page/og.png',
+        content: 'https://es-git.dev/og.png',
       },
     ],
     [
       'meta',
       {
         name: 'twitter:image',
-        content: 'https://es-git.slash.page/og.png',
+        content: 'https://es-git.dev/og.png',
       },
     ],
     [
