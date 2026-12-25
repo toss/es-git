@@ -1,5 +1,6 @@
 #![deny(clippy::all)]
 #![allow(clippy::len_without_is_empty)]
+pub(crate) mod abort;
 pub mod annotated_commit;
 pub mod apply;
 pub mod attr;

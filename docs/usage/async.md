@@ -39,16 +39,14 @@ Calls that return a promise do their work on Node.js's thread pool, which `fs` a
 
 ## Cancelling with an AbortSignal
 
-Every function that returns a promise takes an `AbortSignal` as its last argument. **It only cancels a call that is still waiting for a thread.** Such a call does nothing, and its promise rejects with an error named `AbortError`.
+Every function that returns a promise takes an `AbortSignal` as its last argument. **It only cancels a call that has not started its work.** Such a call does nothing, and its promise rejects:
+
+- with `signal.reason`, if the signal was already aborted when you passed it.
+- with an error named `AbortError`, if the call was waiting for a thread when you aborted.
 
 Once the work has started, aborting the signal has no effect. A fetch keeps downloading and updates its references, and its promise resolves as usual.
 
-Two more cases have no effect:
-
-- The signal was already aborted when you passed it. Call `signal.throwIfAborted()` first.
-- The signal was passed to an earlier call that has finished. Use a new signal for each call.
-
-es-git also sets the signal's `onabort` property. To listen for the event yourself, use `addEventListener('abort', ...)`.
+You can pass the same signal to several calls.
 
 ### Stopping a Running Fetch or Clone
 
