@@ -4167,8 +4167,13 @@ export declare class Repository {
    * (`pull.ff`, `branch.<name>.rebase`, `pull.rebase`); with none of them set, only a
    * fast-forward is allowed.
    *
-   * A fast-forward never overwrites local changes: when the checkout would, it throws
-   * before the branch is moved. On a merge conflict, `MERGE_HEAD` and the conflicts in the
+   * A pull never overwrites local changes: when it would, it throws before the branch is moved.
+   * Like in git, a merge requires that nothing is staged, and ignored files are not protected: if
+   * the pull writes a file at the same path, it replaces the ignored one, also when a rebase
+   * replays a commit that stopped tracking the file. A pull that would have to delete a directory with untracked or ignored files in it, or a submodule that is
+   * checked out, throws instead.
+   *
+   * On a merge conflict, `MERGE_HEAD` and the conflicts in the
    * index are left in place. On a rebase conflict, the rebase is left in progress so it can be
    * continued with `openRebase()` or aborted. A rebase requires a clean working tree and
    * index, and only replays local commits: the fork point is computed from the reflog of the
@@ -4176,7 +4181,11 @@ export declare class Repository {
    *
    * The work runs on a worker thread with its own handle to the repository; do not use
    * this repository from JavaScript until the returned promise settles. The index of this
-   * `Repository` is re-read when it settles.
+   * `Repository` is re-read when it settles, so save changes to it with `Index.write()` first:
+   * `pull()` throws if it finds unsaved ones. It cannot find them if another process has written
+   * the index file in the meantime, and they are lost. With `index.skipHash` set, `pull()` also
+   * throws if another process has written the index file since this `Repository` read it; call
+   * `Index.read(true)` first.
    *
    * @category Repository/Methods
    * @signature
@@ -4199,10 +4208,14 @@ export declare class Repository {
    * `remote` or `branch` is missing, the current branch has no upstream, `branch` is not a valid
    * branch name, `mergeOptions.failOnConflict` is `true`, `pull.rebase` is `merges` or
    * `interactive`, the fetch fails, the branches have diverged with the `FfOnly` strategy, a
-   * rebase is requested with uncommitted changes, a fast-forward would overwrite local changes,
-   * or a signature is needed and none is configured.
+   * rebase is requested with uncommitted changes, a merge is needed and something is staged or
+   * the histories have no common ancestor, local changes would be overwritten, a file that needs an
+   * update is read-only, a conflict cannot be written because `<path>.lock` exists (such as
+   * `Gemfile.lock` for `Gemfile`), the index is locked or has unsaved changes, HEAD or its branch changes during the fetch, the repository was opened with
+   * `fromEnv`, or a signature is needed and none is configured.
    * @throws Throws after something changed when a later step fails; nothing is rolled back and
-   * the message says what is left: a rebase that stops with an error is still in progress, and a
+   * the message says what is left: a rebase that stops with an error is still in progress and
+   * should be aborted, a checkout that fails halfway leaves some files changed, and a
    * merge whose commit cannot be created leaves `MERGE_HEAD` and the merged index in place.
    *
    * @example

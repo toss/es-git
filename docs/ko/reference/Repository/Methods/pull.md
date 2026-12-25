@@ -6,13 +6,20 @@
 반영 방식은 git 설정(`pull.ff`, `branch.<name>.rebase`, `pull.rebase`)을 따르고, 아무것도 설정되어 있지 않으면
 fast-forward만 허용해요.
 
-fast-forward는 로컬 변경사항을 덮어쓰지 않아요. 체크아웃이 변경사항을 덮어써야 한다면 브랜치를 옮기기 전에 에러를 던져요.
+`pull()`은 로컬 변경사항을 덮어쓰지 않아요. 덮어써야 한다면 브랜치를 옮기기 전에 에러를 던져요. git과 마찬가지로 머지할 때는
+스테이징된 변경사항이 없어야 하고, 무시된(ignored) 파일은 보호하지 않아요. pull이 같은 경로에 파일을 쓰면
+무시된 파일을 대체하고, 파일 추적을 중단한 커밋을 리베이스가 다시 적용할 때도 마찬가지예요. 단, 추적하지 않거나 무시된 파일이 들어 있는 디렉터리나
+체크아웃된 서브모듈을 지워야 한다면 에러를 던져요.
+
 머지가 충돌하면 `MERGE_HEAD`와 인덱스의 충돌을 그대로 남겨요. 리베이스가 충돌하면 리베이스를 진행 중인 상태로 남겨서
 `openRebase()`로 이어가거나 중단할 수 있어요. 리베이스는 작업 트리와 인덱스가 깨끗해야 하고, 로컬 커밋만 다시 적용해요.
 리모트 추적 브랜치의 reflog로 분기 지점(fork point)을 계산하기 때문에, 업스트림이 다시 쓰거나 버린 커밋은 다시 적용하지 않아요.
 
 작업은 리포지토리를 따로 연 워커 스레드에서 실행돼요. 반환된 Promise가 끝나기 전에는 JavaScript에서 이 리포지토리를 사용하지 마세요.
-Promise가 끝나면 이 `Repository`의 인덱스를 다시 읽어요.
+Promise가 끝나면 이 `Repository`의 인덱스를 다시 읽으므로, 인덱스를 변경했다면 먼저 `Index.write()`로 저장하세요. 저장하지 않은
+변경사항이 있으면 `pull()`이 에러를 던져요. 단, 그사이 다른 프로세스가 인덱스 파일을 썼다면 저장하지 않은 변경사항을 찾지
+못하고, 그 변경사항은 사라져요. `index.skipHash`를 설정했다면, 이 `Repository`가 인덱스를 읽은 뒤에 다른 프로세스가 인덱스 파일을
+썼을 때도 `pull()`이 에러를 던져요. 이때는 먼저 `Index.read(true)`를 호출하세요.
 
 ## 시그니처
 
@@ -324,12 +331,12 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">다음 경우에는 로컬 브랜치를 바꾸지 않고 에러를 던져요. bare 리포지토리인 경우, 다른 작업(머지, 리베이스 등)이 진행 중인 경우, 인덱스에 충돌이 있는 경우,<br>HEAD가 분리되어 있는데 <code>remote</code>나 <code>branch</code>가 없는 경우, 현재 브랜치에 업스트림이 없는 경우, <code>branch</code>가 올바른 브랜치 이름이 아닌 경우,<br><code>mergeOptions.failOnConflict</code>가 <code>true</code>인 경우, <code>pull.rebase</code>가 <code>merges</code>나 <code>interactive</code>인 경우, fetch에 실패한 경우,<br><code>FfOnly</code> 방식에서 브랜치가 갈라진 경우, 커밋하지 않은 변경사항이 있는데 리베이스하려는 경우, fast-forward가 로컬 변경사항을 덮어써야 하는 경우,<br>서명이 필요한데 설정된 서명이 없는 경우예요.</p>
+    <p class="param-description">다음 경우에는 로컬 브랜치를 바꾸지 않고 에러를 던져요. bare 리포지토리인 경우, 다른 작업(머지, 리베이스 등)이 진행 중인 경우, 인덱스에 충돌이 있는 경우,<br>HEAD가 분리되어 있는데 <code>remote</code>나 <code>branch</code>가 없는 경우, 현재 브랜치에 업스트림이 없는 경우, <code>branch</code>가 올바른 브랜치 이름이 아닌 경우,<br><code>mergeOptions.failOnConflict</code>가 <code>true</code>인 경우, <code>pull.rebase</code>가 <code>merges</code>나 <code>interactive</code>인 경우, fetch에 실패한 경우,<br><code>FfOnly</code> 방식에서 브랜치가 갈라진 경우, 커밋하지 않은 변경사항이 있는데 리베이스하려는 경우, 머지해야 하는데 스테이징된 변경사항이 있거나 공통 조상이 없는 경우,<br>로컬 변경사항을 덮어써야 하는 경우, 바꿔야 할 파일이 읽기 전용인 경우,<br><code>&lt;path&gt;.lock</code> 파일이 있어서 충돌을 쓸 수 없는 경우(예: <code>Gemfile</code>의 <code>Gemfile.lock</code>), 인덱스가 잠겨 있거나 인덱스에 저장하지 않은 변경사항이 있는 경우, fetch하는 동안 HEAD나 브랜치가 바뀐 경우,<br><code>fromEnv</code>로 연 리포지토리인 경우, 서명이 필요한데 설정된 서명이 없는 경우예요.</p>
   </li>
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">무언가 바뀐 뒤 이후 단계에서 실패하면 에러를 던지지만 되돌리지는 않아요. 무엇이 남았는지는 에러 메시지에 적혀 있어요.<br>에러로 멈춘 리베이스는 진행 중인 상태로 남고, 머지 커밋을 만들지 못한 머지는 <code>MERGE_HEAD</code>와 머지된 인덱스를 남겨요.</p>
+    <p class="param-description">무언가 바뀐 뒤 이후 단계에서 실패하면 에러를 던지지만 되돌리지는 않아요. 무엇이 남았는지는 에러 메시지에 적혀 있어요.<br>에러로 멈춘 리베이스는 진행 중인 상태로 남으므로 중단해야 하고, 도중에 실패한 체크아웃은 일부 파일이 바뀐 채로 남아요. 머지 커밋을 만들지 못한 머지는 <code>MERGE_HEAD</code>와 머지된 인덱스를 남겨요.</p>
   </li>
 </ul>
 

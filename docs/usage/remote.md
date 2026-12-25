@@ -109,8 +109,9 @@ if (result.status === 'Conflict') {
 }
 ```
 
-`pull()` never overwrites local changes. A fast-forward that would overwrite them throws before the branch is moved, and
-a rebase requires a clean working tree and index.
+`pull()` never overwrites local changes; it throws before the branch is moved. A merge requires that nothing is staged,
+and a rebase requires a clean working tree and index. As in git, ignored files are not protected: if the pull writes
+a file at the same path, it replaces the ignored one, also when a rebase replays a commit that stopped tracking the file.
 
 ## Pushing to a Remote
 

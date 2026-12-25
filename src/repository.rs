@@ -248,6 +248,8 @@ pub struct ExtractedSignature {
 /// This class corresponds to a git repository in libgit2.
 pub struct Repository {
   pub(crate) inner: git2::Repository,
+  /// Opened with `fromEnv`, so another handle to the same path may use other files and config.
+  pub(crate) from_env: bool,
 }
 
 #[napi]
@@ -599,7 +601,7 @@ impl Task for InitRepositoryTask {
       git2::Repository::init(&self.path)
     }
     .map_err(crate::Error::from)?;
-    Ok(Repository { inner })
+    Ok(Repository { inner, from_env: false })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -669,7 +671,10 @@ impl Task for OpenRepositoryTask {
     let flags = options.flags();
     let ceiling_dirs = options.ceiling_dirs.to_owned().unwrap_or_default();
     let inner = git2::Repository::open_ext(&self.path, flags, ceiling_dirs).map_err(crate::Error::from)?;
-    Ok(Repository { inner })
+    Ok(Repository {
+      inner,
+      from_env: options.from_env == Some(true),
+    })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -735,7 +740,7 @@ impl Task for DiscoverRepositoryTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let inner = git2::Repository::discover(&self.path).map_err(crate::Error::from)?;
-    Ok(Repository { inner })
+    Ok(Repository { inner, from_env: false })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -801,7 +806,7 @@ impl Task for CloneRepositoryTask {
     if recursive {
       update_submodules(&inner)?;
     }
-    Ok(Repository { inner })
+    Ok(Repository { inner, from_env: false })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -942,5 +947,8 @@ pub fn clone_repository(
 /// ```
 pub fn open_repository_from_worktree(worktree: &Worktree) -> crate::Result<Repository> {
   let git2_repository: git2::Repository = git2::Repository::open_from_worktree(&worktree.inner)?;
-  Ok(Repository { inner: git2_repository })
+  Ok(Repository {
+    inner: git2_repository,
+    from_env: false,
+  })
 }
