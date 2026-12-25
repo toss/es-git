@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { cloneRepository, initRepository, openRepository } from '../index';
+import { cloneRepository, initRepository, openRepository, type Remote } from '../index';
 import { isTarget } from './env';
 import { useFixture } from './fixtures';
 import { makeTmpDir } from './tmp';
@@ -58,6 +58,47 @@ describe('remote', () => {
     const remote = repo.getRemote('origin');
     const branch = await remote.defaultBranch();
     expect(branch).toEqual('refs/heads/main');
+  });
+
+  it('runs several operations on one remote at the same time', async () => {
+    const sourcePath = await useFixture('commits');
+    const head = (await openRepository(sourcePath)).head().target()!;
+
+    for (let round = 0; round < 20; round += 1) {
+      const repo = await initRepository(await makeTmpDir('concurrent'));
+      const remote = repo.createRemote('origin', sourcePath);
+      // One fetch only: libgit2 fails parallel fetches into a repository on their shared lock files.
+      const [, ...branches] = await Promise.all([
+        remote.fetch(['+refs/heads/main:refs/remotes/origin/fetched']),
+        remote.defaultBranch(),
+        remote.defaultBranch(),
+        remote.defaultBranch(),
+      ]);
+      expect(branches).toEqual(Array(3).fill('refs/heads/main'));
+      expect(repo.findReference('refs/remotes/origin/fetched')?.target()).toEqual(head);
+    }
+  });
+
+  it.each([
+    ['fetch', (remote: Remote) => remote.fetch([])],
+    ['defaultBranch', (remote: Remote) => remote.defaultBranch()],
+    ['a failed fetch', (remote: Remote) => expect(remote.fetch([':::'])).rejects.toThrow()],
+  ])('prune removes tracking references the remote no longer has after %s', async (_, connect) => {
+    const sourcePath = await useFixture('commits');
+    const source = await openRepository(sourcePath);
+    source.createBranch('gone', source.getCommit(source.head().target()!));
+    const repo = await initRepository(await makeTmpDir('prune'));
+    await repo.createRemote('origin', sourcePath).fetch([]);
+    expect(repo.findReference('refs/remotes/origin/gone')).not.toBeNull();
+
+    source.getReference('refs/heads/gone').delete();
+    const remote = repo.getRemote('origin');
+    await remote.defaultBranch();
+    await connect(remote);
+    await remote.prune();
+
+    expect(repo.findReference('refs/remotes/origin/gone')).toBeNull();
+    expect(repo.findReference('refs/remotes/origin/main')).not.toBeNull();
   });
 
   it('push remote to local bare repository', async () => {

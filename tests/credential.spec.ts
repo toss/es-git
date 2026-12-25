@@ -288,7 +288,8 @@ describe.skipIf(!hasGitHttpBackend)('credential over authenticated HTTP', () => 
   it('waits for a credential from a promise', async () => {
     const { head, url } = await serveBareRepository();
     const credential = vi.fn(async () => {
-      await new Promise(resolve => setTimeout(resolve, 50));
+      // The waiting thread checks every 100 ms whether JavaScript is still running.
+      await new Promise(resolve => setTimeout(resolve, 500));
       return { type: 'Plain' as const, ...auth };
     });
     const repo = await cloneRepository(url, await makeTmpDir('clone'), { fetch: { credential } });
