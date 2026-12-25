@@ -18,7 +18,7 @@ class StashEntry {
   <li class="param-li param-li-root">
     <span class="param-type">string | null</span>
     <br>
-    <p class="param-description">스태시 메시지, 또는 사용할 수 없는 경우 null.</p>
+    <p class="param-description">스태시 메시지, 또는 사용할 수 없는 경우 null. 올바른 UTF-8이 아닌 바이트는 U+FFFD로 바뀌어요.</p>
   </li>
 </ul>
 

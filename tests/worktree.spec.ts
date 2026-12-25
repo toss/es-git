@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openRepository, openRepositoryFromWorktree, openWorktreeFromRepository, type Repository } from '../index';
+import {
+  openRepository,
+  openRepositoryFromWorktree,
+  openWorktreeFromRepository,
+  type Repository,
+  type Worktree,
+} from '../index';
 import { useFixture } from './fixtures';
 import { makeTmpDir } from './tmp';
 
@@ -125,6 +131,20 @@ describe('worktree', () => {
     const lockStatus = worktree.isLocked();
     expect(lockStatus.status).toBe('Locked');
     expect(lockStatus.reason).toBeUndefined();
+  });
+
+  it.each([
+    ['worktree', (_: Repository, created: Worktree) => created],
+    ['findWorktree', (repo: Repository) => repo.findWorktree('test')],
+    [
+      'openWorktreeFromRepository',
+      (_: Repository, created: Worktree) => openWorktreeFromRepository(openRepositoryFromWorktree(created)),
+    ],
+  ] as const)('replaces invalid utf8 in the lock reason of a worktree from %s', async (_, open) => {
+    const created = repo.worktree('test', path.join(baseWorktreePath, 'test-dir'));
+    const worktree = open(repo, created);
+    await fs.writeFile(path.join(repo.path(), 'worktrees', 'test', 'locked'), Buffer.from('a\xffb', 'latin1'));
+    expect(worktree.isLocked()).toEqual({ status: 'Locked', reason: 'a\uFFFDb' });
   });
 
   it('validate worktree', async () => {

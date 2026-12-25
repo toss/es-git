@@ -1125,6 +1125,7 @@ export declare class Describe {
    *
    * @param {DescribeFormatOptions} [options] - Options for formatting describe.
    * @returns Formatted string for this describe.
+   * @throws Throws error if the name of the described tag or branch is not valid utf8.
    */
   format(options?: DescribeFormatOptions | undefined | null): string
 }
@@ -5876,7 +5877,8 @@ export declare class StashEntry {
    * }
    * ```
    *
-   * @returns {string | null} The stash message, or null if not available.
+   * @returns {string | null} The stash message, or null if not available. Bytes that are not valid
+   * utf8 are replaced with U+FFFD.
    *
    * @example
    * ```ts
@@ -10149,7 +10151,7 @@ export interface WorktreeAddOptions {
 export interface WorktreeLockStatus {
   /** Worktree is Unlocked */
   status: WorktreeLockStatusType
-  /** Worktree is locked with the optional message */
+  /** Worktree is locked with the optional message. Bytes that are not valid utf8 are replaced with U+FFFD. */
   reason?: string
 }
 

@@ -3,6 +3,7 @@ use crate::repository::Repository;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::ops::Deref;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 pub(crate) enum DescribeInner {
   Repo(SharedReference<Repository, git2::Describe<'static>>),
@@ -73,10 +74,13 @@ impl Describe {
   ///
   /// @param {DescribeFormatOptions} [options] - Options for formatting describe.
   /// @returns Formatted string for this describe.
+  /// @throws Throws error if the name of the described tag or branch is not valid utf8.
   pub fn format(&self, options: Option<DescribeFormatOptions>) -> crate::Result<String> {
     let opts = options.map(git2::DescribeFormatOptions::from);
-    let str = self.inner.format(opts.as_ref())?;
-    Ok(str)
+    // `git2::Describe::format` panics on a name that is not valid utf8, and an unwinding panic aborts the process.
+    let formatted = catch_unwind(AssertUnwindSafe(|| self.inner.format(opts.as_ref())))
+      .map_err(|_| napi::Error::from_reason("the described name is not valid utf8"))?;
+    Ok(formatted?)
   }
 }
 

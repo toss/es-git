@@ -2,14 +2,14 @@ use crate::repository::Repository;
 use crate::util::path_to_string;
 use napi_derive::napi;
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[napi(object)]
 /// Lock Status of a worktree
 pub struct WorktreeLockStatus {
   /// Worktree is Unlocked
   pub status: WorktreeLockStatusType,
-  /// Worktree is locked with the optional message
+  /// Worktree is locked with the optional message. Bytes that are not valid utf8 are replaced with U+FFFD.
   pub reason: Option<String>,
 }
 #[napi(string_enum)]
@@ -75,18 +75,31 @@ impl From<WorktreePruneOptions> for git2::WorktreePruneOptions {
   }
 }
 
-impl From<git2::WorktreeLockStatus> for WorktreeLockStatus {
-  fn from(value: git2::WorktreeLockStatus) -> Self {
-    match value {
-      git2::WorktreeLockStatus::Unlocked => WorktreeLockStatus {
-        status: WorktreeLockStatusType::Unlocked,
-        reason: None,
-      },
-      git2::WorktreeLockStatus::Locked(reason) => WorktreeLockStatus {
-        status: WorktreeLockStatusType::Locked,
-        reason,
-      },
-    }
+fn worktree_gitdir(repo: &git2::Repository, name: &str) -> PathBuf {
+  repo.commondir().join("worktrees").join(name)
+}
+
+/// Reads the lock status from the administrative directory of a worktree.
+///
+/// `git2::Worktree::is_locked` panics on a reason that is not valid utf8 and has no way to get its bytes.
+fn read_lock_status(gitdir: &Path) -> crate::Result<WorktreeLockStatus> {
+  match std::fs::read(gitdir.join("locked")) {
+    Ok(reason) => Ok(WorktreeLockStatus {
+      status: WorktreeLockStatusType::Locked,
+      reason: (!reason.is_empty()).then(|| String::from_utf8_lossy(&reason).into_owned()),
+    }),
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(WorktreeLockStatus {
+      status: WorktreeLockStatusType::Unlocked,
+      reason: None,
+    }),
+    Err(e) => Err(
+      git2::Error::new(
+        git2::ErrorCode::GenericError,
+        git2::ErrorClass::Os,
+        format!("failed to read the lock of the worktree: {e}"),
+      )
+      .into(),
+    ),
   }
 }
 
@@ -108,6 +121,7 @@ impl Deref for WorktreeInner {
 /// A class to represent a git worktree.
 pub struct Worktree {
   pub(crate) inner: WorktreeInner,
+  gitdir: PathBuf,
 }
 
 #[napi]
@@ -213,8 +227,7 @@ impl Worktree {
   /// @returns Lock status of the worktree.
   /// @throws Throws error if checking the lock status fails.
   pub fn is_locked(&self) -> crate::Result<WorktreeLockStatus> {
-    let git2_lock_status = self.inner.is_locked()?;
-    Ok(git2_lock_status.into())
+    read_lock_status(&self.gitdir)
   }
 
   #[napi]
@@ -306,6 +319,7 @@ impl Repository {
     let git2_worktree = self.inner.worktree(&name, Path::new(&path), Some(&git2_opts))?;
     Ok(Worktree {
       inner: WorktreeInner::Owned(git2_worktree),
+      gitdir: worktree_gitdir(&self.inner, &name),
     })
   }
 
@@ -367,6 +381,7 @@ impl Repository {
     let git2_worktree = self.inner.find_worktree(&name)?;
     Ok(Worktree {
       inner: WorktreeInner::Owned(git2_worktree),
+      gitdir: worktree_gitdir(&self.inner, &name),
     })
   }
 }
@@ -402,5 +417,6 @@ pub fn open_worktree_from_repository(repo: &Repository) -> crate::Result<Worktre
   let worktree = git2::Worktree::open_from_repository(&repo.inner)?;
   Ok(Worktree {
     inner: WorktreeInner::Owned(worktree),
+    gitdir: repo.inner.path().to_path_buf(),
   })
 }

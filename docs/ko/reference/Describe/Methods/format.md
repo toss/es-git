@@ -46,3 +46,13 @@ class Describe {
     <p class="param-description">이 describe에 대한 포맷된 문자열이에요.</p>
   </li>
 </ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">describe한 태그나 브랜치의 이름이 올바른 UTF-8이 아니면 오류가 발생해요.</p>
+  </li>
+</ul>
