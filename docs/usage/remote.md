@@ -111,8 +111,8 @@ SSH remotes whose URL has no username first ask for the username alone. A creden
 
 By default libgit2 verifies the TLS certificate of an HTTPS remote against the system's trust store, and the host key
 of an SSH remote against `known_hosts`. To decide yourself, pass `certificateCheck` in `callbacks`. It receives the
-`host` and the `certificate`: `{ type: 'x509', data }` with the DER encoded certificate for HTTPS, or
-`{ type: 'hostkey', hostkeyType, sha256, ... }` for SSH. Return `true` to accept, `false` to reject, or `undefined` to
+`host` and the `certificate`: `{ type: 'X509', data }` with the DER encoded certificate for HTTPS, or
+`{ type: 'HostKey', hostKeyType, sha256, ... }` for SSH. Return `true` to accept, `false` to reject, or `undefined` to
 leave the decision to libgit2. Throwing or rejecting also fails the operation.
 
 ```ts
@@ -124,7 +124,7 @@ await remote.fetch([], {
   fetch: {
     callbacks: {
       certificateCheck: ({ certificate }) => {
-        if (certificate.type !== 'x509') {
+        if (certificate.type !== 'X509') {
           return undefined;
         }
         // Accept the pinned certificate even if it is self-signed; keep the default check for anything else.

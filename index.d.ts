@@ -7070,13 +7070,13 @@ export type BranchType =  'Local'|
 /**
  * Certificate or host key the remote presented, passed to a certificate check callback.
  *
- * - `x509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
- * - `hostkey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
+ * - `X509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
+ * - `HostKey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
  *   transport provides them.
  */
 export type Certificate =
-  | { type: 'x509', data: Uint8Array }
-  | { type: 'hostkey', hostkeyType?: SshHostKeyType, md5?: Uint8Array, sha1?: Uint8Array, sha256?: Uint8Array, hostkey?: Uint8Array }
+  | { type: 'X509', data: Uint8Array }
+  | { type: 'HostKey', hostKeyType?: SshHostKeyType, md5?: Uint8Array, sha1?: Uint8Array, sha256?: Uint8Array, hostKey?: Uint8Array }
 
 /** Arguments passed to a certificate check callback. */
 export interface CertificateCheckArgs {
@@ -9439,21 +9439,21 @@ export interface SignatureTimeOptions {
 /**
  * Type of an SSH host key.
  *
- * - `rsa` : `ssh-rsa`.
- * - `dss` : `ssh-dss`.
- * - `ecdsa256` : `ecdsa-sha2-nistp256`.
- * - `ecdsa384` : `ecdsa-sha2-nistp384`.
- * - `ecdsa521` : `ecdsa-sha2-nistp521`.
- * - `ed25519` : `ssh-ed25519`.
- * - `unknown` : A type libgit2 does not know.
+ * - `Rsa` : `ssh-rsa`.
+ * - `Dss` : `ssh-dss`.
+ * - `Ecdsa256` : `ecdsa-sha2-nistp256`.
+ * - `Ecdsa384` : `ecdsa-sha2-nistp384`.
+ * - `Ecdsa521` : `ecdsa-sha2-nistp521`.
+ * - `Ed25519` : `ssh-ed25519`.
+ * - `Unknown` : A type libgit2 does not know.
  */
-export type SshHostKeyType =  'rsa'|
-'dss'|
-'ecdsa256'|
-'ecdsa384'|
-'ecdsa521'|
-'ed25519'|
-'unknown';
+export type SshHostKeyType =  'Rsa'|
+'Dss'|
+'Ecdsa256'|
+'Ecdsa384'|
+'Ecdsa521'|
+'Ed25519'|
+'Unknown';
 
 /**
  * Options for applying a stash.
