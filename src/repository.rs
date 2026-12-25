@@ -409,17 +409,27 @@ impl Repository {
   #[napi]
   /// Determines whether the repository `HEAD` is detached.
   ///
+  /// `headDetached()` is the deprecated name of this method.
+  ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
   /// class Repository {
-  ///   headDetached(): boolean;
+  ///   isHeadDetached(): boolean;
   /// }
   /// ```
   ///
   /// @returns Returns `true` if the repository `HEAD` is detached.
-  pub fn head_detached(&self) -> crate::Result<bool> {
+  pub fn is_head_detached(&self) -> crate::Result<bool> {
     Ok(self.inner.head_detached()?)
+  }
+
+  #[napi]
+  /// Deprecated name of `isHeadDetached()`.
+  ///
+  /// @deprecated Use `isHeadDetached()` instead.
+  pub fn head_detached(&self) -> crate::Result<bool> {
+    self.is_head_detached()
   }
 
   #[napi]

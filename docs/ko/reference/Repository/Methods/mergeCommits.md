@@ -2,6 +2,8 @@
 
 두 커밋을 병합하여 병합 결과를 반영한 인덱스를 생성해요. 인덱스는 작업 디렉토리에 그대로 쓰거나 체크아웃할 수 있어요. 인덱스를 트리로 변환하려면 호출자가 병합 과정에서 발생한 충돌을 해결해야 해요.
 
+이 인덱스는 리포지토리와 연결되어 있지 않으므로 `index.writeTreeTo(repo)`로 트리를 기록하세요.
+
 ## 시그니처
 
 ```ts
@@ -42,9 +44,14 @@ class Repository {
         <p class="param-description">충돌이 발생하면 계속 충돌을 해결하려고 시도하는 대신 즉시 종료</p>
       </li>
       <li class="param-li">
-        <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
+        <span class="param-name">fileFavor</span><span class="param-type">FileFavor</span>
         <br>
         <p class="param-description">충돌 해결을 위해 선호할 측면 지정</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
+        <br>
+        <p class="param-description"><code>fileFavor</code>의 사용 중단된(deprecated) 이름이에요. <code>fileFavor</code>를 함께 넘기면 무시돼요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">findRenames</span><span class="param-type">boolean</span>

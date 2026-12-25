@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { type IndexEntry, openRepository } from '../index';
+import { type Index, type IndexEntry, openRepository, type Repository } from '../index';
 import { useFixture } from './fixtures';
 
 function entryPath(entry: IndexEntry): string {
@@ -74,5 +74,72 @@ describe('index', () => {
     await fs.writeFile(path.join(p, 'A'), 'AA');
     index.updateAll(['*']);
     expect(index.getByPath('A')?.fileSize).toBe(2);
+  });
+
+  it.each<{ source: string; merge: (repo: Repository, base: string, ours: string, theirs: string) => Index }>([
+    {
+      source: 'mergeCommits()',
+      merge: (repo, _, ours, theirs) => repo.mergeCommits(repo.getCommit(ours), repo.getCommit(theirs)),
+    },
+    {
+      source: 'mergeTrees()',
+      merge: (repo, base, ours, theirs) =>
+        repo.mergeTrees(repo.getCommit(base).tree(), repo.getCommit(ours).tree(), repo.getCommit(theirs).tree()),
+    },
+  ])('write the in-memory index of $source to a repository', async ({ merge }) => {
+    const p = await useFixture('empty');
+    const repo = await openRepository(p);
+    const signature = { name: 'Test User', email: 'test@example.com' };
+    const base = repo.head().target()!;
+    const commitOnBase = async (files: Record<string, string>) => {
+      const index = repo.index();
+      index.removeAll(['*']);
+      for (const [name, content] of Object.entries(files)) {
+        await fs.writeFile(path.join(p, name), content);
+        index.addPath(name);
+      }
+      return repo.commit(repo.getTree(index.writeTree()), 'commit', {
+        author: signature,
+        committer: signature,
+        parents: [base],
+      });
+    };
+    const ours = await commitOnBase({ A: 'a' });
+    const theirs = await commitOnBase({ B: 'b' });
+    const conflicting = await commitOnBase({ A: 'other' });
+
+    const merged = merge(repo, base, ours, theirs);
+    expect(() => merged.writeTree()).toThrow();
+    const tree = repo.getTree(merged.writeTreeTo(repo));
+    expect([...tree.iter()].map(entry => entry.name())).toEqual(['A', 'B']);
+
+    const conflicted = merge(repo, base, ours, conflicting);
+    expect(conflicted.hasConflicts()).toBe(true);
+    expect(() => conflicted.writeTreeTo(repo)).toThrow(/not fully merged/);
+  });
+
+  it('writes the tree to a second repository after the first', async () => {
+    const openWithBlobs = async () => {
+      const dir = await useFixture('empty');
+      const index = (await openRepository(dir)).index();
+      for (const name of ['A', 'B']) {
+        await fs.writeFile(path.join(dir, name), name);
+        index.addPath(name);
+      }
+      return { repo: await openRepository(dir), index };
+    };
+    const { repo, index } = await openWithBlobs();
+    const treeWithout = (name: string) => {
+      index.removePath(name);
+      const tree = repo.getTree(index.writeTree());
+      index.addPath(name);
+      return tree;
+    };
+    const merged = repo.mergeTrees(repo.head().peelToTree(), treeWithout('B'), treeWithout('A'));
+
+    for (const target of [repo, (await openWithBlobs()).repo]) {
+      const tree = target.getTree(merged.writeTreeTo(target));
+      expect([...tree.iter()].map(entry => entry.name())).toEqual(['A', 'B']);
+    }
   });
 });

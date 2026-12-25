@@ -1,12 +1,14 @@
-# pushurl
+# pushUrl
 
 리모트의 푸시(push) URL을 가져와요.
+
+`pushurl()`는 이 메서드의 사용 중단된(deprecated) 이름이에요.
 
 ## 시그니처
 
 ```ts
 class Remote {
-  pushurl(): string | null;
+  pushUrl(): string | null;
 }
 ```
 

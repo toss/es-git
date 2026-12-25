@@ -87,18 +87,28 @@ impl Rebase {
   /// This is only applicable for in-memory rebases; for rebases within a
   /// working directory, the changes were applied to the repository's index.
   ///
+  /// `inmemoryIndex()` is the deprecated name of this method.
+  ///
   /// @category Rebase/Methods
   /// @signature
   /// ```ts
   /// class Rebase {
-  ///   inmemoryIndex(): Index;
+  ///   inMemoryIndex(): Index;
   /// }
   /// ```
   ///
   /// @returns The index produced by the last operation.
-  pub fn inmemory_index(&mut self) -> crate::Result<Index> {
+  pub fn in_memory_index(&mut self) -> crate::Result<Index> {
     let index = self.inner.inmemory_index().map(|inner| Index { inner, _repo: None })?;
     Ok(index)
+  }
+
+  #[napi]
+  /// Deprecated name of `inMemoryIndex()`.
+  ///
+  /// @deprecated Use `inMemoryIndex()` instead.
+  pub fn inmemory_index(&mut self) -> crate::Result<Index> {
+    self.in_memory_index()
   }
 
   #[napi]
@@ -324,6 +334,10 @@ pub struct RebaseOptions {
   /// commit the rebased changes, but will not rewind HEAD or update the
   /// repository to be in a rebasing state.  This will not interfere with
   /// the working directory (if there is one).
+  pub in_memory: Option<bool>,
+  /// Deprecated name of `inMemory`. Ignored when `inMemory` is given.
+  ///
+  /// @deprecated Use `inMemory` instead.
   pub inmemory: Option<bool>,
   /// Used by `finish()`, this is the name of the notes reference
   /// used to rewrite notes for rebased commits when finishing the rebase;
@@ -342,15 +356,19 @@ pub struct RebaseOptions {
   pub checkout_options: Option<CheckoutOptions>,
 }
 
+impl RebaseOptions {
+  fn is_in_memory(&self) -> bool {
+    self.in_memory.or(self.inmemory).unwrap_or(false)
+  }
+}
+
 impl From<RebaseOptions> for git2::RebaseOptions<'_> {
   fn from(value: RebaseOptions) -> Self {
     let mut builder = git2::RebaseOptions::new();
     if let Some(quiet) = value.quiet {
       builder.quiet(quiet);
     }
-    if let Some(inmemory) = value.inmemory {
-      builder.inmemory(inmemory);
-    }
+    builder.inmemory(value.is_in_memory());
     if let Some(rewrite_notes_ref) = value.rewrite_notes_ref {
       builder.rewrite_notes_ref(&rewrite_notes_ref);
     }
