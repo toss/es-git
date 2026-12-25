@@ -139,9 +139,11 @@ const cases = {
     writeUnknownFileMode(context);
     return context.repo.statuses().get(0);
   },
-  diffDeltasIterator: context => {
+  diffDeltasIterator: async context => {
+    const index = context.repo.index();
     writeUnknownFileMode(context);
-    return [...context.repo.diffIndexToWorkdir().deltas()];
+    const changed = await git.openRepository(context.dir);
+    return [...changed.diffIndexToIndex(index, changed.index()).deltas()];
   },
   indexIteratorAfterRemove: ({ repo, dir }) => {
     const index = repo.index();
