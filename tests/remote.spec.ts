@@ -19,7 +19,7 @@ describe('remote', () => {
     expect(remote.name()).toEqual('origin');
     expect(remote.url()).toEqual('https://github.com/seokju-na/dummy-repo');
     expect(() => repo.getRemote('not_exists')).toThrowError(
-      expect.objectContaining({ code: 'notFound', errorClass: 'config' })
+      expect.objectContaining({ code: 'NotFound', errorClass: 'Config' })
     );
   });
 

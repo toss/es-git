@@ -36,7 +36,7 @@ import { isGitError } from 'es-git';
 try {
   repo.head();
 } catch (e) {
-  if (isGitError(e) && e.code === 'unbornBranch') {
+  if (isGitError(e) && e.code === 'UnbornBranch') {
     console.log('No commits yet');
   }
 }

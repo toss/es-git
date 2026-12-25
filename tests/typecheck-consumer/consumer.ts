@@ -18,7 +18,7 @@ async function main() {
       const error: Error = e;
       console.error(code, e.errorClass, e.rawCode, e.rawClass, error.message);
     }
-    if (e instanceof GitError && e.code === 'unbornBranch') {
+    if (e instanceof GitError && e.code === 'UnbornBranch') {
       e.stack;
     }
   }

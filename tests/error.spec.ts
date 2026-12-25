@@ -54,8 +54,8 @@ describe('GitError', () => {
         const repo = await openRepository(await useFixture('commits'));
         return repo.getCommit(missingOid);
       },
-      code: 'notFound',
-      errorClass: 'odb',
+      code: 'NotFound',
+      errorClass: 'Odb',
       message: `object not found - no match for id (${missingOid})`,
     },
     {
@@ -64,8 +64,8 @@ describe('GitError', () => {
         const repo = await openRepository(await useFixture('commits'));
         return repo.getReference('refs/heads/not-exists');
       },
-      code: 'notFound',
-      errorClass: 'reference',
+      code: 'NotFound',
+      errorClass: 'Reference',
       message: "reference 'refs/heads/not-exists' not found",
     },
     {
@@ -74,8 +74,8 @@ describe('GitError', () => {
         const repo = await initRepository(await makeTmpDir('unborn'));
         return repo.head();
       },
-      code: 'unbornBranch',
-      errorClass: 'reference',
+      code: 'UnbornBranch',
+      errorClass: 'Reference',
     },
     {
       name: 'existing branch',
@@ -83,8 +83,8 @@ describe('GitError', () => {
         const repo = await openRepository(await useFixture('commits'));
         return repo.createBranch('main', repo.getCommit(repo.head().target()!));
       },
-      code: 'exists',
-      errorClass: 'reference',
+      code: 'Exists',
+      errorClass: 'Reference',
     },
     {
       name: 'existing tag',
@@ -94,8 +94,8 @@ describe('GitError', () => {
         repo.createTag('v1', target, 'v1', { tagger: signature });
         return repo.createTag('v1', target, 'v1', { tagger: signature });
       },
-      code: 'exists',
-      errorClass: 'tag',
+      code: 'Exists',
+      errorClass: 'Tag',
     },
     {
       name: 'ambiguous short id',
@@ -103,8 +103,8 @@ describe('GitError', () => {
         const repo = await openRepository(await useFixture('commits'));
         return repo.revparseSingle('a');
       },
-      code: 'ambiguous',
-      errorClass: 'object',
+      code: 'Ambiguous',
+      errorClass: 'Object',
     },
     {
       name: 'invalid revspec',
@@ -112,8 +112,8 @@ describe('GitError', () => {
         const repo = await openRepository(await useFixture('revparse'));
         return repo.revparseSingle('main..other');
       },
-      code: 'invalidSpec',
-      errorClass: 'invalid',
+      code: 'InvalidSpec',
+      errorClass: 'Invalid',
     },
     {
       name: 'checkout that would overwrite local changes',
@@ -126,8 +126,8 @@ describe('GitError', () => {
         index.write();
         return repo.checkoutIndex();
       },
-      code: 'conflict',
-      errorClass: 'checkout',
+      code: 'Conflict',
+      errorClass: 'Checkout',
     },
     {
       name: 'non-fast-forward push (async)',
@@ -149,20 +149,20 @@ describe('GitError', () => {
         repo.createBranch('diverged', repo.getCommit(diverged));
         return remote.push(['refs/heads/diverged:refs/heads/main']);
       },
-      code: 'notFastForward',
-      errorClass: 'reference',
+      code: 'NotFastForward',
+      errorClass: 'Reference',
     },
     {
       name: 'open a path that is not a repository (async)',
       act: async () => openRepository(await useFixture('notgit'), { noSearch: true }),
-      code: 'notFound',
-      errorClass: 'repository',
+      code: 'NotFound',
+      errorClass: 'Repository',
     },
     {
       name: 'clone from a missing local path (async)',
       act: async () => cloneRepository(path.join(await makeTmpDir('missing'), 'nope'), await makeTmpDir('clone')),
-      code: 'genericError',
-      errorClass: 'net',
+      code: 'GenericError',
+      errorClass: 'Net',
     },
   ])('$name', async ({ act, code, errorClass, message }) => {
     const error = await catchError(act);
@@ -183,7 +183,7 @@ describe('GitError', () => {
   it('exposes libgit2 numeric code and class', async () => {
     const repo = await openRepository(await useFixture('commits'));
     const error = await catchError(() => repo.getCommit(missingOid));
-    expect(error).toMatchObject({ code: 'notFound', rawCode: -3, errorClass: 'odb', rawClass: 9 });
+    expect(error).toMatchObject({ code: 'NotFound', rawCode: -3, errorClass: 'Odb', rawClass: 9 });
   });
 
   it('keeps the JS call site in the stack of a synchronous error', async () => {
@@ -206,11 +206,11 @@ describe('GitError', () => {
 
   it.each([
     ['plain Error', new Error('object not found')],
-    ['Error with a GitError-like shape', Object.assign(new Error('x'), { name: 'GitError', code: 'notFound' })],
+    ['Error with a GitError-like shape', Object.assign(new Error('x'), { name: 'GitError', code: 'NotFound' })],
     ['null', null],
     ['undefined', undefined],
     ['string', 'GitError'],
-    ['object', { code: 'notFound', errorClass: 'odb' }],
+    ['object', { code: 'NotFound', errorClass: 'Odb' }],
   ])('isGitError is false for %s', (_, value) => {
     expect(isGitError(value)).toBe(false);
   });

@@ -17,7 +17,7 @@ const repo = await openRepository('/path/to/repo');
 try {
   repo.head();
 } catch (e) {
-  if (isGitError(e) && e.code === 'unbornBranch') {
+  if (isGitError(e) && e.code === 'UnbornBranch') {
     console.log('No commits yet');
   } else {
     throw e;
@@ -27,7 +27,7 @@ try {
 try {
   await repo.getRemote('origin').push(['refs/heads/main:refs/heads/main']);
 } catch (e) {
-  if (e instanceof GitError && e.code === 'notFastForward') {
+  if (e instanceof GitError && e.code === 'NotFastForward') {
     console.log('Pull first');
   } else {
     throw e;
@@ -40,7 +40,7 @@ try {
 | `name`       | `'GitError'`    | Always `'GitError'`.                                                              |
 | `message`    | `string`        | libgit2's own message, e.g. `reference 'refs/heads/main' not found`.              |
 | `code`       | `GitErrorCode`  | What went wrong. See the table below.                                            |
-| `errorClass` | `GitErrorClass` | The libgit2 subsystem the error came from, e.g. `'reference'`, `'odb'`, `'net'`. |
+| `errorClass` | `GitErrorClass` | The libgit2 subsystem the error came from, e.g. `'Reference'`, `'Odb'`, `'Net'`. |
 | `rawCode`    | `number`        | libgit2's numeric error code (`git_error_code`), e.g. `-3`.                       |
 | `rawClass`   | `number`        | libgit2's numeric error class (`git_error_t`), e.g. `4`.                          |
 
@@ -50,40 +50,40 @@ try {
 
 | `code`              | Meaning                                                 |
 | ------------------- | ------------------------------------------------------- |
-| `'genericError'`    | Generic error. Check `errorClass` and `message`.        |
-| `'notFound'`        | Requested object could not be found.                    |
-| `'exists'`          | Object exists preventing operation.                     |
-| `'ambiguous'`       | More than one object matches.                           |
-| `'bufSize'`         | Output buffer too short to hold data.                   |
-| `'user'`            | User-generated error.                                   |
-| `'bareRepo'`        | Operation not allowed on bare repository.               |
-| `'unbornBranch'`    | HEAD refers to branch with no commits.                  |
-| `'unmerged'`        | Merge in progress prevented operation.                  |
-| `'notFastForward'`  | Reference was not fast-forwardable.                     |
-| `'invalidSpec'`     | Name/ref spec was not in a valid format.                |
-| `'conflict'`        | Checkout conflicts prevented operation.                 |
-| `'locked'`          | Lock file prevented operation.                          |
-| `'modified'`        | Reference value does not match expected.                |
-| `'auth'`            | Authentication error.                                   |
-| `'certificate'`     | Server certificate is invalid.                          |
-| `'applied'`         | Patch/merge has already been applied.                   |
-| `'peel'`            | The requested peel operation is not possible.           |
-| `'eof'`             | Unexpected EOF.                                         |
-| `'invalid'`         | Invalid operation or input.                             |
-| `'uncommitted'`     | Uncommitted changes in index prevented operation.       |
-| `'directory'`       | Operation was not valid for a directory.                |
-| `'mergeConflict'`   | A merge conflict exists and cannot continue.            |
-| `'hashsumMismatch'` | Hashsum mismatch in object.                             |
-| `'indexDirty'`      | Unsaved changes in the index would be overwritten.      |
-| `'applyFail'`       | Patch application failed.                               |
-| `'owner'`           | The object is not owned by the current user.            |
-| `'timeout'`         | Timeout.                                                |
+| `'GenericError'`    | Generic error. Check `errorClass` and `message`.        |
+| `'NotFound'`        | Requested object could not be found.                    |
+| `'Exists'`          | Object exists preventing operation.                     |
+| `'Ambiguous'`       | More than one object matches.                           |
+| `'BufSize'`         | Output buffer too short to hold data.                   |
+| `'User'`            | User-generated error.                                   |
+| `'BareRepo'`        | Operation not allowed on bare repository.               |
+| `'UnbornBranch'`    | HEAD refers to branch with no commits.                  |
+| `'Unmerged'`        | Merge in progress prevented operation.                  |
+| `'NotFastForward'`  | Reference was not fast-forwardable.                     |
+| `'InvalidSpec'`     | Name/ref spec was not in a valid format.                |
+| `'Conflict'`        | Checkout conflicts prevented operation.                 |
+| `'Locked'`          | Lock file prevented operation.                          |
+| `'Modified'`        | Reference value does not match expected.                |
+| `'Auth'`            | Authentication error.                                   |
+| `'Certificate'`     | Server certificate is invalid.                          |
+| `'Applied'`         | Patch/merge has already been applied.                   |
+| `'Peel'`            | The requested peel operation is not possible.           |
+| `'Eof'`             | Unexpected EOF.                                         |
+| `'Invalid'`         | Invalid operation or input.                             |
+| `'Uncommitted'`     | Uncommitted changes in index prevented operation.       |
+| `'Directory'`       | Operation was not valid for a directory.                |
+| `'MergeConflict'`   | A merge conflict exists and cannot continue.            |
+| `'HashsumMismatch'` | Hashsum mismatch in object.                             |
+| `'IndexDirty'`      | Unsaved changes in the index would be overwritten.      |
+| `'ApplyFail'`       | Patch application failed.                               |
+| `'Owner'`           | The object is not owned by the current user.            |
+| `'Timeout'`         | Timeout.                                                |
 
-`GitErrorClass` mirrors libgit2's `git_error_t`: `'none'`, `'noMemory'`, `'os'`, `'invalid'`, `'reference'`,
-`'zlib'`, `'repository'`, `'config'`, `'regex'`, `'odb'`, `'index'`, `'object'`, `'net'`, `'tag'`, `'tree'`,
-`'indexer'`, `'ssl'`, `'submodule'`, `'thread'`, `'stash'`, `'checkout'`, `'fetchHead'`, `'merge'`, `'ssh'`,
-`'filter'`, `'revert'`, `'callback'`, `'cherryPick'`, `'describe'`, `'rebase'`, `'filesystem'`, `'patch'`,
-`'worktree'`, `'sha1'` and `'http'`.
+`GitErrorClass` mirrors libgit2's `git_error_t`: `'None'`, `'NoMemory'`, `'Os'`, `'Invalid'`, `'Reference'`,
+`'Zlib'`, `'Repository'`, `'Config'`, `'Regex'`, `'Odb'`, `'Index'`, `'Object'`, `'Net'`, `'Tag'`, `'Tree'`,
+`'Indexer'`, `'Ssl'`, `'Submodule'`, `'Thread'`, `'Stash'`, `'Checkout'`, `'FetchHead'`, `'Merge'`, `'Ssh'`,
+`'Filter'`, `'Revert'`, `'Callback'`, `'CherryPick'`, `'Describe'`, `'Rebase'`, `'Filesystem'`, `'Patch'`,
+`'Worktree'`, `'Sha1'` and `'Http'`.
 
 ## Other Errors
 
@@ -123,7 +123,7 @@ try {
 try {
   repo.getReference('refs/heads/main');
 } catch (e) {
-  if (isGitError(e) && e.code === 'notFound') {
+  if (isGitError(e) && e.code === 'NotFound') {
     // ...
   }
 }

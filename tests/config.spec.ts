@@ -26,7 +26,7 @@ describe('config', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     const config = repo.config();
-    const error = expect.objectContaining({ code: 'invalidSpec', errorClass: 'config' });
+    const error = expect.objectContaining({ code: 'InvalidSpec', errorClass: 'Config' });
     expect(() => config.remove('unknown_config_variable')).toThrowError(error);
     expect(() => config.getString('unknown_config_variable')).toThrowError(error);
   });

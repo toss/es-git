@@ -31,7 +31,7 @@ describe('submodule', () => {
 
     expect(() => repo.getSubmodule('bar')).not.toThrowError();
     expect(() => repo.getSubmodule('not_exists')).toThrowError(
-      expect.objectContaining({ code: 'notFound', errorClass: 'submodule' })
+      expect.objectContaining({ code: 'NotFound', errorClass: 'Submodule' })
     );
 
     await expect(submodule1.open()).resolves.toBeTruthy();

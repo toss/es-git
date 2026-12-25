@@ -17,7 +17,7 @@ const repo = await openRepository('/path/to/repo');
 try {
   repo.head();
 } catch (e) {
-  if (isGitError(e) && e.code === 'unbornBranch') {
+  if (isGitError(e) && e.code === 'UnbornBranch') {
     console.log('아직 커밋이 없어요');
   } else {
     throw e;
@@ -27,7 +27,7 @@ try {
 try {
   await repo.getRemote('origin').push(['refs/heads/main:refs/heads/main']);
 } catch (e) {
-  if (e instanceof GitError && e.code === 'notFastForward') {
+  if (e instanceof GitError && e.code === 'NotFastForward') {
     console.log('먼저 pull 하세요');
   } else {
     throw e;
@@ -40,7 +40,7 @@ try {
 | `name`       | `'GitError'`    | 항상 `'GitError'`예요.                                                  |
 | `message`    | `string`        | libgit2의 메시지 그대로예요. 예: `reference 'refs/heads/main' not found` |
 | `code`       | `GitErrorCode`  | 무엇이 잘못되었는지 나타내요. 아래 표를 참고하세요.                     |
-| `errorClass` | `GitErrorClass` | 에러가 발생한 libgit2 영역이에요. 예: `'reference'`, `'odb'`, `'net'`   |
+| `errorClass` | `GitErrorClass` | 에러가 발생한 libgit2 영역이에요. 예: `'Reference'`, `'Odb'`, `'Net'`   |
 | `rawCode`    | `number`        | libgit2의 숫자 에러 코드(`git_error_code`)예요. 예: `-3`                |
 | `rawClass`   | `number`        | libgit2의 숫자 에러 클래스(`git_error_t`)예요. 예: `4`                  |
 
@@ -50,40 +50,40 @@ try {
 
 | `code`              | 의미                                                   |
 | ------------------- | ------------------------------------------------------ |
-| `'genericError'`    | 일반 에러예요. `errorClass`와 `message`를 확인하세요.  |
-| `'notFound'`        | 요청한 객체를 찾을 수 없어요.                          |
-| `'exists'`          | 객체가 이미 있어서 작업할 수 없어요.                   |
-| `'ambiguous'`       | 둘 이상의 객체가 일치해요.                             |
-| `'bufSize'`         | 출력 버퍼가 데이터를 담기에 너무 작아요.               |
-| `'user'`            | 사용자가 발생시킨 에러예요.                            |
-| `'bareRepo'`        | bare 리포지토리에서는 할 수 없는 작업이에요.           |
-| `'unbornBranch'`    | HEAD가 커밋이 없는 브랜치를 가리켜요.                  |
-| `'unmerged'`        | 병합이 진행 중이어서 작업할 수 없어요.                 |
-| `'notFastForward'`  | 레퍼런스를 fast-forward 할 수 없어요.                  |
-| `'invalidSpec'`     | 이름이나 refspec의 형식이 올바르지 않아요.             |
-| `'conflict'`        | 체크아웃 충돌 때문에 작업할 수 없어요.                 |
-| `'locked'`          | 잠금 파일 때문에 작업할 수 없어요.                     |
-| `'modified'`        | 레퍼런스 값이 예상과 달라요.                           |
-| `'auth'`            | 인증 에러예요.                                         |
-| `'certificate'`     | 서버 인증서가 올바르지 않아요.                         |
-| `'applied'`         | 패치나 병합이 이미 적용되어 있어요.                    |
-| `'peel'`            | 요청한 peel 작업을 할 수 없어요.                       |
-| `'eof'`             | 예상하지 못한 EOF예요.                                 |
-| `'invalid'`         | 올바르지 않은 작업이나 입력이에요.                     |
-| `'uncommitted'`     | 인덱스에 커밋하지 않은 변경 사항이 있어서 작업할 수 없어요. |
-| `'directory'`       | 디렉터리에는 할 수 없는 작업이에요.                    |
-| `'mergeConflict'`   | 병합 충돌이 있어서 계속할 수 없어요.                   |
-| `'hashsumMismatch'` | 객체의 해시가 일치하지 않아요.                         |
-| `'indexDirty'`      | 저장하지 않은 인덱스 변경 사항을 덮어쓰게 돼요.        |
-| `'applyFail'`       | 패치를 적용하지 못했어요.                              |
-| `'owner'`           | 현재 사용자가 소유한 객체가 아니에요.                  |
-| `'timeout'`         | 시간이 초과되었어요.                                   |
+| `'GenericError'`    | 일반 에러예요. `errorClass`와 `message`를 확인하세요.  |
+| `'NotFound'`        | 요청한 객체를 찾을 수 없어요.                          |
+| `'Exists'`          | 객체가 이미 있어서 작업할 수 없어요.                   |
+| `'Ambiguous'`       | 둘 이상의 객체가 일치해요.                             |
+| `'BufSize'`         | 출력 버퍼가 데이터를 담기에 너무 작아요.               |
+| `'User'`            | 사용자가 발생시킨 에러예요.                            |
+| `'BareRepo'`        | bare 리포지토리에서는 할 수 없는 작업이에요.           |
+| `'UnbornBranch'`    | HEAD가 커밋이 없는 브랜치를 가리켜요.                  |
+| `'Unmerged'`        | 병합이 진행 중이어서 작업할 수 없어요.                 |
+| `'NotFastForward'`  | 레퍼런스를 fast-forward 할 수 없어요.                  |
+| `'InvalidSpec'`     | 이름이나 refspec의 형식이 올바르지 않아요.             |
+| `'Conflict'`        | 체크아웃 충돌 때문에 작업할 수 없어요.                 |
+| `'Locked'`          | 잠금 파일 때문에 작업할 수 없어요.                     |
+| `'Modified'`        | 레퍼런스 값이 예상과 달라요.                           |
+| `'Auth'`            | 인증 에러예요.                                         |
+| `'Certificate'`     | 서버 인증서가 올바르지 않아요.                         |
+| `'Applied'`         | 패치나 병합이 이미 적용되어 있어요.                    |
+| `'Peel'`            | 요청한 peel 작업을 할 수 없어요.                       |
+| `'Eof'`             | 예상하지 못한 EOF예요.                                 |
+| `'Invalid'`         | 올바르지 않은 작업이나 입력이에요.                     |
+| `'Uncommitted'`     | 인덱스에 커밋하지 않은 변경 사항이 있어서 작업할 수 없어요. |
+| `'Directory'`       | 디렉터리에는 할 수 없는 작업이에요.                    |
+| `'MergeConflict'`   | 병합 충돌이 있어서 계속할 수 없어요.                   |
+| `'HashsumMismatch'` | 객체의 해시가 일치하지 않아요.                         |
+| `'IndexDirty'`      | 저장하지 않은 인덱스 변경 사항을 덮어쓰게 돼요.        |
+| `'ApplyFail'`       | 패치를 적용하지 못했어요.                              |
+| `'Owner'`           | 현재 사용자가 소유한 객체가 아니에요.                  |
+| `'Timeout'`         | 시간이 초과되었어요.                                   |
 
-`GitErrorClass`는 libgit2의 `git_error_t`와 같아요: `'none'`, `'noMemory'`, `'os'`, `'invalid'`, `'reference'`,
-`'zlib'`, `'repository'`, `'config'`, `'regex'`, `'odb'`, `'index'`, `'object'`, `'net'`, `'tag'`, `'tree'`,
-`'indexer'`, `'ssl'`, `'submodule'`, `'thread'`, `'stash'`, `'checkout'`, `'fetchHead'`, `'merge'`, `'ssh'`,
-`'filter'`, `'revert'`, `'callback'`, `'cherryPick'`, `'describe'`, `'rebase'`, `'filesystem'`, `'patch'`,
-`'worktree'`, `'sha1'`, `'http'`.
+`GitErrorClass`는 libgit2의 `git_error_t`와 같아요: `'None'`, `'NoMemory'`, `'Os'`, `'Invalid'`, `'Reference'`,
+`'Zlib'`, `'Repository'`, `'Config'`, `'Regex'`, `'Odb'`, `'Index'`, `'Object'`, `'Net'`, `'Tag'`, `'Tree'`,
+`'Indexer'`, `'Ssl'`, `'Submodule'`, `'Thread'`, `'Stash'`, `'Checkout'`, `'FetchHead'`, `'Merge'`, `'Ssh'`,
+`'Filter'`, `'Revert'`, `'Callback'`, `'CherryPick'`, `'Describe'`, `'Rebase'`, `'Filesystem'`, `'Patch'`,
+`'Worktree'`, `'Sha1'`, `'Http'`.
 
 ## 그 밖의 에러
 
@@ -122,7 +122,7 @@ try {
 try {
   repo.getReference('refs/heads/main');
 } catch (e) {
-  if (isGitError(e) && e.code === 'notFound') {
+  if (isGitError(e) && e.code === 'NotFound') {
     // ...
   }
 }

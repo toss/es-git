@@ -53,7 +53,7 @@ describe('branch', () => {
     const repo = await openRepository(p);
     const target = repo.getCommit('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
     expect(() => repo.createBranch('main', target)).toThrowError(
-      expect.objectContaining({ code: 'exists', errorClass: 'reference' })
+      expect.objectContaining({ code: 'Exists', errorClass: 'Reference' })
     );
   });
 

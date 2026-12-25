@@ -35,7 +35,7 @@ describe('Repository', () => {
     await fs.mkdir(subdir, { recursive: true });
     await openRepository(subdir);
     await expect(() => openRepository(subdir, { noSearch: true })).rejects.toThrowError(
-      expect.objectContaining({ code: 'notFound', errorClass: 'repository' })
+      expect.objectContaining({ code: 'NotFound', errorClass: 'Repository' })
     );
   });
 

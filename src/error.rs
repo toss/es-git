@@ -20,7 +20,7 @@ pub enum Error {
 /// What went wrong in libgit2, mirroring libgit2's `git_error_code`.
 ///
 /// Switch on this value instead of parsing `message`.
-#[napi(string_enum = "camelCase")]
+#[napi(string_enum)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitErrorCode {
   /// Generic error.
@@ -84,40 +84,40 @@ pub enum GitErrorCode {
 impl GitErrorCode {
   fn as_str(self) -> &'static str {
     match self {
-      Self::GenericError => "genericError",
-      Self::NotFound => "notFound",
-      Self::Exists => "exists",
-      Self::Ambiguous => "ambiguous",
-      Self::BufSize => "bufSize",
-      Self::User => "user",
-      Self::BareRepo => "bareRepo",
-      Self::UnbornBranch => "unbornBranch",
-      Self::Unmerged => "unmerged",
-      Self::NotFastForward => "notFastForward",
-      Self::InvalidSpec => "invalidSpec",
-      Self::Conflict => "conflict",
-      Self::Locked => "locked",
-      Self::Modified => "modified",
-      Self::Auth => "auth",
-      Self::Certificate => "certificate",
-      Self::Applied => "applied",
-      Self::Peel => "peel",
-      Self::Eof => "eof",
-      Self::Invalid => "invalid",
-      Self::Uncommitted => "uncommitted",
-      Self::Directory => "directory",
-      Self::MergeConflict => "mergeConflict",
-      Self::HashsumMismatch => "hashsumMismatch",
-      Self::IndexDirty => "indexDirty",
-      Self::ApplyFail => "applyFail",
-      Self::Owner => "owner",
-      Self::Timeout => "timeout",
+      Self::GenericError => "GenericError",
+      Self::NotFound => "NotFound",
+      Self::Exists => "Exists",
+      Self::Ambiguous => "Ambiguous",
+      Self::BufSize => "BufSize",
+      Self::User => "User",
+      Self::BareRepo => "BareRepo",
+      Self::UnbornBranch => "UnbornBranch",
+      Self::Unmerged => "Unmerged",
+      Self::NotFastForward => "NotFastForward",
+      Self::InvalidSpec => "InvalidSpec",
+      Self::Conflict => "Conflict",
+      Self::Locked => "Locked",
+      Self::Modified => "Modified",
+      Self::Auth => "Auth",
+      Self::Certificate => "Certificate",
+      Self::Applied => "Applied",
+      Self::Peel => "Peel",
+      Self::Eof => "Eof",
+      Self::Invalid => "Invalid",
+      Self::Uncommitted => "Uncommitted",
+      Self::Directory => "Directory",
+      Self::MergeConflict => "MergeConflict",
+      Self::HashsumMismatch => "HashsumMismatch",
+      Self::IndexDirty => "IndexDirty",
+      Self::ApplyFail => "ApplyFail",
+      Self::Owner => "Owner",
+      Self::Timeout => "Timeout",
     }
   }
 }
 
 /// The libgit2 subsystem an error came from, mirroring libgit2's `git_error_t`.
-#[napi(string_enum = "camelCase")]
+#[napi(string_enum)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitErrorClass {
   /// Uncategorized.
@@ -195,41 +195,41 @@ pub enum GitErrorClass {
 impl GitErrorClass {
   fn as_str(self) -> &'static str {
     match self {
-      Self::None => "none",
-      Self::NoMemory => "noMemory",
-      Self::Os => "os",
-      Self::Invalid => "invalid",
-      Self::Reference => "reference",
-      Self::Zlib => "zlib",
-      Self::Repository => "repository",
-      Self::Config => "config",
-      Self::Regex => "regex",
-      Self::Odb => "odb",
-      Self::Index => "index",
-      Self::Object => "object",
-      Self::Net => "net",
-      Self::Tag => "tag",
-      Self::Tree => "tree",
-      Self::Indexer => "indexer",
-      Self::Ssl => "ssl",
-      Self::Submodule => "submodule",
-      Self::Thread => "thread",
-      Self::Stash => "stash",
-      Self::Checkout => "checkout",
-      Self::FetchHead => "fetchHead",
-      Self::Merge => "merge",
-      Self::Ssh => "ssh",
-      Self::Filter => "filter",
-      Self::Revert => "revert",
-      Self::Callback => "callback",
-      Self::CherryPick => "cherryPick",
-      Self::Describe => "describe",
-      Self::Rebase => "rebase",
-      Self::Filesystem => "filesystem",
-      Self::Patch => "patch",
-      Self::Worktree => "worktree",
-      Self::Sha1 => "sha1",
-      Self::Http => "http",
+      Self::None => "None",
+      Self::NoMemory => "NoMemory",
+      Self::Os => "Os",
+      Self::Invalid => "Invalid",
+      Self::Reference => "Reference",
+      Self::Zlib => "Zlib",
+      Self::Repository => "Repository",
+      Self::Config => "Config",
+      Self::Regex => "Regex",
+      Self::Odb => "Odb",
+      Self::Index => "Index",
+      Self::Object => "Object",
+      Self::Net => "Net",
+      Self::Tag => "Tag",
+      Self::Tree => "Tree",
+      Self::Indexer => "Indexer",
+      Self::Ssl => "Ssl",
+      Self::Submodule => "Submodule",
+      Self::Thread => "Thread",
+      Self::Stash => "Stash",
+      Self::Checkout => "Checkout",
+      Self::FetchHead => "FetchHead",
+      Self::Merge => "Merge",
+      Self::Ssh => "Ssh",
+      Self::Filter => "Filter",
+      Self::Revert => "Revert",
+      Self::Callback => "Callback",
+      Self::CherryPick => "CherryPick",
+      Self::Describe => "Describe",
+      Self::Rebase => "Rebase",
+      Self::Filesystem => "Filesystem",
+      Self::Patch => "Patch",
+      Self::Worktree => "Worktree",
+      Self::Sha1 => "Sha1",
+      Self::Http => "Http",
     }
   }
 }
@@ -331,7 +331,7 @@ impl From<git2::ErrorClass> for GitErrorClass {
 /// try {
 ///   repo.getBranch('missing', 'Local');
 /// } catch (e) {
-///   if (isGitError(e) && e.code === 'notFound') {
+///   if (isGitError(e) && e.code === 'NotFound') {
 ///     // handle a missing branch
 ///   }
 ///   throw e;
@@ -345,9 +345,9 @@ pub struct GitError {
   pub code: GitErrorCode,
   /// The libgit2 subsystem the error came from.
   pub error_class: GitErrorClass,
-  /// libgit2's numeric error code (`git_error_code`), e.g. `-3` for `notFound`.
+  /// libgit2's numeric error code (`git_error_code`), e.g. `-3` for `NotFound`.
   pub raw_code: i32,
-  /// libgit2's numeric error class (`git_error_t`), e.g. `9` for `odb`.
+  /// libgit2's numeric error class (`git_error_t`), e.g. `9` for `Odb`.
   pub raw_class: u32,
 }
 
@@ -370,7 +370,7 @@ pub struct GitError {
 /// try {
 ///   repo.head();
 /// } catch (e) {
-///   if (isGitError(e) && e.code === 'unbornBranch') {
+///   if (isGitError(e) && e.code === 'UnbornBranch') {
 ///     console.log('No commits yet');
 ///   }
 /// }

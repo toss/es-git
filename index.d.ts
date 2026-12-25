@@ -1501,7 +1501,7 @@ export declare class DiffStats {
  * try {
  *   repo.getBranch('missing', 'Local');
  * } catch (e) {
- *   if (isGitError(e) && e.code === 'notFound') {
+ *   if (isGitError(e) && e.code === 'NotFound') {
  *     // handle a missing branch
  *   }
  *   throw e;
@@ -1515,9 +1515,9 @@ export declare class GitError extends Error {
   code: GitErrorCode
   /** The libgit2 subsystem the error came from. */
   errorClass: GitErrorClass
-  /** libgit2's numeric error code (`git_error_code`), e.g. `-3` for `notFound`. */
+  /** libgit2's numeric error code (`git_error_code`), e.g. `-3` for `NotFound`. */
   rawCode: number
-  /** libgit2's numeric error class (`git_error_t`), e.g. `9` for `odb`. */
+  /** libgit2's numeric error class (`git_error_t`), e.g. `9` for `Odb`. */
   rawClass: number
 }
 
@@ -8064,75 +8064,75 @@ export declare function findXdgConfigPath(): string | null
 
 /** The libgit2 subsystem an error came from, mirroring libgit2's `git_error_t`. */
 export type GitErrorClass = /** Uncategorized. */
-'none'|
+'None'|
 /** Out of memory or insufficient allocated space. */
-'noMemory'|
+'NoMemory'|
 /** Syscall or standard system library error. */
-'os'|
+'Os'|
 /** Invalid input. */
-'invalid'|
+'Invalid'|
 /** Error resolving or manipulating a reference. */
-'reference'|
+'Reference'|
 /** ZLib failure. */
-'zlib'|
+'Zlib'|
 /** Bad repository state. */
-'repository'|
+'Repository'|
 /** Bad configuration. */
-'config'|
+'Config'|
 /** Regex failure. */
-'regex'|
+'Regex'|
 /** Bad object. */
-'odb'|
+'Odb'|
 /** Invalid index data. */
-'index'|
+'Index'|
 /** Error creating or obtaining an object. */
-'object'|
+'Object'|
 /** Network error. */
-'net'|
+'Net'|
 /** Error manipulating a tag. */
-'tag'|
+'Tag'|
 /** Invalid value in tree. */
-'tree'|
+'Tree'|
 /** Hashing or packing error. */
-'indexer'|
+'Indexer'|
 /** Error from SSL. */
-'ssl'|
+'Ssl'|
 /** Error involving submodules. */
-'submodule'|
+'Submodule'|
 /** Threading error. */
-'thread'|
+'Thread'|
 /** Error manipulating a stash. */
-'stash'|
+'Stash'|
 /** Checkout failure. */
-'checkout'|
+'Checkout'|
 /** Invalid FETCH_HEAD. */
-'fetchHead'|
+'FetchHead'|
 /** Merge failure. */
-'merge'|
+'Merge'|
 /** SSH failure. */
-'ssh'|
+'Ssh'|
 /** Error manipulating filters. */
-'filter'|
+'Filter'|
 /** Error reverting commit. */
-'revert'|
+'Revert'|
 /** Error from a user callback. */
-'callback'|
+'Callback'|
 /** Error cherry-picking commit. */
-'cherryPick'|
+'CherryPick'|
 /** Can't describe object. */
-'describe'|
+'Describe'|
 /** Error during rebase. */
-'rebase'|
+'Rebase'|
 /** Filesystem-related error. */
-'filesystem'|
+'Filesystem'|
 /** Invalid patch data. */
-'patch'|
+'Patch'|
 /** Error involving worktrees. */
-'worktree'|
+'Worktree'|
 /** Hash library error or SHA-1 collision. */
-'sha1'|
+'Sha1'|
 /** HTTP error. */
-'http';
+'Http';
 
 /**
  * What went wrong in libgit2, mirroring libgit2's `git_error_code`.
@@ -8140,61 +8140,61 @@ export type GitErrorClass = /** Uncategorized. */
  * Switch on this value instead of parsing `message`.
  */
 export type GitErrorCode = /** Generic error. */
-'genericError'|
+'GenericError'|
 /** Requested object could not be found. */
-'notFound'|
+'NotFound'|
 /** Object exists preventing operation. */
-'exists'|
+'Exists'|
 /** More than one object matches. */
-'ambiguous'|
+'Ambiguous'|
 /** Output buffer too short to hold data. */
-'bufSize'|
+'BufSize'|
 /** User-generated error. */
-'user'|
+'User'|
 /** Operation not allowed on bare repository. */
-'bareRepo'|
+'BareRepo'|
 /** HEAD refers to branch with no commits. */
-'unbornBranch'|
+'UnbornBranch'|
 /** Merge in progress prevented operation. */
-'unmerged'|
+'Unmerged'|
 /** Reference was not fast-forwardable. */
-'notFastForward'|
+'NotFastForward'|
 /** Name/ref spec was not in a valid format. */
-'invalidSpec'|
+'InvalidSpec'|
 /** Checkout conflicts prevented operation. */
-'conflict'|
+'Conflict'|
 /** Lock file prevented operation. */
-'locked'|
+'Locked'|
 /** Reference value does not match expected. */
-'modified'|
+'Modified'|
 /** Authentication error. */
-'auth'|
+'Auth'|
 /** Server certificate is invalid. */
-'certificate'|
+'Certificate'|
 /** Patch/merge has already been applied. */
-'applied'|
+'Applied'|
 /** The requested peel operation is not possible. */
-'peel'|
+'Peel'|
 /** Unexpected EOF. */
-'eof'|
+'Eof'|
 /** Invalid operation or input. */
-'invalid'|
+'Invalid'|
 /** Uncommitted changes in index prevented operation. */
-'uncommitted'|
+'Uncommitted'|
 /** Operation was not valid for a directory. */
-'directory'|
+'Directory'|
 /** A merge conflict exists and cannot continue. */
-'mergeConflict'|
+'MergeConflict'|
 /** Hashsum mismatch in object. */
-'hashsumMismatch'|
+'HashsumMismatch'|
 /** Unsaved changes in the index would be overwritten. */
-'indexDirty'|
+'IndexDirty'|
 /** Patch application failed. */
-'applyFail'|
+'ApplyFail'|
 /** The object is not owned by the current user. */
-'owner'|
+'Owner'|
 /** Timeout. */
-'timeout';
+'Timeout';
 
 /**
  * Hashes the content of the provided file as an object of the provided type,
@@ -8392,7 +8392,7 @@ export declare function initRepository(path: string, options?: RepositoryInitOpt
  * try {
  *   repo.head();
  * } catch (e) {
- *   if (isGitError(e) && e.code === 'unbornBranch') {
+ *   if (isGitError(e) && e.code === 'UnbornBranch') {
  *     console.log('No commits yet');
  *   }
  * }
