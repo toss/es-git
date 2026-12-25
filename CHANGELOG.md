@@ -4,6 +4,103 @@
 
 Released on December 25, 2026.
 
+This release adds `pull()` and credential and certificate callbacks. It also fixes several crashes. Some fixes change results that existing code may rely on, so please read the first two sections before you upgrade.
+
+### Important fix: failed submodule clones could delete files
+
+In earlier versions, a clone or submodule update that failed could delete files that had nothing to do with it. Please upgrade if you use any of these:
+
+- `submodule.update()` on a submodule that is not checked out yet, or `cloneRepository()` with `recursive: true`. If the fetch failed, everything in `<current directory>/<submodule path>` was deleted, even when the process ran in another project.
+- `submodule.clone()`. If it failed, or if the submodule was already cloned, the files in the submodule's directory were deleted, unsaved work included.
+- `cloneRepository()` with a relative path. If the process changed its directory while the clone was running and the clone then failed, the directory with the same name in the new place was deleted.
+
+Now a failed submodule clone or update deletes nothing, and calling it again finishes the work. A failed `cloneRepository()` removes only its own unfinished clone.
+
+If an earlier version already emptied a submodule's directory, `update()` can fail with "attempt to reinitialize". Run `git submodule update --init <path>` once. Do not delete `.git/modules/<path>`, because it can hold commits that you have not pushed.
+
+### Breaking and visible changes
+
+**Most likely to affect you**
+
+- `tagForeach()` throws a `TypeError` when the callback returns a value it does not know, such as a number. For example, `repo.tagForeach((oid, name) => names.push(name))` now throws. Write `(oid, name) => { names.push(name); }` instead. Before, the loop ended after the first tag without an error. A callback that returns nothing now continues. Return `false` or `'stop'` to end the loop. An error thrown in the callback now reaches your code. Before, it ended the loop silently.
+- `commit()` keeps the time zone offset of the signature, so the same input can give a different commit id. Before, an author or committer you passed was always written with `+0000`. If you pass a signature without `timeOptions`, the local offset is used. If you pass a `timestamp` without an `offset`, the offset is still `+0000`. Other calls, such as `amend()`, `createTag()` and `Rebase.commit()`, still write `+0000`.
+- `diff.print()` includes the `+`, `-` or space at the start of each line. If you added them yourself, remove that code.
+- Only `es-git`, `es-git/index.js` and `es-git/package.json` can be imported. `es-git/index` and `es-git/index.d.ts` no longer resolve. Use `es-git` instead.
+- Node.js 20 or later is required.
+
+**Commits**
+
+- `commit()` and other calls that take a signature throw when the one you pass is invalid, for example when the name is empty. Before, they used the default signature without telling you.
+- One trailing newline is removed from the `signature` of a signed commit. This can also change the commit id.
+- Signed commits now move the reference given in `updateRef`. As for unsigned commits, the call throws if the first parent is not the current tip of that reference.
+
+**Submodules**
+
+- The first `update()` or `clone()` of a submodule keeps the files that are already in its directory. If one differs from the file to check out, the call fails and changes no file. Before, ignored files were overwritten, and a file with the same content also made the call fail. Pass `checkout: { force: true }` to overwrite them.
+- `update()` creates the submodule's directory if it is missing. Before, it failed.
+- `submodules()` leaves out a section of `.gitmodules` that is not a submodule. Before, it ended the process.
+
+**Diff, status and tags**
+
+- `diff.print()` throws when libgit2 cannot read a file. Before, it returned an incomplete patch. Bytes that are not valid UTF-8 are replaced with U+FFFD, and their lines are no longer left out.
+- `Status.current` is `true` only for unchanged files. Before, it was always `true`.
+- `tagNames()` and `tagForeach()` throw when `packed-refs` is corrupt. Before, they returned no tags.
+
+**Remotes and cancellation**
+
+- An `AbortSignal` that is already aborted now rejects the call with the signal's reason. Before, it was ignored. A value that is not an `AbortSignal` throws.
+- Credentials with a missing required field are rejected before connecting, even when the remote does not ask for authentication.
+- `http.followRedirects` from git config is used when you do not set `followRedirects`, also when you pass other options.
+
+**TypeScript**
+
+- `CredentialType` has two new values, `CredentialHelper` and `Username`. An exhaustive `switch` needs to handle them.
+- The `credential` option can also be a function, and `onMatch` can return more values. This only matters if your code reads these options back.
+
+### Deprecated
+
+The old names still work and will be removed in 1.0.
+
+| Old | New |
+|---|---|
+| `Repository.headDetached()` | `isHeadDetached()` |
+| `Remote.pushurl()` | `pushUrl()` |
+| `ReflogEntry.idNew()`, `idOld()` | `newId()`, `oldId()` |
+| `Rebase.inmemoryIndex()` | `inMemoryIndex()` |
+| `RebaseOptions.inmemory` | `inMemory` |
+| `MergeOptions.filFavor` | `fileFavor` |
+
+### Features
+
+- `Repository.pull()` fetches and integrates a branch with a fast-forward, merge or rebase. It follows the git config, and refuses to run when it would lose local changes. As in git, ignored files can be overwritten.
+- `credential` accepts a function that is called when the remote asks for authentication. The new `CredentialHelper` type uses the credential helper from git config, and `Username` answers servers that ask for a user name first.
+- `callbacks.certificateCheck` lets you accept or reject the certificate or SSH host key of a remote.
+- `commitCreateBuffer()` and `commitSigned()` let you sign a commit with your own tool.
+- `Index.writeTreeTo(repo)` writes an in-memory index, such as the result of `mergeCommits()`, as a tree.
+- `statuses()` accepts options.
+- `fetch: { unshallow: true }` downloads the rest of the history of a shallow clone.
+- `Revwalk`, `Rebase`, `Tree`, `Index`, `Statuses` and other collections work directly in `for...of`.
+- The callbacks of `Tree.walk()` and `onMatch` can return nothing, `'skip'` or `'stop'`.
+
+### Fixes
+
+- Unexpected errors inside the native code are thrown as JavaScript errors. Before, they ended the process. One example is reading the file mode of a status entry when the index has a mode that git does not know.
+- A callback that throws in `walk()`, `onMatch` or a remote operation no longer ends the process, and the error reaches your code. The same goes for `walk()` and `onMatch` callbacks that return nothing.
+- `Worktree.isLocked()` and `Describe.format()` no longer end the process when a lock reason or a tag or branch name is not valid UTF-8. `isLocked()` replaces the invalid bytes with U+FFFD, and `format()` throws.
+- Strings with a NUL character no longer end the process. Options with one throw an `InvalidArg` error, `isValidTagName()` and similar functions return `false`, and `Tree.getName()` and `Index.getByPath()` return `null`. `getByPath()` also returns `null` for `''` and for paths such as `./a`.
+- Changing the index while you iterate over it, or inside the `onMatch` callback of `removeAll()`, is safe.
+- `tagNames()` and `tagForeach()` leave out only the tags that cannot be read. Before, one broken tag could hide others.
+- `stashList()` returns every stash when a message is not valid UTF-8. Before, the list ended early.
+- Objects from iterators, and the index and config of a repository, stay valid after the repository object is garbage collected.
+- Running several operations on one `Remote` at the same time no longer ends the process or fails at random. Parallel fetches that write the same reference can still fail, because git locks it.
+- `checkoutOptions.path` in the options of `rebase()` and `openRebase()` no longer crashes the process.
+- One `AbortSignal` can be used for several calls, and your own `onabort` handler is kept.
+- Transfer sizes above 4 GiB are reported correctly.
+- `findSimilar()` respects `renamesFromRewrites`.
+- The type declarations compile with `skipLibCheck` turned off.
+
+### All changes
+
 - fix: stop pull() before it loses local changes (#267)
 - fix: keep files in place when a submodule update or clone fails (#266)
 - fix: throw errors instead of ending the process on bad input (#265)
