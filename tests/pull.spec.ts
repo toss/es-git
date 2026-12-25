@@ -7,6 +7,7 @@ import {
   cloneRepository,
   type Index,
   initRepository,
+  isPullConflictError,
   openRepository,
   type PullOptions,
   type PullStatus,
@@ -258,30 +259,50 @@ describe('pull', () => {
     await verify?.(full);
   });
 
-  it.each<{ name: string; options: PullOptions; diverged: boolean; error: RegExp }>([
+  it.each<{ name: string; options: PullOptions; diverged: boolean; error: RegExp; conflicts?: string[] }>([
     { name: 'ffOnly on diverged branches', options: { strategy: 'FfOnly' }, diverged: true, error: /have diverged/ },
     {
       name: 'fast-forward over local changes',
       options: {},
       diverged: false,
-      error: /local changes would be overwritten/,
+      error: /local files would be overwritten/,
+      conflicts: ['base.txt', 'new.txt'],
+    },
+    {
+      name: 'merge over local changes',
+      options: { strategy: 'Merge' },
+      diverged: true,
+      error: /cannot merge with staged changes/,
+      conflicts: ['base.txt', 'new.txt', 'staged.txt'],
     },
     {
       name: 'rebase with local changes',
       options: { strategy: 'Rebase' },
       diverged: true,
       error: /uncommitted changes/,
+      conflicts: ['base.txt', 'staged.txt'],
     },
-  ])('throws without touching the branch: $name', async ({ options, diverged, error }) => {
+  ])('throws without touching the branch: $name', async ({ options, diverged, error, conflicts }) => {
     const { local, publish } = await setup();
-    await publish({ 'base.txt': 'remote\n' }, 'remote');
+    await publish({ 'base.txt': 'remote\n', 'new.txt': 'remote\n' }, 'remote');
     if (diverged) {
       await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
     }
-    await fs.writeFile(path.join(local.workdir()!, 'base.txt'), 'uncommitted\n');
+    for (const name of ['base.txt', 'new.txt', 'staged.txt', 'untouched.txt']) {
+      await fs.writeFile(path.join(local.workdir()!, name), 'uncommitted\n');
+    }
+    const index = local.index();
+    index.addPath('staged.txt');
+    index.write();
     const before = headOf(local);
 
-    await expect(local.pull({ ...options, signature: sig })).rejects.toThrow(error);
+    const failure = await local.pull({ ...options, signature: sig }).catch((e: unknown) => e);
+
+    expect(failure).toMatchObject({
+      message: expect.stringMatching(error),
+      code: conflicts ? 'LocalChangesConflict' : 'GenericFailure',
+    });
+    expect(isPullConflictError(failure) ? failure.conflicts : undefined).toEqual(conflicts);
 
     expect(headOf(local)).toBe(before);
     expect(local.state()).toBe('Clean');
@@ -1172,6 +1193,36 @@ describe('pull', () => {
     await expect(local.pull(options)).rejects.toMatchObject({ code, message: expect.stringMatching(error) });
 
     expect(local.getReference('refs/remotes/origin/main').target()).toBe(tracking);
+  });
+
+  it.each([
+    { name: 'as upstream', staged: { 'new.txt': 'same\n' } },
+    { name: 'as upstream and others not', staged: { 'new.txt': 'same\n', 'other.txt': 'local\n' } },
+  ])('names the staged new files that a fast-forward cannot check out over: some $name', async ({ staged }) => {
+    const { local, publish } = await setup();
+    await publish({ 'new.txt': 'same\n', 'other.txt': 'remote\n' }, 'remote');
+    const index = local.index();
+    for (const [file, content] of Object.entries(staged)) {
+      await fs.writeFile(path.join(local.workdir()!, file), content);
+      index.addPath(file);
+    }
+    index.write();
+
+    await expect(local.pull()).rejects.toMatchObject({
+      code: 'LocalChangesConflict',
+      conflicts: Object.keys(staged),
+    });
+  });
+
+  it.each(['Merge', 'Rebase'] as const)('names the files still in conflict after a pull with %s', async strategy => {
+    const { local, publish } = await setup();
+    await publish({ 'base.txt': 'remote\n', 'new.txt': 'remote\n' }, 'remote');
+    await commitOnHead(local, { 'base.txt': 'local\n', 'new.txt': 'local\n' }, 'local');
+    await local.pull({ strategy, signature: sig });
+
+    await expect(local.pull()).rejects.toSatisfy(
+      e => isPullConflictError(e) && e.code === 'IndexConflict' && e.conflicts.join() === 'base.txt,new.txt'
+    );
   });
 
   it.for<{ name: string; config: Record<string, string>; strategy?: PullStrategy; expected: PullStrategy | Error }>([

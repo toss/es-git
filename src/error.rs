@@ -1,5 +1,6 @@
-use napi::bindgen_prelude::{Env, Function, FunctionRef, JsObjectValue, Object, Unknown};
-use napi::{sys, JsError, JsValue, Status};
+use crate::remote::PushReferenceResult;
+use napi::bindgen_prelude::{Env, FromNapiValue, Function, FunctionRef, JsObjectValue, Object, Unknown};
+use napi::{sys, JsError, JsValue, Status, ValueType};
 use napi_derive::napi;
 use std::cell::RefCell;
 
@@ -20,7 +21,37 @@ pub enum Error {
   SignatureNotFound,
   #[error("invalid signature: {0}")]
   InvalidSignature(String),
+  #[error("{message}")]
+  PushRejected {
+    message: String,
+    references: Vec<PushReferenceResult>,
+  },
+  #[error("{message}")]
+  PullConflict {
+    code: PullConflictCode,
+    message: String,
+    conflicts: Vec<String>,
+  },
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PullConflictCode {
+  LocalChanges,
+  Index,
+}
+
+impl PullConflictCode {
+  const ALL: [Self; 2] = [Self::LocalChanges, Self::Index];
+
+  fn as_str(self) -> &'static str {
+    match self {
+      Self::LocalChanges => "LocalChangesConflict",
+      Self::Index => "IndexConflict",
+    }
+  }
+}
+
+const PUSH_REJECTED_CODE: &str = "PushRejected";
 
 /// What went wrong in libgit2, mirroring libgit2's `git_error_code`.
 ///
@@ -403,6 +434,109 @@ pub fn is_git_error(env: Env, value: Unknown) -> napi::Result<bool> {
   }
 }
 
+// Only declares the shape for index.d.ts, like `GitError`.
+#[napi(object, object_from_js = false)]
+/// Error of `Remote.push()` when the remote rejects a reference and `allowRejected` is not `true`.
+#[allow(dead_code)]
+pub struct PushRejectedError {
+  #[napi(ts_type = "'PushRejected'")]
+  pub code: String,
+  /// The references the remote rejected, with the reason it gave in `status`.
+  /// The other references of the push may still have been updated.
+  pub references: Vec<PushReferenceResult>,
+}
+
+#[napi(ts_return_type = "value is PushRejectedError", catch_unwind)]
+/// Tests whether a value is the error `Remote.push()` rejects with when the remote rejects a reference.
+///
+/// @category Error
+/// @signature
+/// ```ts
+/// function isPushRejectedError(value: unknown): value is PushRejectedError;
+/// ```
+///
+/// @param {unknown} value - Value to test, usually the error caught by `catch`.
+/// @returns `true` when `value` is a `PushRejectedError`.
+///
+/// @example
+/// ```ts
+/// import { isPushRejectedError } from 'es-git';
+///
+/// try {
+///   await remote.push(['refs/heads/main']);
+/// } catch (e) {
+///   if (isPushRejectedError(e)) {
+///     for (const { refname, status } of e.references) {
+///       console.log(refname, status);
+///     }
+///   }
+/// }
+/// ```
+pub fn is_push_rejected_error(value: Unknown) -> napi::Result<bool> {
+  has_error_code(&value, &[PUSH_REJECTED_CODE])
+}
+
+// Only declares the shape for index.d.ts, like `GitError`.
+#[napi(object, object_from_js = false)]
+/// Error of `Repository.pull()` when local changes or conflicts already in the index are in the way.
+#[allow(dead_code)]
+pub struct PullConflictError {
+  /// - `LocalChangesConflict` : Uncommitted changes are in the way: the pull would overwrite or delete them, or a merge
+  ///   has staged changes, or a rebase has any. Commit or stash them first.
+  /// - `IndexConflict` : The index still has conflicts from an earlier operation.
+  #[napi(ts_type = "'LocalChangesConflict' | 'IndexConflict'")]
+  pub code: String,
+  /// Paths relative to the root of the working tree. For `LocalChangesConflict`, these are the files that block the
+  /// pull and the other locally changed files it touches, so a few may not block it on their own.
+  ///
+  /// A rebase refuses uncommitted changes to tracked files before it fetches, and then lists only those. Untracked
+  /// files in the way are reported by the next pull.
+  pub conflicts: Vec<String>,
+}
+
+#[napi(ts_return_type = "value is PullConflictError", catch_unwind)]
+/// Tests whether a value is the error `Repository.pull()` rejects with when local changes or conflicts already in the
+/// index are in the way.
+///
+/// A merge or rebase that stops on conflicts is not an error: `pull()` resolves with the status `Conflict`.
+///
+/// @category Error
+/// @signature
+/// ```ts
+/// function isPullConflictError(value: unknown): value is PullConflictError;
+/// ```
+///
+/// @param {unknown} value - Value to test, usually the error caught by `catch`.
+/// @returns `true` when `value` is a `PullConflictError`.
+///
+/// @example
+/// ```ts
+/// import { isPullConflictError } from 'es-git';
+///
+/// try {
+///   await repo.pull();
+/// } catch (e) {
+///   if (isPullConflictError(e) && e.code === 'LocalChangesConflict') {
+///     console.log('Commit or stash these files first:', e.conflicts);
+///   }
+/// }
+/// ```
+pub fn is_pull_conflict_error(value: Unknown) -> napi::Result<bool> {
+  has_error_code(&value, &PullConflictCode::ALL.map(PullConflictCode::as_str))
+}
+
+fn has_error_code(value: &Unknown, codes: &[&str]) -> napi::Result<bool> {
+  if !value.is_error()? {
+    return Ok(false);
+  }
+  let code = Object::from_raw(value.value().env, value.raw()).get_named_property::<Unknown>("code")?;
+  if code.get_type()? != ValueType::String {
+    return Ok(false);
+  }
+  let code = String::from_unknown(code)?;
+  Ok(codes.contains(&code.as_str()))
+}
+
 const GIT_ERROR_CLASS_SOURCE: &str = r#"(() => {
   class GitError extends Error {}
   Object.defineProperty(GitError.prototype, 'name', { value: 'GitError', writable: true, configurable: true });
@@ -411,6 +545,9 @@ const GIT_ERROR_CLASS_SOURCE: &str = r#"(() => {
 
 /// Marks a `napi::Error` built on a thread without a JS environment, so `reject` can rebuild it.
 const DEFERRED_ERROR_PREFIX: &str = "\u{0}es-git-error:";
+
+/// Reference names, paths and the reasons a remote gives come from C strings, so none contains a NUL.
+const DEFERRED_ERROR_SEPARATOR: &str = "\u{0}";
 
 struct ErrorClasses {
   env: sys::napi_env,
@@ -451,10 +588,17 @@ struct GitFields {
   raw_class: i64,
 }
 
+enum ErrorFields {
+  None,
+  Git(GitFields),
+  References(Vec<PushReferenceResult>),
+  Conflicts(Vec<String>),
+}
+
 struct ErrorData {
   message: String,
   code: String,
-  git: Option<GitFields>,
+  fields: ErrorFields,
 }
 
 impl ErrorData {
@@ -462,7 +606,7 @@ impl ErrorData {
     ErrorData {
       message: e.message().to_string(),
       code: GitErrorCode::from(e).as_str().to_string(),
-      git: Some(GitFields {
+      fields: ErrorFields::Git(GitFields {
         error_class: GitErrorClass::from(e.class()).as_str().to_string(),
         raw_code: e.raw_code(),
         // `git_error_t` is `i32` on MSVC and `u32` elsewhere.
@@ -475,22 +619,29 @@ impl ErrorData {
     ErrorData {
       message,
       code: code.to_string(),
-      git: None,
+      fields: ErrorFields::None,
     }
   }
 
   fn to_js<'env>(&self, env: &'env Env) -> napi::Result<Unknown<'env>> {
-    let Some(git) = &self.git else {
-      return Ok(JsError::from(napi::Error::new(self.code.as_str(), &self.message)).into_unknown(*env));
+    let error = match &self.fields {
+      ErrorFields::Git(_) => git_error_class(env)
+        .unwrap_or_else(|| Err(napi::Error::from_reason("GitError class is not registered")))?
+        .new_instance(self.message.clone())?,
+      _ => JsError::from(napi::Error::new(self.code.as_str(), &self.message)).into_unknown(*env),
     };
-    let class =
-      git_error_class(env).unwrap_or_else(|| Err(napi::Error::from_reason("GitError class is not registered")))?;
-    let error = class.new_instance(self.message.clone())?;
     let mut object = Object::from_raw(env.raw(), error.raw());
-    object.set_named_property("code", self.code.as_str())?;
-    object.set_named_property("errorClass", git.error_class.as_str())?;
-    object.set_named_property("rawCode", git.raw_code)?;
-    object.set_named_property("rawClass", git.raw_class)?;
+    match &self.fields {
+      ErrorFields::None => {}
+      ErrorFields::Git(git) => {
+        object.set_named_property("code", self.code.as_str())?;
+        object.set_named_property("errorClass", git.error_class.as_str())?;
+        object.set_named_property("rawCode", git.raw_code)?;
+        object.set_named_property("rawClass", git.raw_class)?;
+      }
+      ErrorFields::References(references) => object.set_named_property("references", references.clone())?,
+      ErrorFields::Conflicts(conflicts) => object.set_named_property("conflicts", conflicts.clone())?,
+    }
     Ok(error)
   }
 
@@ -502,13 +653,29 @@ impl ErrorData {
   }
 
   fn defer(self) -> napi::Error {
-    let marker = match &self.git {
-      Some(git) => format!(
-        "{DEFERRED_ERROR_PREFIX}{}:{}:{}:{}",
-        self.code, git.error_class, git.raw_code, git.raw_class
-      ),
-      None => format!("{DEFERRED_ERROR_PREFIX}{}", self.code),
-    };
+    let mut parts = vec![self.code];
+    match self.fields {
+      ErrorFields::None => {}
+      ErrorFields::Git(git) => parts.extend([
+        "git".to_string(),
+        git.error_class,
+        git.raw_code.to_string(),
+        git.raw_class.to_string(),
+      ]),
+      ErrorFields::References(references) => {
+        parts.push("references".to_string());
+        parts.extend(
+          references
+            .into_iter()
+            .flat_map(|x| [x.refname, x.status.unwrap_or_default()]),
+        );
+      }
+      ErrorFields::Conflicts(conflicts) => {
+        parts.push("conflicts".to_string());
+        parts.extend(conflicts);
+      }
+    }
+    let marker = format!("{DEFERRED_ERROR_PREFIX}{}", parts.join(DEFERRED_ERROR_SEPARATOR));
     let mut error = napi::Error::new(Status::GenericFailure, self.message);
     error.set_cause(napi::Error::new(Status::GenericFailure, marker));
     error
@@ -516,20 +683,40 @@ impl ErrorData {
 
   fn from_deferred(error: &napi::Error) -> Option<Self> {
     let marker = error.cause.as_ref()?.reason.strip_prefix(DEFERRED_ERROR_PREFIX)?;
-    let message = error.reason.clone();
-    match marker.split(':').collect::<Vec<_>>().as_slice() {
-      [code] => Some(ErrorData::plain(code, message)),
-      [code, error_class, raw_code, raw_class] => Some(ErrorData {
-        message,
-        code: code.to_string(),
-        git: Some(GitFields {
+    let parts = marker.split(DEFERRED_ERROR_SEPARATOR).collect::<Vec<_>>();
+    let (code, fields) = match parts.as_slice() {
+      [code] => (code, ErrorFields::None),
+      [code, "git", error_class, raw_code, raw_class] => (
+        code,
+        ErrorFields::Git(GitFields {
           error_class: error_class.to_string(),
           raw_code: raw_code.parse().ok()?,
           raw_class: raw_class.parse().ok()?,
         }),
-      }),
-      _ => None,
-    }
+      ),
+      [code, "references", references @ ..] => (
+        code,
+        ErrorFields::References(
+          references
+            .chunks_exact(2)
+            .map(|x| PushReferenceResult {
+              refname: x[0].to_string(),
+              status: Some(x[1].to_string()),
+            })
+            .collect(),
+        ),
+      ),
+      [code, "conflicts", conflicts @ ..] => (
+        code,
+        ErrorFields::Conflicts(conflicts.iter().map(|x| x.to_string()).collect()),
+      ),
+      _ => return None,
+    };
+    Some(ErrorData {
+      message: error.reason.clone(),
+      code: code.to_string(),
+      fields,
+    })
   }
 }
 
@@ -557,6 +744,20 @@ impl From<Error> for napi::Error {
       Error::InvalidTime => ErrorData::plain("InvalidTime", value.to_string()),
       Error::SignatureNotFound => ErrorData::plain("SignatureNotFound", value.to_string()),
       Error::InvalidSignature(_) => ErrorData::plain("InvalidArg", value.to_string()),
+      Error::PushRejected { message, references } => ErrorData {
+        message,
+        code: PUSH_REJECTED_CODE.to_string(),
+        fields: ErrorFields::References(references),
+      },
+      Error::PullConflict {
+        code,
+        message,
+        conflicts,
+      } => ErrorData {
+        message,
+        code: code.as_str().to_string(),
+        fields: ErrorFields::Conflicts(conflicts),
+      },
     };
     match current_env() {
       Some(env) => data.into_napi_error(&env),

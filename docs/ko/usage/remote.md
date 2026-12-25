@@ -113,6 +113,22 @@ if (result.status === 'Conflict') {
 리베이스할 때는 작업 트리와 인덱스가 깨끗해야 해요. git과 마찬가지로 무시된(ignored) 파일은 보호하지 않아서, pull이 같은
 경로에 파일을 쓰면 무시된 파일을 대체해요. 파일 추적을 중단한 커밋을 리베이스가 다시 적용할 때도 마찬가지예요.
 
+커밋하지 않은 변경사항 때문에 실패하면, 에러의 `conflicts`에 해당 파일이 들어 있어요.
+
+```ts
+import { isPullConflictError } from 'es-git';
+
+try {
+  await repo.pull();
+} catch (e) {
+  if (isPullConflictError(e) && e.code === 'LocalChangesConflict') {
+    console.log('먼저 커밋하거나 stash할 파일:', e.conflicts);
+  } else {
+    throw e;
+  }
+}
+```
+
 ## 리모트에 Push 하기
 
 로컬 변경사항을 리모트 리포지토리로 올리기 위해서 [`push()`](../reference/Remote/Methods/push.md)를 사용해요.
@@ -149,8 +165,25 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
 });
 ```
 
-리모트가 hook 등으로 레퍼런스를 거부하면 `push()`는 그 레퍼런스 이름과 함께 reject돼요. 같은 push의 다른 레퍼런스는 이미
-업데이트됐을 수 있어요. 직접 처리하려면 `allowRejected: true`를 전달하고 레퍼런스별 `status`를 확인하세요. 업데이트됐으면
+리모트가 hook 등으로 레퍼런스를 거부하면 `push()`가 reject돼요. 거부된 레퍼런스는 에러의 `references`에 들어 있어요. 같은
+push의 다른 레퍼런스는 이미 업데이트됐을 수 있어요.
+
+```ts
+import { isPushRejectedError } from 'es-git';
+
+try {
+  await remote.push(['refs/heads/main', 'refs/heads/topic']);
+} catch (e) {
+  if (!isPushRejectedError(e)) {
+    throw e;
+  }
+  for (const { refname, status } of e.references) {
+    console.log(refname, status); // refs/heads/main pre-receive hook declined
+  }
+}
+```
+
+에러 없이 모든 레퍼런스의 결과를 받으려면 `allowRejected: true`를 전달하고 레퍼런스별 `status`를 확인하세요. 업데이트됐으면
 `null`이고, 거부됐으면 리모트가 보낸 이유예요.
 
 ```ts

@@ -19,6 +19,7 @@ export default function transform(file, { j }) {
   source = transformCredentialUnion(source, j);
   source = transformIteratorClasses(source, j);
   source = transformErrorClasses(source, j, ['GitError']);
+  source = transformErrorInterfaces(source, j, ['PushRejectedError', 'PullConflictError']);
   source = transformIterableClasses(source, j);
   return source;
 }
@@ -39,6 +40,25 @@ function transformErrorClasses(source, j, names) {
   return classes
     .forEach(path => {
       path.node.superClass = j.identifier('Error');
+    })
+    .toSource(options);
+}
+
+/**
+ * Errors that are plain `Error`s with extra fields are declared through `#[napi(object)]` structs.
+ * @param {string} source
+ * @param {import('jscodeshift').API.j} j
+ * @param {string[]} names
+ * @returns {string}
+ */
+function transformErrorInterfaces(source, j, names) {
+  const interfaces = j(source).find(j.TSInterfaceDeclaration, node => names.includes(node.id.name));
+  if (interfaces.length !== names.length) {
+    throw new Error(`Expected error interfaces: ${names.join(', ')}`);
+  }
+  return interfaces
+    .forEach(path => {
+      path.node.extends = [j.tsExpressionWithTypeArguments(j.identifier('Error'))];
     })
     .toSource(options);
 }
