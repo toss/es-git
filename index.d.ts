@@ -655,6 +655,20 @@ export declare class Commit {
   committerWithMailmap(mailmap: Mailmap): Signature
 }
 
+/**
+ * Git configuration read from one file or merged from several.
+ *
+ * Reading returns the value from the highest level that has one: `Local` wins over
+ * `Global`, and `Global` over `System`. Setting and removing only change the file with
+ * the highest level; for `Repository.config()` that is usually the repository's own file.
+ *
+ * `get*` methods throw when the variable is missing or cannot be parsed. `find*` methods
+ * return `null` in both cases.
+ *
+ * Integers are JavaScript numbers, so `getI64`, `findI64` and `parseConfigI64` round
+ * values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1). Use `getString` to read such a
+ * value exactly and `setString` to write it.
+ */
 export declare class Config {
   /**
    * Delete a config variable from the config file with the highest level
@@ -779,7 +793,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of an integer config variable.
+   * @returns The value of an integer config variable. Rounded when beyond
+   * `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
    */
   getI64(name: string): number
   /**
@@ -798,7 +813,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of an integer config variable.
+   * @returns The value of an integer config variable. Rounded when beyond
+   * `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
    */
   findI64(name: string): number | null
   /**
@@ -969,9 +985,7 @@ export declare class Config {
    * @param {string} name - The name of config entry.
    * @param {string} [regexp] - If `regexp` is provided, then the iterator will only iterate over all
    * values which match the pattern.
-   * The regular expression is applied case-sensitively on the normalized form of
-   * the variable name: the section and variable parts are lower-cased. The
-   * subsection is left unchanged.
+   * The regular expression is applied case-sensitively on the value.
    *
    * @returns An iterator over the `ConfigEntry` values of a config.
    */
@@ -1005,7 +1019,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @param {number} value - The value of config entry.
+   * @param {number} value - The value of config entry. A fraction is dropped. Values
+   * outside the 32-bit range wrap around without an error; use `setI64` for them.
    */
   setI32(name: string, value: number): void
   /**
@@ -1021,7 +1036,9 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @param {number} value - The value of config entry.
+   * @param {number} value - The value of config entry. A fraction is dropped, and `NaN`
+   * and `Infinity` are stored as 0. Use `setString` for integers beyond
+   * `Number.MAX_SAFE_INTEGER`.
    */
   setI64(name: string, value: number): void
   /**
@@ -1108,6 +1125,7 @@ export declare class Describe {
    *
    * @param {DescribeFormatOptions} [options] - Options for formatting describe.
    * @returns Formatted string for this describe.
+   * @throws Throws error if the name of the described tag or branch is not valid utf8.
    */
   format(options?: DescribeFormatOptions | undefined | null): string
 }
@@ -1192,6 +1210,10 @@ export declare class Diff {
    * headers (`@@ ... @@`), binary notices and `\ No newline at end of file`
    * markers are emitted as-is.
    *
+   * Bytes that are not valid UTF-8, such as the contents of a Latin-1 or Shift-JIS
+   * file, are replaced with U+FFFD. No line is dropped, but the original bytes are
+   * lost, so such a patch may not apply.
+   *
    * @category Diff/Methods
    * @signature
    * ```ts
@@ -1202,6 +1224,7 @@ export declare class Diff {
    *
    * @param {DiffPrintOptions} [options] - Print options for diff.
    * @returns Formatted text output. With the default `Patch` format, this is a unified patch like `git diff`.
+   * @throws If the diff cannot be generated, for example because a file changed or was removed after the diff was created.
    * @example
    * ```ts
    * const diff = repo.diffIndexToWorkdir();
@@ -1752,7 +1775,8 @@ export declare class Index {
    * root tree. This is the OID that can be used e.g. to create a commit.
    *
    * The index instance cannot be bare, and needs to be associated to an
-   * existing repository.
+   * existing repository. For an in-memory index, such as the result of
+   * `mergeTrees()` or `mergeCommits()`, use `writeTreeTo()`.
    *
    * The index must not contain any file in conflict.
    *
@@ -1765,6 +1789,43 @@ export declare class Index {
    * ```
    */
   writeTree(): string
+  /**
+   * Write the index as a tree to the given repository.
+   *
+   * This is the same as `writeTree()`, except that the tree objects are
+   * written to `repo`. The index does not need to be associated to a
+   * repository, so this also works for in-memory indexes, such as the
+   * result of `mergeTrees()` or `mergeCommits()`.
+   *
+   * The index must not contain any file in conflict.
+   *
+   * @category Index/Methods
+   * @signature
+   * ```ts
+   * class Index {
+   *   writeTreeTo(repo: Repository): string;
+   * }
+   * ```
+   *
+   * @param {Repository} repo - Repository to write the tree objects to.
+   * @returns Object ID (SHA1) of the root tree.
+   * @throws Throws error if the index has conflicts.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('.');
+   * const ours = repo.getCommit(repo.revparseSingle('main'));
+   * const theirs = repo.getCommit(repo.revparseSingle('feature'));
+   *
+   * const index = repo.mergeCommits(ours, theirs);
+   * if (!index.hasConflicts()) {
+   *   const tree = repo.getTree(index.writeTreeTo(repo));
+   * }
+   * ```
+   */
+  writeTreeTo(repo: Repository): string
   /**
    * Remove an index entry corresponding to a file on disk.
    *
@@ -2054,7 +2115,7 @@ export declare class Rebase {
    * @signature
    * ```ts
    * class Rebase {
-   *   len(): number;
+   *   len(): bigint;
    * }
    * ```
    *
@@ -2098,15 +2159,23 @@ export declare class Rebase {
    * This is only applicable for in-memory rebases; for rebases within a
    * working directory, the changes were applied to the repository's index.
    *
+   * `inmemoryIndex()` is the deprecated name of this method.
+   *
    * @category Rebase/Methods
    * @signature
    * ```ts
    * class Rebase {
-   *   inmemoryIndex(): Index;
+   *   inMemoryIndex(): Index;
    * }
    * ```
    *
    * @returns The index produced by the last operation.
+   */
+  inMemoryIndex(): Index
+  /**
+   * Deprecated name of `inMemoryIndex()`.
+   *
+   * @deprecated Use `inMemoryIndex()` instead.
    */
   inmemoryIndex(): Index
   /**
@@ -2573,31 +2642,47 @@ export declare class ReflogEntry {
   /**
    * Get the new object ID (SHA1) of this reflog entry.
    *
+   * `idNew()` is the deprecated name of this method.
+   *
    * @category ReflogEntry/Methods
    *
    * @signature
    * ```ts
    * class ReflogEntry {
-   *   idNew(): string;
+   *   newId(): string;
    * }
    * ```
    *
    * @returns New object ID (SHA1) of this reflog entry.
    */
+  newId(): string
+  /**
+   * Deprecated name of `newId()`.
+   *
+   * @deprecated Use `newId()` instead.
+   */
   idNew(): string
   /**
    * Get the old object ID (SHA1) of this reflog entry.
+   *
+   * `idOld()` is the deprecated name of this method.
    *
    * @category ReflogEntry/Methods
    *
    * @signature
    * ```ts
    * class ReflogEntry {
-   *   idOld(): string;
+   *   oldId(): string;
    * }
    * ```
    *
    * @returns Old object ID (SHA1) of this reflog entry.
+   */
+  oldId(): string
+  /**
+   * Deprecated name of `oldId()`.
+   *
+   * @deprecated Use `oldId()` instead.
    */
   idOld(): string
   /**
@@ -2669,18 +2754,26 @@ export declare class Remote {
    */
   url(): string
   /**
-   * Get the remote's URL.
+   * Get the remote's push URL.
+   *
+   * `pushurl()` is the deprecated name of this method.
    *
    * @category Remote/Methods
    * @signature
    * ```ts
    * class Remote {
-   *   pushurl(): string | null;
+   *   pushUrl(): string | null;
    * }
    * ```
    *
    * @returns Returns `null` if push url not exists.
    * @throws Throws error if the URL is not valid utf-8.
+   */
+  pushUrl(): string | null
+  /**
+   * Deprecated name of `pushUrl()`.
+   *
+   * @deprecated Use `pushUrl()` instead.
    */
   pushurl(): string | null
   /**
@@ -2739,6 +2832,11 @@ export declare class Remote {
    * @param {FetchRemoteOptions} [options] - Options for fetch remote.
    * @param {AbortSignal} [signal] Abort signal.
    *
+   * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the fetch fails.
+   *
    * @example
    * ```ts
    * import { openRepository } from 'es-git';
@@ -2751,6 +2849,22 @@ export declare class Remote {
    *
    * // Providing an empty array fetches data using the default Refspec configured for the remote
    * await remote.fetch([]);
+   * ```
+   *
+   * Pick a credential when the remote asks for one.
+   *
+   * ```ts
+   * await remote.fetch(['main'], {
+   *   fetch: {
+   *     credential: ({ url, usernameFromUrl, allowedTypes }) => {
+   *       if (allowedTypes.includes('SSHKeyFromAgent')) {
+   *         return { type: 'SSHKeyFromAgent', username: usernameFromUrl ?? 'git' };
+   *       }
+   *       // Return `null` to give up.
+   *       return { type: 'Plain', password: tokenFor(new URL(url).host) };
+   *     },
+   *   },
+   * });
    * ```
    */
   fetch(refspecs: Array<string>, options?: FetchRemoteOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
@@ -2773,8 +2887,13 @@ export declare class Remote {
    * ```
    *
    * @param {string[]} refspecs - Refspecs to push to remote.
-   * @param {FetchRemoteOptions} [options] - Options for push remote.
+   * @param {PushOptions} [options] - Options for push remote.
    * @param {AbortSignal} [signal] Abort signal.
+   *
+   * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the push fails.
    *
    * @example
    * ```ts
@@ -2809,6 +2928,11 @@ export declare class Remote {
    *
    * @param {PruneOptions} [options] - Options for prune remote.
    * @param {AbortSignal} [signal] Abort signal.
+   *
+   * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the prune fails.
    */
   prune(options?: PruneOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
@@ -3794,6 +3918,9 @@ export declare class Repository {
    * checked out. If the index is to be converted to a tree, the caller
    * should resolve any conflicts that arose as part of the merge.
    *
+   * The index is not associated with the repository, so write it as a tree
+   * with `index.writeTreeTo(repo)`.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -3817,6 +3944,9 @@ export declare class Repository {
    * the merge. The index may be written as-is to the working directory or
    * checked out. If the index is to be converted to a tree, the caller
    * should resolve any conflicts that arose as part of the merge.
+   *
+   * The index is not associated with the repository, so write it as a tree
+   * with `index.writeTreeTo(repo)`.
    *
    * @category Repository/Methods
    * @signature
@@ -4030,6 +4160,85 @@ export declare class Repository {
    * @throws Throws error if the object does not exist.
    */
   getObject(oid: string): GitObject
+  /**
+   * Fetch a branch from a remote and integrate it into the current branch, like `git pull`.
+   *
+   * The remote and branch default to the upstream of the current branch
+   * (`branch.<name>.remote` and `branch.<name>.merge`). The strategy defaults to git config
+   * (`pull.ff`, `branch.<name>.rebase`, `pull.rebase`); with none of them set, only a
+   * fast-forward is allowed.
+   *
+   * A pull never overwrites local changes: when it would, it throws before the branch is moved.
+   * Like in git, a merge requires that nothing is staged, and ignored files are not protected: if
+   * the pull writes a file at the same path, it replaces the ignored one, also when a rebase
+   * replays a commit that stopped tracking the file. A pull that would have to delete a directory with untracked or ignored files in it, or a submodule that is
+   * checked out, throws instead.
+   *
+   * On a merge conflict, `MERGE_HEAD` and the conflicts in the
+   * index are left in place. On a rebase conflict, the rebase is left in progress so it can be
+   * continued with `openRebase()` or aborted. A rebase requires a clean working tree and
+   * index, and only replays local commits: the fork point is computed from the reflog of the
+   * remote-tracking branch, so commits the upstream rewrote or dropped are not replayed.
+   *
+   * The work runs on a worker thread with its own handle to the repository; do not use
+   * this repository from JavaScript until the returned promise settles. The index of this
+   * `Repository` is re-read when it settles, so save changes to it with `Index.write()` first:
+   * `pull()` throws if it finds unsaved ones. It cannot find them if another process has written
+   * the index file in the meantime, and they are lost. With `index.skipHash` set, `pull()` also
+   * throws if another process has written the index file since this `Repository` read it; call
+   * `Index.read(true)` first.
+   *
+   * @category Repository/Methods
+   * @signature
+   * ```ts
+   * class Repository {
+   *   pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<PullResult>;
+   * }
+   * ```
+   *
+   * @param {PullOptions} [options] - Options for the pull.
+   * @param {AbortSignal} [signal] - Abort signal. It only cancels a pull that has not started
+   * yet; once the work has started, it runs to completion.
+   *
+   * @returns A `PullResult`: `status` says what the pull did, `head` and `previousHead` are the
+   * commit ids of HEAD after and before it (`previousHead` is not set for an unborn branch),
+   * `fetchHead` is the fetched commit id, and `strategy` is the strategy used after applying git config.
+   *
+   * @throws Throws without changing the local branch when the repository is bare, another
+   * operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and
+   * `remote` or `branch` is missing, the current branch has no upstream, `branch` is not a valid
+   * branch name, `mergeOptions.failOnConflict` is `true`, `pull.rebase` is `merges` or
+   * `interactive`, the fetch fails, the branches have diverged with the `FfOnly` strategy, a
+   * rebase is requested with uncommitted changes, a merge is needed and something is staged or
+   * the histories have no common ancestor, local changes would be overwritten, a file that needs an
+   * update is read-only, a conflict cannot be written because `<path>.lock` exists (such as
+   * `Gemfile.lock` for `Gemfile`), the index is locked or has unsaved changes, HEAD or its branch changes during the fetch, the repository was opened with
+   * `fromEnv`, or a signature is needed and none is configured.
+   * @throws Throws after something changed when a later step fails; nothing is rolled back and
+   * the message says what is left: a rebase that stops with an error is still in progress and
+   * should be aborted, a checkout that fails halfway leaves some files changed, and a
+   * merge whose commit cannot be created leaves `MERGE_HEAD` and the merged index in place.
+   *
+   * @example
+   * ```ts
+   * import { openRepository } from 'es-git';
+   *
+   * const repo = await openRepository('/path/to/repo');
+   *
+   * // Pull the upstream of the current branch, following git config.
+   * const result = await repo.pull();
+   * console.log(result.status); // "FastForward"
+   *
+   * // Pull "main" from "origin" with a rebase.
+   * const rebased = await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
+   * if (rebased.status === 'Conflict') {
+   *   // Resolve the conflicts, then continue or abort the rebase.
+   *   const rebase = repo.openRebase();
+   *   rebase.abort();
+   * }
+   * ```
+   */
+  pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<PullResult>
   /**
    * Initializes a rebase operation to rebase the changes in `branch`
    * relative to `upstream` onto another branch. To begin the rebase process,
@@ -4409,15 +4618,23 @@ export declare class Repository {
   /**
    * Determines whether the repository `HEAD` is detached.
    *
+   * `headDetached()` is the deprecated name of this method.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
    * class Repository {
-   *   headDetached(): boolean;
+   *   isHeadDetached(): boolean;
    * }
    * ```
    *
    * @returns Returns `true` if the repository `HEAD` is detached.
+   */
+  isHeadDetached(): boolean
+  /**
+   * Deprecated name of `isHeadDetached()`.
+   *
+   * @deprecated Use `isHeadDetached()` instead.
    */
   headDetached(): boolean
   /**
@@ -5156,6 +5373,9 @@ export declare class Repository {
   /**
    * Get a list with all the tags in the repository.
    *
+   * Tags whose name is not valid utf8 are left out, and so are tags that do not resolve to an
+   * object id, such as a symbolic reference to a missing tag.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -5171,16 +5391,20 @@ export declare class Repository {
    * Iterate over all tags calling `callback` on each.
    * The callback is provided the tag id and name.
    *
+   * Like `tagNames()`, this leaves out tags whose name is not valid utf8 and tags that do not
+   * resolve to an object id, such as a symbolic reference to a missing tag.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
    * class Repository {
-   *   tagForeach(callback: (oid: string, name: string) => boolean): void;
+   *   tagForeach(callback: (oid: string, name: string) => boolean | 'stop' | null | void): void;
    * }
    * ```
    *
-   * @param {(oid: string, name: string) => boolean} callback - If you wish to stop iteration,
-   * return `false` in the callback.
+   * @param {(oid: string, name: string) => boolean | 'stop' | null | void} callback - Return
+   * nothing, `null` or `true` to continue, and `'stop'` or `false` to stop the iteration. Any other value
+   * throws a `TypeError`.
    *
    * @example
    * ```ts
@@ -5190,7 +5414,6 @@ export declare class Repository {
    * const tags = [];
    * repo.tagForeach((sha, name) => {
    *   tags.push([name, sha]);
-   *   return true;
    * });
    *
    * console.log(tags);
@@ -5199,7 +5422,7 @@ export declare class Repository {
    * //  ['567aa5c6b219312dc7758ab88ebb7a1e5d36d26b', 'refs/tags/v2']]
    * ```
    */
-  tagForeach(callback: (oid: string, name: string) => boolean): void
+  tagForeach(callback: (oid: string, name: string) => boolean | 'stop' | null | void): void
   /**
    * Delete an existing tag reference.
    *
@@ -5752,7 +5975,8 @@ export declare class StashEntry {
    * }
    * ```
    *
-   * @returns {string | null} The stash message, or null if not available.
+   * @returns {string | null} The stash message, or null if not available. Bytes that are not valid
+   * utf8 are replaced with U+FFFD.
    *
    * @example
    * ```ts
@@ -5970,8 +6194,8 @@ export declare class StatusEntry {
 /**
  * A container for a list of status information about a repository.
  *
- * Each instance appears as if it were a collection, having a length and
- * allowing indexing, as well as providing an iterator.
+ * Iterate over it, or use `len()` and `get(index)`. It is not an array:
+ * `statuses[0]` is `undefined`.
  */
 export declare class Statuses {
   /**
@@ -5997,7 +6221,7 @@ export declare class Statuses {
    * @signature
    * ```ts
    * class Statuses {
-   *   len(): number;
+   *   len(): bigint;
    * }
    * ```
    *
@@ -6329,6 +6553,13 @@ export declare class Submodule {
    * not been initialized yet.
    * @param {SubmoduleUpdateOptions} [options] - Configuration options for the update.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
+   *
+   * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the update fails.
+   * The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
+   * differs from the one to check out. `options.checkout.force` overwrites such files.
    */
   update(init?: boolean | undefined | null, options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
@@ -6350,6 +6581,13 @@ export declare class Submodule {
    * @param {SubmoduleUpdateOptions} [options] - The options to use.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    * @returns The newly created repository object.
+   *
+   * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+   * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+   * `username` for `Username`),
+   * even if the remote does not require authentication. Throws an error if the clone fails.
+   * The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
+   * differs from the one to check out. `options.checkout.force` overwrites such files.
    */
   clone(options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
 }
@@ -6545,20 +6783,20 @@ export declare class Tree {
    * @signature
    * ```ts
    * class Tree {
-   *   walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number): void;
+   *   walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void): void;
    * }
    * ```
    *
    * @param {TreeWalkMode} mode - A indicator of whether a tree walk should be performed
    * in pre-order or post-order.
    *
-   * @param {(entry: TreeEntry) => number} callback - The callback function will be run on
-   * each node of the tree that's walked. The return code of this function will determine
-   * how the walk continues.
-   * `libgit2` requires that the callback be an integer, where 0 indicates a successful visit,
-   * 1 skips the node, and -1 aborts the traversal completely.
+   * @param {(entry: TreeEntry) => number | 'skip' | 'stop' | null | void} callback - The callback function will be run on
+   * each node of the tree that's walked. Return nothing, `null` or `0` to continue, `'skip'` or a positive
+   * number to not descend into the entry, and `'stop'` to end the walk. A negative number ends the
+   * walk by throwing an error. Skipping has no effect in post-order, where the entries below a tree
+   * are visited before the tree itself. Any other value throws a `TypeError`.
    */
-  walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number): void
+  walk(mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void): void
   /**
    * Lookup a tree entry by SHA value.
    *
@@ -6873,12 +7111,10 @@ export interface AddMailmapEntryData {
 
 export interface AmendOptions {
   /**
-   * If not NULL, name of the reference that will be updated to point to this commit.
-   * If the reference is not direct, it will be resolved to a direct reference.
-   * Use "HEAD" to update the HEAD of the current branch and make it point to this commit.
+   * Name of the reference to move to the new commit, such as `HEAD` for the current
+   * branch. It must already exist, and the commit being amended must be its tip.
    *
-   * If the reference doesn't exist yet, it will be created.
-   * If it does exist, the first parent must be the tip of this branch.
+   * If omitted, no reference moves: the current branch keeps the old commit.
    */
   updateRef?: string
   /** Signature for author. */
@@ -7026,6 +7262,25 @@ export interface BranchRenameOptions {
  */
 export type BranchType =  'Local'|
 'Remote';
+
+/**
+ * Certificate or host key the remote presented, passed to a certificate check callback.
+ *
+ * - `X509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
+ * - `HostKey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
+ *   transport provides them.
+ */
+export type Certificate =
+  | { type: 'X509', data: Uint8Array }
+  | { type: 'HostKey', hostKeyType?: SshHostKeyType, md5?: Uint8Array, sha1?: Uint8Array, sha256?: Uint8Array, hostKey?: Uint8Array }
+
+/** Arguments passed to a certificate check callback. */
+export interface CertificateCheckArgs {
+  /** Host name of the remote, without port or credentials. */
+  host: string
+  /** Certificate or host key the remote presented. */
+  certificate: Certificate
+}
 
 export interface CheckoutOptions {
   /**
@@ -7209,6 +7464,11 @@ export interface CherrypickOptions {
  * @param {AbortSignal|undefined|null} [signal] - Abort signal.
  * @returns Repository instance
  *
+ * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+ * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+ * `username` for `Username`),
+ * even if the remote does not require authentication. Throws an error if the clone fails.
+ *
  * @example
  *
  * Clone repository using `https://` protocol.
@@ -7247,6 +7507,33 @@ export interface CherrypickOptions {
  *   },
  * });
  * ```
+ *
+ * Clone repository with a token that is read only when the server asks for authentication.
+ *
+ * ```ts
+ * import { cloneRepository } from 'es-git';
+ *
+ * const repo = await cloneRepository('https://github.com/toss/es-git', '.', {
+ *   fetch: {
+ *     credential: async () => ({ type: 'Plain', password: await readTokenFromKeychain() }),
+ *   },
+ * });
+ * ```
+ *
+ * Shallow clone repository with only the latest commit.
+ *
+ * ```ts
+ * import { cloneRepository } from 'es-git';
+ *
+ * const repo = await cloneRepository('https://github.com/toss/es-git', '/path/to/clone', {
+ *   fetch: { depth: 1 },
+ * });
+ * console.log(repo.isShallow()); // true
+ *
+ * // Fetch the rest of the history later.
+ * await repo.getRemote('origin').fetch([], { fetch: { unshallow: true } });
+ * console.log(repo.isShallow()); // false
+ * ```
  */
 export declare function cloneRepository(url: string, path: string, options?: RepositoryCloneOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
 
@@ -7270,6 +7557,14 @@ export interface CommitCreateBufferOptions {
 }
 
 export interface CommitOptions {
+  /**
+   * Full name of the reference to move to the new commit, such as `HEAD` or
+   * `refs/heads/main`. `HEAD` moves the current branch. The reference is created
+   * if it does not exist; if it does, `parents[0]` must be its current commit.
+   *
+   * If omitted, no reference moves: the commit is written, but no branch contains
+   * it, and `git gc` can eventually delete it.
+   */
   updateRef?: string
   /**
    * Author identity (name, email and time).
@@ -7285,6 +7580,13 @@ export interface CommitOptions {
    * If there is no default signature set for the repository, an error will occur.
    */
   committer?: SignaturePayload
+  /**
+   * Parent commit IDs, first parent first. IDs can be abbreviated; branch names
+   * are not accepted.
+   *
+   * If omitted, the commit has no parents (a root commit). The current `HEAD` is
+   * never used as a default.
+   */
   parents?: Array<string>
   /**
    * ASCII-armored signature over the exact UTF-8 commit content. It is not verified.
@@ -7447,35 +7749,112 @@ export interface CreateTagOptions {
   force?: boolean
 }
 
-/** A interface to represent git credentials in libgit2. */
+/**
+ * An interface to represent git credentials in libgit2.
+ *
+ * `SSHKeyFromPath` requires `privateKeyPath`, `SSHKey` requires `privateKey`,
+ * `Plain` requires `password` (an empty password is allowed), and `Username` requires
+ * `username`. Other types default the username to `"git"`, or to the username in the URL for
+ * `CredentialHelper`. Public keys and passphrases are optional.
+ *
+ * Credentials are validated before connecting, even for public or local remotes
+ * that do not require authentication. Omit `credential` when authentication is not needed.
+ */
 export type Credential = {
  type: 'Default';
 } | {
  type: 'SSHKeyFromAgent';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
 } | {
  type: 'SSHKeyFromPath';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
+ /** Path to the public key. Optional for `SSHKeyFromPath`. */
  publicKeyPath?: string;
+ /** Path to the private key. Required for `SSHKeyFromPath`. */
  privateKeyPath: string;
+ /** Passphrase for the private key, if it is encrypted. Optional for SSH keys. */
  passphrase?: string;
 } | {
  type: 'SSHKey';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
+ /** Public key contents. Optional for `SSHKey`. */
  publicKey?: string;
+ /** Private key contents. Required for `SSHKey`. */
  privateKey: string;
+ /** Passphrase for the private key, if it is encrypted. Optional for SSH keys. */
  passphrase?: string;
 } | {
  type: 'Plain';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
  username?: string;
+ /** Password or personal access token. Required for `Plain`; an empty string is allowed. */
  password: string;
+} | {
+ type: 'CredentialHelper';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
+ username?: string;
+} | {
+ type: 'Username';
+ /**
+  * Username. Required for `Username`. Defaults to `"git"`, or to the username in the URL for
+  * `CredentialHelper`.
+  */
+ username: string;
 };
 
+/** Arguments passed to a credential callback. */
+export interface CredentialCallbackArgs {
+  /** URL of the remote that asks for authentication. */
+  url: string
+  /**
+   * Username embedded in the URL, such as `git` in `ssh://git@github.com/toss/es-git`.
+   * `null` if the URL has none.
+   */
+  usernameFromUrl: string | null
+  /**
+   * Credential types the remote accepts. The returned credential must be one of these.
+   *
+   * SSH remotes without a username in the URL first ask for the username alone; this list is
+   * `['Username']` then. Any returned credential with a `username` answers it.
+   */
+  allowedTypes: CredentialType[]
+}
+
+/**
+ * - `Default` : Default credential of the platform, such as NTLM or Negotiate (HTTP).
+ * - `SSHKeyFromAgent` : SSH key from the SSH agent.
+ * - `SSHKeyFromPath` : SSH key read from files.
+ * - `SSHKey` : SSH key given in memory.
+ * - `Plain` : Username and password (HTTP).
+ * - `CredentialHelper` : Username and password from the git credential helper configured in git
+ *   config (`credential.helper`).
+ * - `Username` : Username alone, which SSH remotes ask for first when the URL has none.
+ */
 export type CredentialType =  'Default'|
 'SSHKeyFromAgent'|
 'SSHKeyFromPath'|
 'SSHKey'|
-'Plain';
+'Plain'|
+'CredentialHelper'|
+'Username';
 
 export interface DeleteNoteOptions {
   /**
@@ -7886,17 +8265,49 @@ export interface ExtractedSignature {
 }
 
 export interface FetchOptions {
-  credential?: Credential
+  /**
+   * Credential to authenticate with, or a function that returns one.
+   *
+   * A function is called only when the remote asks for authentication, with the remote URL, the
+   * username in the URL and the credential types the remote accepts. It may return the credential
+   * or a promise for it. It is called again whenever the remote rejects the credential; return
+   * `null`/`undefined` or throw to give up, which fails the operation with that reason. After
+   * 10 calls in one operation the operation fails.
+   *
+   * The operation waits for the function, so a promise that never settles never finishes it.
+   * The wait occupies a libuv threadpool thread, so do not make the function wait for other
+   * threadpool work (such as `fs.promises`) when the pool may be exhausted by waiting operations.
+   */
+  credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
   callbacks?: RemoteCallbacks
   /** Set the proxy options to use for the fetch operation. */
   proxy?: ProxyOptions
   /** Set whether to perform a prune after the fetch. */
   prune?: FetchPrune
   /**
-   * Set fetch depth, a value less or equal to 0 is interpreted as pull
-   * everything (effectively the same as not declaring a limit depth).
+   * Set fetch depth, the number of commits to fetch from the tip of each
+   * remote branch. A depth greater than 0 creates a shallow repository
+   * (see `Repository.isShallow()`).
+   *
+   * A value less or equal to 0 is interpreted as pull everything
+   * (effectively the same as not declaring a limit depth). This does not
+   * unshallow an existing shallow repository; use `unshallow` for that.
+   *
+   * Shallow fetches are not supported by the local transport, so `depth`
+   * fails for local paths and `file://` URLs.
    */
   depth?: number
+  /**
+   * Fetch the history missing from a shallow repository, like
+   * `git fetch --unshallow`. If the remote repository is itself shallow,
+   * fetch as much history as it has.
+   *
+   * An already open `Repository` may still see the shortened history. Open it
+   * again with `openRepository()` to read the added commits.
+   *
+   * When `true`, `depth` is ignored.
+   */
+  unshallow?: boolean
   /**
    * Set how to behave regarding tags on the remote, such as auto-downloading
    * tags for objects we're downloading or downloading all of them.
@@ -8084,24 +8495,55 @@ export interface IndexAddAllOptions {
   /**
    * If you provide a callback function, it will be invoked on each matching
    * item in the working directory immediately before it is added to /
-   * updated in the index. Returning zero will add the item to the index,
-   * greater than zero will skip the item, and less than zero will abort the
-   * scan an return an error to the caller.
+   * updated in the index. Return nothing, `null` or `0` to add the item, `'skip'` or
+   * a positive number to skip it, and `'stop'` to end the scan before it. A
+   * negative number ends the scan by throwing an error. Either way, items
+   * that were already handled stay changed in the index. Any other value
+   * throws a `TypeError`.
    */
-  onMatch?: (args: IndexOnMatchCallbackArgs) => number
+  onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }
 
+/**
+ * A file recorded in the index.
+ *
+ * `ctime`, `mtime`, `dev`, `ino`, `uid`, `gid` and `fileSize` are a copy of the file's
+ * `stat` data from when it was staged or last refreshed. Git uses them to notice
+ * changes without reading the file. They are not the current state of the file, and
+ * are zero for entries not made from a file, such as the sides of a conflict.
+ */
 export interface IndexEntry {
+  /** Time of the last change to the file's metadata, as recorded. */
   ctime: Date
+  /** Time of the last change to the file's content, as recorded. */
   mtime: Date
+  /** Device number, cut to 32 bits. */
   dev: number
+  /** Inode number, cut to 32 bits. */
   ino: number
+  /**
+   * Type and permission: `0o100644` (file), `0o100755` (executable file),
+   * `0o120000` (symbolic link) or `0o160000` (submodule). Other permission bits are
+   * not stored.
+   */
   mode: number
+  /** User ID of the file's owner. */
   uid: number
+  /** Group ID of the file's owner. */
   gid: number
+  /** Size in bytes, cut to 32 bits: wrong for files of 4 GiB or more. */
   fileSize: number
+  /** ID(SHA1) of the staged blob. For a submodule, ID of its commit. */
   id: string
+  /**
+   * Bit field. `(flags & 0x3000) >> 12` is the conflict stage: 0 normal, 1 ancestor,
+   * 2 ours, 3 theirs. `0x8000` is set by `git update-index --assume-unchanged`.
+   */
   flags: number
+  /**
+   * Bit field. `0x4000` is set by `git update-index --skip-worktree` and `0x2000` by
+   * `git add --intent-to-add`.
+   */
   flagsExtended: number
   /**
    * The path of this index entry as a byte vector. Regardless of the
@@ -8125,10 +8567,13 @@ export interface IndexOnMatchCallbackArgs {
 export interface IndexRemoveAllOptions {
   /**
    * If you provide a callback function, it will be invoked on each matching
-   * item in the index immediately before it is removed. Return 0 to remove
-   * the item, > 0 to skip the item, and < 0 to abort the scan.
+   * item in the index immediately before it is removed. Return nothing, `null` or `0`
+   * to remove the item, `'skip'` or a positive number to skip it, and `'stop'`
+   * to end the scan before it. A negative number ends the scan by throwing an
+   * error. Either way, items that were already handled stay changed in the
+   * index. Any other value throws a `TypeError`.
    */
-  onMatch?: (args: IndexOnMatchCallbackArgs) => number
+  onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }
 
 export interface IndexRemoveOptions {
@@ -8152,10 +8597,13 @@ export interface IndexUpdateAllOptions {
   /**
    * If you provide a callback function, it will be invoked on each matching
    * item in the index immediately before it is updated (either refreshed or
-   * removed depending on working directory state). Return 0 to proceed with
-   * updating the item, > 0 to skip the item, and < 0 to abort the scan.
+   * removed depending on working directory state). Return nothing, `null` or `0` to
+   * update the item, `'skip'` or a positive number to skip it, and `'stop'` to
+   * end the scan before it. A negative number ends the scan by throwing an
+   * error. Either way, items that were already handled stay changed in the
+   * index. Any other value throws a `TypeError`.
    */
-  onMatch?: (args: IndexOnMatchCallbackArgs) => number
+  onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }
 
 /**
@@ -8360,6 +8808,12 @@ export interface MergeOptions {
    */
   recursionLimit?: number
   /** Specify a side to favor for resolving conflicts */
+  fileFavor?: FileFavor
+  /**
+   * Deprecated name of `fileFavor`. Ignored when `fileFavor` is given.
+   *
+   * @deprecated Use `fileFavor` instead.
+   */
   filFavor?: FileFavor
   /** Create standard conflicted merge files */
   standardStyle?: boolean
@@ -8658,7 +9112,7 @@ export declare function parseConfigI32(value: string): number
  * ```
  *
  * @param {string} value - Input value.
- * @returns Parsed i64 value.
+ * @returns Parsed i64 value. Rounded when beyond `Number.MAX_SAFE_INTEGER`.
  */
 export declare function parseConfigI64(value: string): number
 
@@ -8678,12 +9132,110 @@ export interface ProxyOptions {
 }
 
 export interface PruneOptions {
-  credential?: Credential
+  /**
+   * Credential to authenticate with, or a function that returns one.
+   *
+   * Pruning compares against the references from the last connection to the remote and does not
+   * connect again, so this is currently never used.
+   */
+  credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
 }
+
+/** Options for `pull()`. */
+export interface PullOptions {
+  /**
+   * Name of the remote to fetch from.
+   *
+   * Defaults to `branch.<name>.remote` of the current branch.
+   */
+  remote?: string
+  /**
+   * Remote branch to fetch and integrate, such as `main` or `refs/heads/main`.
+   *
+   * Defaults to `branch.<name>.merge` of the current branch when `remote` is not given
+   * or is the configured remote of the current branch.
+   */
+  branch?: string
+  /**
+   * How to reconcile the local branch with the fetched branch.
+   *
+   * When omitted, git config decides with git's precedence: `pull.ff=only` first, then
+   * `branch.<name>.rebase`, then `pull.rebase`, then `pull.ff`. With none of them set,
+   * only fast-forwards are allowed and diverged branches throw.
+   */
+  strategy?: PullStrategy
+  /** Options for the fetch (credentials, proxy, depth, callbacks, ...). */
+  fetch?: FetchOptions
+  /**
+   * Signature used for the merge commit or as the committer of rebased commits.
+   *
+   * Defaults to the repository's default signature (`user.name` / `user.email`).
+   */
+  signature?: SignaturePayload
+  /**
+   * Options for the merge, or for each step of the rebase.
+   *
+   * `failOnConflict: true` is not supported and throws.
+   */
+  mergeOptions?: MergeOptions
+}
+
+/** Result of `pull()`. */
+export interface PullResult {
+  /** What `pull()` did. */
+  status: PullStatus
+  /** Commit id HEAD points to after the pull. */
+  head: string
+  /** Commit id HEAD pointed to before the pull. Not set when the branch was unborn. */
+  previousHead?: string
+  /** Commit id fetched from the remote branch. */
+  fetchHead: string
+  /** Strategy that was used, after applying git config. */
+  strategy: PullStrategy
+}
+
+/**
+ * Outcome of `pull()`.
+ *
+ * - `UpToDate`: The local branch already contains the fetched commit. Nothing changed.
+ * - `FastForward`: The local branch was moved forward to the fetched commit, or created when it was unborn.
+ * - `Merge`: A merge commit was created.
+ * - `Rebase`: The local commits were replayed on top of the fetched commit.
+ * - `Conflict`: The merge or rebase stopped on conflicts. For a merge, `MERGE_HEAD` and the conflicts in the index are left in place. For a rebase, the rebase is left in progress so it can be continued with `openRebase()` or aborted.
+ */
+export type PullStatus =  'UpToDate'|
+'FastForward'|
+'Merge'|
+'Rebase'|
+'Conflict';
+
+/**
+ * How `pull()` reconciles the local branch with the fetched branch.
+ *
+ * - `FfOnly`: Only fast-forward. Throws when the branches have diverged.
+ * - `Merge`: Fast-forward when possible, otherwise create a merge commit. With `pull.ff=false` in git config, a merge commit is created even when a fast-forward is possible.
+ * - `Rebase`: Fast-forward when possible, otherwise replay the local commits on top of the fetched branch.
+ */
+export type PullStrategy =  'FfOnly'|
+'Merge'|
+'Rebase';
 
 /** Options to control the behavior of a git push. */
 export interface PushOptions {
-  credential?: Credential
+  /**
+   * Credential to authenticate with, or a function that returns one.
+   *
+   * A function is called only when the remote asks for authentication, with the remote URL, the
+   * username in the URL and the credential types the remote accepts. It may return the credential
+   * or a promise for it. It is called again whenever the remote rejects the credential; return
+   * `null`/`undefined` or throw to give up, which fails the operation with that reason. After
+   * 10 calls in one operation the operation fails.
+   *
+   * The operation waits for the function, so a promise that never settles never finishes it.
+   * The wait occupies a libuv threadpool thread, so do not make the function wait for other
+   * threadpool work (such as `fs.promises`) when the pool may be exhausted by waiting operations.
+   */
+  credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
   callbacks?: RemoteCallbacks
   /** Set the proxy options to use for the push operation. */
   proxy?: ProxyOptions
@@ -8795,6 +9347,12 @@ export interface RebaseOptions {
    * repository to be in a rebasing state.  This will not interfere with
    * the working directory (if there is one).
    */
+  inMemory?: boolean
+  /**
+   * Deprecated name of `inMemory`. Ignored when `inMemory` is given.
+   *
+   * @deprecated Use `inMemory` instead.
+   */
   inmemory?: boolean
   /**
    * Used by `finish()`, this is the name of the notes reference
@@ -8886,6 +9444,22 @@ export interface RemoteCallbacks {
    * with information about it.
    */
   updateTips?: (refname: string, oldId: string, newId: string) => void
+  /**
+   * Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.
+   *
+   * Called once per connection with the remote's `host` and `certificate`. Return (or resolve to)
+   * `true` to accept it, `false` to reject it and fail the operation, or `undefined` to leave the
+   * decision to libgit2's own verification. Throwing or rejecting fails the operation with that
+   * reason.
+   *
+   * Without this callback, libgit2 verifies the certificate against the system's trust store
+   * (HTTPS) or `known_hosts` (SSH). Returning `true` skips that verification for the connection,
+   * so return it only for a certificate you checked yourself, such as a pinned fingerprint.
+   * The callback is not told libgit2's own verdict; return `undefined` to keep it.
+   *
+   * The operation waits for the callback like it waits for a `credential` callback.
+   */
+  certificateCheck?: (args: CertificateCheckArgs) => boolean | null | undefined | Promise<boolean | null | undefined>
   /**
    * Set a callback to get invoked for each updated reference on a push.
    *
@@ -9207,8 +9781,8 @@ export declare enum RevwalkSort {
 /**
  * A signature read from the repository: who performed an action and when.
  *
- * Every `Signature` is also a valid `SignaturePayload`, so a signature read from
- * one object can be passed as-is to write another with the same time and offset.
+ * It can be passed as a `SignaturePayload` to write another object with the same time and offset.
+ * This throws for the rare signature that libgit2 can read but not write, such as one with an empty email.
  */
 export interface Signature {
   /** Name on the signature. */
@@ -9224,7 +9798,7 @@ export interface Signature {
 /**
  * A signature to write: who performs an action and when.
  *
- * `timestamp` and `offset` are optional; a `Signature` read from the repository is always a valid payload.
+ * `timestamp` and `offset` are optional; a `Signature` read from the repository can be used as a payload.
  * When both are omitted, the signature has the current time in the local timezone.
  */
 export interface SignaturePayload {
@@ -9241,6 +9815,25 @@ export interface SignaturePayload {
    */
   offset?: number
 }
+
+/**
+ * Type of an SSH host key.
+ *
+ * - `Rsa` : `ssh-rsa`.
+ * - `Dss` : `ssh-dss`.
+ * - `Ecdsa256` : `ecdsa-sha2-nistp256`.
+ * - `Ecdsa384` : `ecdsa-sha2-nistp384`.
+ * - `Ecdsa521` : `ecdsa-sha2-nistp521`.
+ * - `Ed25519` : `ssh-ed25519`.
+ * - `Unknown` : A type libgit2 does not know.
+ */
+export type SshHostKeyType =  'Rsa'|
+'Dss'|
+'Ecdsa256'|
+'Ecdsa384'|
+'Ecdsa521'|
+'Ed25519'|
+'Unknown';
 
 /**
  * Options for applying a stash.
@@ -9322,20 +9915,52 @@ export interface StashSaveOptions {
   keepIndex?: boolean
 }
 
+/**
+ * State of one path. `index*` fields compare `HEAD` with the index (staged changes),
+ * `wt*` fields compare the index with the working directory (changes not staged).
+ * Several can be `true` at once, for example for a file edited again after staging.
+ */
 export interface Status {
+  /** The file is unchanged: every other field is `false`. */
   current: boolean
+  /** Staged as a new file: in the index, not in `HEAD`. */
   indexNew: boolean
+  /** Staged with different content or a different executable bit than in `HEAD`. */
   indexModified: boolean
+  /** Staged as deleted: in `HEAD`, not in the index. */
   indexDeleted: boolean
+  /**
+   * Staged under a new path. Only set with `renamesHeadToIndex`; without it, a rename
+   * is one `indexDeleted` entry and one `indexNew` entry.
+   */
   indexRenamed: boolean
+  /** Staged as a different type than in `HEAD`, such as a file replaced by a symbolic link. */
   indexTypechange: boolean
+  /** Untracked: in the working directory, not in the index. */
   wtNew: boolean
+  /** Changed in the working directory since it was staged or committed. */
   wtModified: boolean
+  /** In the index, missing from the working directory. */
   wtDeleted: boolean
+  /**
+   * Different type in the working directory than in the index, such as a file replaced
+   * by a symbolic link.
+   */
   wtTypechange: boolean
+  /**
+   * Moved in the working directory without staging. Only set with
+   * `renamesIndexToWorkdir`; without it, a rename is one `wtDeleted` entry and one
+   * `wtNew` entry.
+   */
   wtRenamed: boolean
+  /**
+   * File information (`stat`) could not be read. Only set with `includeUnreadable`. Lacking
+   * read permission on the file itself does not set it.
+   */
   wtUnreadable: boolean
+  /** Untracked and matched by an ignore rule. */
   ignored: boolean
+  /** Has an unresolved merge conflict in the index. */
   conflicted: boolean
 }
 
@@ -9435,13 +10060,16 @@ export interface StatusOptions {
    */
   updateIndex?: boolean
   /**
-   * Report files that cannot be read, as `wtUnreadable`, instead of skipping them.
+   * Report files whose information (`stat`) cannot be read, as `wtUnreadable`, instead
+   * of skipping them. This does not cover files that only lack read permission: if the
+   * content of one has to be compared, the call throws.
    * Cannot be combined with `includeUnreadableAsUntracked`.
    * Default: `false`.
    */
   includeUnreadable?: boolean
   /**
-   * Report files that cannot be read as untracked (`wtNew`) instead of skipping them.
+   * Report files whose information (`stat`) cannot be read as untracked (`wtNew`)
+   * instead of skipping them.
    * Cannot be combined with `includeUnreadable`.
    * Default: `false`.
    */
@@ -9678,7 +10306,7 @@ export interface WorktreeAddOptions {
 export interface WorktreeLockStatus {
   /** Worktree is Unlocked */
   status: WorktreeLockStatusType
-  /** Worktree is locked with the optional message */
+  /** Worktree is locked with the optional message. Bytes that are not valid utf8 are replaced with U+FFFD. */
   reason?: string
 }
 

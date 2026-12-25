@@ -50,10 +50,68 @@ await remote.fetch(['main']);
 // 빈 배열을 입력하면 리모트에 설정된 기본 Refspec 으로 데이터를 가져와요
 await remote.fetch([]);
 
-// 리모트 리포지토리의 기본 브래치를 불러올 때 fetch 동작도 같이 수행돼요
+// 리모트에 기본 브랜치를 물어봐요. 리모트에 연결하지만 데이터를 가져오지는 않아요
 const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
+
+## 리모트에서 Pull 하기
+
+`git pull`처럼 브랜치를 가져와서 현재 브랜치에 한 번에 반영하려면 [`pull()`](../reference/Repository/Methods/pull.md)를 사용해요.
+옵션 없이 호출하면 현재 브랜치의 업스트림(`branch.<name>.remote`, `branch.<name>.merge`)을 가져와요.
+
+```ts
+import { openRepository } from 'es-git';
+
+const repo = await openRepository('/path/to/repo');
+
+const result = await repo.pull();
+console.log(result.status); // "UpToDate", "FastForward", "Merge", "Rebase", "Conflict" 중 하나
+console.log(result.head); // pull 이후 HEAD가 가리키는 커밋 ID
+```
+
+반영 방식은 git 설정(`pull.ff`, `branch.<name>.rebase`, `pull.rebase`)을 따라요. 아무것도 설정되어 있지 않으면
+fast-forward만 허용하고, 브랜치가 갈라졌을 때는 에러를 던져요. 방식을 직접 고르려면 `strategy`를 넘겨요.
+
+```ts
+// 브랜치가 갈라졌으면 머지 커밋을 만들어요
+await repo.pull({ strategy: 'Merge' });
+
+// "origin"의 "main" 위에 로컬 커밋을 다시 적용해요
+await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
+```
+
+머지 커밋과 리베이스된 커밋의 커미터에는 리포지토리의 기본 서명(`user.name`, `user.email`)을 사용해요.
+다른 서명을 쓰려면 `signature`를 넘겨요. 인증 정보 같은 fetch 옵션은 `fetch`에 넣어요.
+
+```ts
+await repo.pull({
+  strategy: 'Merge',
+  signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
+  fetch: {
+    credential: {
+      type: 'Plain',
+      password: '<personal access token>',
+    },
+  },
+});
+```
+
+머지나 리베이스가 충돌로 멈추면 `pull()`은 `Conflict` 상태를 돌려주고, 리포지토리를 git과 같은 상태로 남겨요.
+머지라면 `MERGE_HEAD`와 인덱스의 충돌이, 리베이스라면 진행 중인 리베이스가 남아요.
+
+```ts
+const result = await repo.pull({ strategy: 'Rebase' });
+if (result.status === 'Conflict') {
+  const rebase = repo.openRebase();
+  // 충돌을 해결하고 `rebase`로 이어가거나, 그만두려면:
+  rebase.abort();
+}
+```
+
+`pull()`은 로컬 변경사항을 덮어쓰지 않고, 브랜치를 옮기기 전에 에러를 던져요. 머지할 때는 스테이징된 변경사항이 없어야 하고,
+리베이스할 때는 작업 트리와 인덱스가 깨끗해야 해요. git과 마찬가지로 무시된(ignored) 파일은 보호하지 않아서, pull이 같은
+경로에 파일을 쓰면 무시된 파일을 대체해요. 파일 추적을 중단한 커밋을 리베이스가 다시 적용할 때도 마찬가지예요.
 
 ## 리모트에 Push 하기
 
@@ -81,3 +139,59 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
   },
 });
 ```
+
+`credential`에 리모트가 인증을 요청할 때 credential을 반환하는 함수를 지정할 수도 있어요.
+[인증을 요청받을 때 credential 고르기](./repository.md#인증을-요청받을-때-credential-고르기)를 참고하세요.
+
+```ts
+await remote.push(['refs/heads/main:refs/heads/other'], {
+  credential: ({ url }) => ({ type: 'Plain', password: tokenFor(new URL(url).host) }),
+});
+```
+
+## Credential Helper
+
+`CredentialHelper` credential은 `credential.helper`에 설정된 [git credential helper](https://git-scm.com/docs/gitcredentials)에서
+`git` 명령줄과 같은 방식으로 사용자 이름과 비밀번호를 읽어요. `fetch()`와 `push()`는 저장소 설정(전역 설정 포함)을,
+`cloneRepository()`와 서브모듈은 전역 설정을 읽어요. helper에는 credential을 요청하기만 하고, 저장하거나 지우라고 알리지는 않아요.
+`username`은 선택이며, 지정하면 helper에 전달해요.
+
+```ts
+await remote.push(['refs/heads/main:refs/heads/other'], {
+  credential: { type: 'CredentialHelper' },
+});
+```
+
+URL에 사용자 이름이 없는 SSH 리모트는 먼저 사용자 이름만 요청해요. 이때 credential 콜백은 `allowedTypes`로 `['Username']`을 받고,
+`{ type: 'Username', username: 'git' }`으로 답할 수 있어요.
+
+## 인증서 검증하기
+
+기본적으로 libgit2는 HTTPS 리모트의 TLS 인증서를 시스템 신뢰 저장소로, SSH 리모트의 호스트 키를 `known_hosts`로
+검증해요. 직접 판단하려면 `callbacks`에 `certificateCheck`를 지정하세요. 이 콜백은 `host`와 `certificate`를 받아요.
+HTTPS면 DER로 인코딩된 인증서가 담긴 `{ type: 'X509', data }`, SSH면 `{ type: 'HostKey', hostKeyType, sha256, ... }`이에요.
+`true`를 반환하면 받아들이고, `false`를 반환하면 거부하고, `undefined`를 반환하면 libgit2에 맡겨요. 예외를 던지거나
+reject해도 작업이 실패해요.
+
+```ts
+import { createHash } from 'node:crypto';
+
+const pinned = '<서버 인증서의 SHA-256 지문 (hex)>';
+
+await remote.fetch([], {
+  fetch: {
+    callbacks: {
+      certificateCheck: ({ certificate }) => {
+        if (certificate.type !== 'X509') {
+          return undefined;
+        }
+        // 고정한 인증서는 자체 서명이어도 받아들이고, 그 밖에는 기본 검증을 따라요.
+        return createHash('sha256').update(certificate.data).digest('hex') === pinned ? true : undefined;
+      },
+    },
+  },
+});
+```
+
+`true`를 반환하면 유효하지 않거나 자체 서명된 인증서라도 그 연결의 검증을 끄게 되므로, 직접 확인한 인증서에만
+반환하세요.

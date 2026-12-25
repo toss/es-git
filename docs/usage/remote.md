@@ -50,10 +50,68 @@ await remote.fetch(['main']);
 // Providing an empty array fetches data using the default Refspec configured for the remote
 await remote.fetch([]);
 
-// Fetching the default branch from the remote repository also performs a fetch operation
+// Ask the remote for its default branch. This connects to the remote but fetches no data
 const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
+
+## Pulling from a Remote
+
+To fetch a branch and integrate it into the current branch in one step, like `git pull`, use [`pull()`](../reference/Repository/Methods/pull.md).
+Without options, it pulls the upstream of the current branch (`branch.<name>.remote` and `branch.<name>.merge`).
+
+```ts
+import { openRepository } from 'es-git';
+
+const repo = await openRepository('/path/to/repo');
+
+const result = await repo.pull();
+console.log(result.status); // "UpToDate", "FastForward", "Merge", "Rebase" or "Conflict"
+console.log(result.head); // Commit id HEAD points to after the pull
+```
+
+The strategy follows git config (`pull.ff`, `branch.<name>.rebase`, `pull.rebase`). When none of them is set, only a
+fast-forward is allowed, and `pull()` throws when the branches have diverged. Pass `strategy` to choose explicitly.
+
+```ts
+// Create a merge commit when the branches have diverged
+await repo.pull({ strategy: 'Merge' });
+
+// Replay local commits on top of "main" from "origin"
+await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
+```
+
+A merge commit, and the committer of rebased commits, use the repository's default signature (`user.name` and
+`user.email`). Pass `signature` to use another one. Fetch options such as credentials go in `fetch`.
+
+```ts
+await repo.pull({
+  strategy: 'Merge',
+  signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
+  fetch: {
+    credential: {
+      type: 'Plain',
+      password: '<personal access token>',
+    },
+  },
+});
+```
+
+When the merge or rebase stops on conflicts, `pull()` returns the `Conflict` status and leaves the repository as git
+does: for a merge, `MERGE_HEAD` and the conflicts in the index; for a rebase, the rebase in progress.
+
+```ts
+const result = await repo.pull({ strategy: 'Rebase' });
+if (result.status === 'Conflict') {
+  const rebase = repo.openRebase();
+  // Resolve the conflicts and continue with `rebase`, or give up:
+  rebase.abort();
+}
+```
+
+`pull()` never overwrites local changes; it throws before the branch is moved. A merge requires that nothing is staged,
+and a rebase requires a clean working tree and index. As in git, ignored files are not protected: if the pull writes
+a file at the same path, it replaces the ignored one, also when a rebase replays a commit that stopped tracking the file.
 
 ## Pushing to a Remote
 
@@ -80,3 +138,60 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
   },
 });
 ```
+
+`credential` can also be a function that returns the credential when the remote asks for one. See
+[Choosing a credential when asked](./repository.md#choosing-a-credential-when-asked).
+
+```ts
+await remote.push(['refs/heads/main:refs/heads/other'], {
+  credential: ({ url }) => ({ type: 'Plain', password: tokenFor(new URL(url).host) }),
+});
+```
+
+## Credential Helper
+
+A `CredentialHelper` credential reads the username and password from the
+[git credential helper](https://git-scm.com/docs/gitcredentials) set in `credential.helper`, the same way the `git`
+command line does. `fetch()` and `push()` read the repository's config (which includes the global config);
+`cloneRepository()` and submodules read the global config. The helper is only asked for credentials; es-git does
+not tell it to store or erase them. `username` is optional and is passed to the helper when given.
+
+```ts
+await remote.push(['refs/heads/main:refs/heads/other'], {
+  credential: { type: 'CredentialHelper' },
+});
+```
+
+SSH remotes whose URL has no username first ask for the username alone. A credential callback then receives
+`allowedTypes` of `['Username']` and can answer with `{ type: 'Username', username: 'git' }`.
+
+## Verifying Certificates
+
+By default libgit2 verifies the TLS certificate of an HTTPS remote against the system's trust store, and the host key
+of an SSH remote against `known_hosts`. To decide yourself, pass `certificateCheck` in `callbacks`. It receives the
+`host` and the `certificate`: `{ type: 'X509', data }` with the DER encoded certificate for HTTPS, or
+`{ type: 'HostKey', hostKeyType, sha256, ... }` for SSH. Return `true` to accept, `false` to reject, or `undefined` to
+leave the decision to libgit2. Throwing or rejecting also fails the operation.
+
+```ts
+import { createHash } from 'node:crypto';
+
+const pinned = '<sha-256 fingerprint of the server certificate, in hex>';
+
+await remote.fetch([], {
+  fetch: {
+    callbacks: {
+      certificateCheck: ({ certificate }) => {
+        if (certificate.type !== 'X509') {
+          return undefined;
+        }
+        // Accept the pinned certificate even if it is self-signed; keep the default check for anything else.
+        return createHash('sha256').update(certificate.data).digest('hex') === pinned ? true : undefined;
+      },
+    },
+  },
+});
+```
+
+Returning `true` disables verification for that connection, including for an invalid or self-signed certificate,
+so return it only for a certificate you checked yourself.

@@ -30,6 +30,6 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-type">number | null</span>
     <br>
-    <p class="param-description">The value of an integer config variable.</p>
+    <p class="param-description">The value of an integer config variable. Rounded when beyond<br> <code>Number.MAX_SAFE_INTEGER</code> ; use  <code>getString</code>  for the exact value.</p>
   </li>
 </ul>

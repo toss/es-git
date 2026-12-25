@@ -5,6 +5,9 @@ the merge. The index may be written as-is to the working directory or
 checked out. If the index is to be converted to a tree, the caller
 should resolve any conflicts that arose as part of the merge.
 
+The index is not associated with the repository, so write it as a tree
+with `index.writeTreeTo(repo)`.
+
 ## Signature
 
 ```ts
@@ -45,9 +48,14 @@ class Repository {
         <p class="param-description">If a conflict occurs, exit immediately instead of attempting to continue resolving conflicts</p>
       </li>
       <li class="param-li">
-        <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
+        <span class="param-name">fileFavor</span><span class="param-type">FileFavor</span>
         <br>
         <p class="param-description">Specify a side to favor for resolving conflicts</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
+        <br>
+        <p class="param-description">Deprecated name of <code>fileFavor</code>. Ignored when <code>fileFavor</code> is given.</p>
       </li>
       <li class="param-li">
         <span class="param-name">findRenames</span><span class="param-type">boolean</span>

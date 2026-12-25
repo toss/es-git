@@ -1,6 +1,8 @@
+use crate::iterable::catch_next;
 use crate::repository::Repository;
 use crate::util::path_to_string;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::path::Path;
 
@@ -84,29 +86,45 @@ pub struct ConfigEntries {
 }
 
 #[napi]
-impl Generator for ConfigEntries {
+impl<'env> ScopedGenerator<'env> for ConfigEntries {
   type Yield = ConfigEntry;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self
-      .inner
-      .next()
-      .and_then(|x| x.ok())
-      .map(ConfigEntry::try_from)
-      .and_then(|x| x.ok())
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      self
+        .inner
+        .next()
+        .and_then(|x| x.ok())
+        .map(ConfigEntry::try_from)
+        .and_then(|x| x.ok())
+    })
   }
 }
 
 #[napi]
+/// Git configuration read from one file or merged from several.
+///
+/// Reading returns the value from the highest level that has one: `Local` wins over
+/// `Global`, and `Global` over `System`. Setting and removing only change the file with
+/// the highest level; for `Repository.config()` that is usually the repository's own file.
+///
+/// `get*` methods throw when the variable is missing or cannot be parsed. `find*` methods
+/// return `null` in both cases.
+///
+/// Integers are JavaScript numbers, so `getI64`, `findI64` and `parseConfigI64` round
+/// values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1). Use `getString` to read such a
+/// value exactly and `setString` to write it.
 pub struct Config {
   pub(crate) inner: git2::Config,
+  /// The repository `inner` points back to without owning it, or `None` if there is none.
+  pub(crate) _repo: Option<Reference<Repository>>,
 }
 
 #[napi]
 impl Config {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Delete a config variable from the config file with the highest level
   /// (usually the local one).
   ///
@@ -124,7 +142,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove multivar config variables in the config file with the highest level (usually the
   /// local one).
   ///
@@ -143,7 +161,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of a boolean config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -165,7 +183,7 @@ impl Config {
     Ok(value)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of a boolean config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -186,7 +204,7 @@ impl Config {
     self.get_bool(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of an integer config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -208,7 +226,7 @@ impl Config {
     Ok(value)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of an integer config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -229,7 +247,7 @@ impl Config {
     self.get_i32(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of an integer config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -245,13 +263,14 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @returns The value of an integer config variable.
+  /// @returns The value of an integer config variable. Rounded when beyond
+  /// `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
   pub fn get_i64(&self, name: String) -> crate::Result<i64> {
     let value = self.inner.get_i64(&name)?;
     Ok(value)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of an integer config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -267,12 +286,13 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @returns The value of an integer config variable.
+  /// @returns The value of an integer config variable. Rounded when beyond
+  /// `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
   pub fn find_i64(&self, name: String) -> Option<i64> {
     self.get_i64(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of a string config variable as a byte slice.
   ///
   /// @category Config/Methods
@@ -292,7 +312,7 @@ impl Config {
     Ok(value.to_vec().into())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of a string config variable as a byte slice.
   ///
   /// @category Config/Methods
@@ -309,7 +329,7 @@ impl Config {
     self.get_bytes(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of a string config variable as an owned string.
   ///
   /// All config files will be looked into, in the order of their
@@ -332,7 +352,7 @@ impl Config {
     Ok(value)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of a string config variable as an owned string.
   ///
   /// All config files will be looked into, in the order of their
@@ -353,7 +373,7 @@ impl Config {
     self.get_string(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of a path config variable.
   ///
   /// A leading '~' will be expanded to the global search path (which
@@ -381,7 +401,7 @@ impl Config {
     Ok(path_to_string(&value))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the entry for a config variable.
   ///
   /// @category Config/Methods
@@ -400,7 +420,7 @@ impl Config {
     Ok(entry)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the entry for a config variable.
   ///
   /// @category Config/Methods
@@ -417,7 +437,7 @@ impl Config {
     self.get_entry(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Iterate over all the config variables.
   ///
   /// @category Config/Methods
@@ -456,7 +476,7 @@ impl Config {
     Ok(ConfigEntries { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Iterate over the values of a multivar.
   ///
   /// @category Config/Methods
@@ -470,9 +490,7 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @param {string} [regexp] - If `regexp` is provided, then the iterator will only iterate over all
   /// values which match the pattern.
-  /// The regular expression is applied case-sensitively on the normalized form of
-  /// the variable name: the section and variable parts are lower-cased. The
-  /// subsection is left unchanged.
+  /// The regular expression is applied case-sensitively on the value.
   ///
   /// @returns An iterator over the `ConfigEntry` values of a config.
   pub fn multivar(
@@ -492,7 +510,7 @@ impl Config {
     Ok(ConfigEntries { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of a boolean config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -511,7 +529,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of an integer config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -524,13 +542,14 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @param {number} value - The value of config entry.
+  /// @param {number} value - The value of config entry. A fraction is dropped. Values
+  /// outside the 32-bit range wrap around without an error; use `setI64` for them.
   pub fn set_i32(&mut self, name: String, value: i32) -> crate::Result<()> {
     self.inner.set_i32(&name, value)?;
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of an integer config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -543,13 +562,15 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @param {number} value - The value of config entry.
+  /// @param {number} value - The value of config entry. A fraction is dropped, and `NaN`
+  /// and `Infinity` are stored as 0. Use `setString` for integers beyond
+  /// `Number.MAX_SAFE_INTEGER`.
   pub fn set_i64(&mut self, name: String, value: i64) -> crate::Result<()> {
     self.inner.set_i64(&name, value)?;
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of an multivar config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -569,7 +590,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of a string config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -589,7 +610,7 @@ impl Config {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Create a new config instance containing a single on-disk file
 ///
 /// @category Config
@@ -602,10 +623,10 @@ impl Config {
 /// @returns Config instance representing a git configuration key/value store.
 pub fn open_config(path: String) -> crate::Result<Config> {
   let inner = git2::Config::open(Path::new(&path))?;
-  Ok(Config { inner })
+  Ok(Config { inner, _repo: None })
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Open the global, XDG and system configuration files
 ///
 /// Utility wrapper that finds the global, XDG and system configuration
@@ -621,10 +642,10 @@ pub fn open_config(path: String) -> crate::Result<Config> {
 /// @returns Config instance representing a git configuration key/value store.
 pub fn open_default_config() -> crate::Result<Config> {
   let inner = git2::Config::open_default()?;
-  Ok(Config { inner })
+  Ok(Config { inner, _repo: None })
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Locate the path to the global configuration file.
 ///
 /// The user or global configuration file is usually located in
@@ -648,7 +669,7 @@ pub fn find_global_config_path() -> Option<String> {
   git2::Config::find_global().ok().map(|x| path_to_string(&x))
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Locate the path to the system configuration file.
 ///
 /// If `/etc/gitconfig` doesn't exist, it will look for `%PROGRAMFILES%`.
@@ -664,7 +685,7 @@ pub fn find_system_config_path() -> Option<String> {
   git2::Config::find_system().ok().map(|x| path_to_string(&x))
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Locate the path to the global XDG compatible configuration file.
 ///
 /// The XDG compatible configuration file is usually located in
@@ -681,7 +702,7 @@ pub fn find_xdg_config_path() -> Option<String> {
   git2::Config::find_xdg().ok().map(|x| path_to_string(&x))
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Parse a string as a bool.
 ///
 /// @category Config
@@ -698,7 +719,7 @@ pub fn parse_config_bool(value: String) -> crate::Result<bool> {
   Ok(parsed)
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Parse a string as an i32; handles suffixes like k, M, or G, and
 /// multiplies by the appropriate power of 1024.
 ///
@@ -715,7 +736,7 @@ pub fn parse_config_i32(value: String) -> crate::Result<i32> {
   Ok(parsed)
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Parse a string as an i64; handles suffixes like k, M, or G, and
 /// multiplies by the appropriate power of 1024.
 ///
@@ -726,7 +747,7 @@ pub fn parse_config_i32(value: String) -> crate::Result<i32> {
 /// ```
 ///
 /// @param {string} value - Input value.
-/// @returns Parsed i64 value.
+/// @returns Parsed i64 value. Rounded when beyond `Number.MAX_SAFE_INTEGER`.
 pub fn parse_config_i64(value: String) -> crate::Result<i64> {
   let parsed = git2::Config::parse_i64(value)?;
   Ok(parsed)
@@ -734,7 +755,7 @@ pub fn parse_config_i64(value: String) -> crate::Result<i64> {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the configuration file for this repository.
   ///
   /// @category Repository/Methods
@@ -748,8 +769,11 @@ impl Repository {
   /// @returns If a configuration file has not been set, the default config set for the
   /// repository will be returned, including global and system configurations
   /// (if they are available).
-  pub fn config(&self) -> crate::Result<Config> {
+  pub fn config(&self, this: Reference<Repository>) -> crate::Result<Config> {
     let inner = self.inner.config()?;
-    Ok(Config { inner })
+    Ok(Config {
+      inner,
+      _repo: Some(this),
+    })
   }
 }

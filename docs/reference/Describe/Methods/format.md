@@ -46,3 +46,13 @@ class Describe {
     <p class="param-description">Formatted string for this describe.</p>
   </li>
 </ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws error if the name of the described tag or branch is not valid utf8.</p>
+  </li>
+</ul>

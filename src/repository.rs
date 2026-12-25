@@ -1,11 +1,14 @@
+use crate::abort::{AbortSignal, AsyncTask};
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
-use crate::remote::{CallbackError, FetchOptions};
+use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
+use crate::submodule::update_submodule;
 use crate::util;
+use crate::util::reject_nul;
 use crate::worktree::Worktree;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[napi(string_enum)]
 /// Available states are `Clean`, `Merge`, `Revert`, `RevertSequence`, `CherryPick`,
@@ -121,8 +124,10 @@ pub struct RepositoryInitOptions {
   pub origin_url: Option<String>,
 }
 
-impl From<&RepositoryInitOptions> for git2::RepositoryInitOptions {
-  fn from(value: &RepositoryInitOptions) -> Self {
+impl TryFrom<&RepositoryInitOptions> for git2::RepositoryInitOptions {
+  type Error = crate::Error;
+
+  fn try_from(value: &RepositoryInitOptions) -> crate::Result<Self> {
     let mut opts = git2::RepositoryInitOptions::new();
     if let Some(bare) = value.bare {
       opts.bare(bare);
@@ -146,21 +151,21 @@ impl From<&RepositoryInitOptions> for git2::RepositoryInitOptions {
       opts.external_template(external_template);
     }
     if let Some(template_path) = &value.template_path {
-      opts.template_path(Path::new(template_path));
+      opts.template_path(Path::new(reject_nul("templatePath", template_path)?));
     }
     if let Some(workdir_path) = &value.workdir_path {
-      opts.workdir_path(Path::new(workdir_path));
+      opts.workdir_path(Path::new(reject_nul("workdirPath", workdir_path)?));
     }
     if let Some(description) = &value.description {
-      opts.description(description);
+      opts.description(reject_nul("description", description)?);
     }
-    if let Some(ref initial_head) = value.initial_head {
-      opts.initial_head(initial_head);
+    if let Some(initial_head) = &value.initial_head {
+      opts.initial_head(reject_nul("initialHead", initial_head)?);
     }
-    if let Some(ref origin_url) = value.origin_url {
-      opts.origin_url(origin_url);
+    if let Some(origin_url) = &value.origin_url {
+      opts.origin_url(reject_nul("originUrl", origin_url)?);
     }
-    opts
+    Ok(opts)
   }
 }
 
@@ -243,11 +248,13 @@ pub struct ExtractedSignature {
 /// This class corresponds to a git repository in libgit2.
 pub struct Repository {
   pub(crate) inner: git2::Repository,
+  /// Opened with `fromEnv`, so another handle to the same path may use other files and config.
+  pub(crate) from_env: bool,
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Tests whether this repository is a bare repository or not.
   ///
   /// @category Repository/Methods
@@ -263,7 +270,7 @@ impl Repository {
     self.inner.is_bare()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Tests whether this repository is a shallow clone.
   ///
   /// @category Repository/Methods
@@ -279,7 +286,7 @@ impl Repository {
     self.inner.is_shallow()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Tests whether this repository is empty.
   ///
   /// @category Repository/Methods
@@ -295,7 +302,7 @@ impl Repository {
     Ok(self.inner.is_empty()?)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the path to the `.git` folder for normal repositories or the
   /// repository itself for bare repositories.
   ///
@@ -313,7 +320,7 @@ impl Repository {
     util::path_to_string(self.inner.path())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the current state of this repository.
   ///
   /// @category Repository/Methods
@@ -339,7 +346,7 @@ impl Repository {
     self.inner.state().into()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the path of the working directory for this repository.
   ///
   /// @category Repository/Methods
@@ -357,7 +364,7 @@ impl Repository {
     self.inner.workdir().map(util::path_to_string)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Retrieve and resolve the reference pointed at by `HEAD`.
   ///
   /// @category Repository/Methods
@@ -377,7 +384,7 @@ impl Repository {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Make the repository `HEAD` point to the specified reference.
   ///
   /// If the provided reference points to a tree or a blob, the `HEAD` is
@@ -405,23 +412,33 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Determines whether the repository `HEAD` is detached.
+  ///
+  /// `headDetached()` is the deprecated name of this method.
   ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
   /// class Repository {
-  ///   headDetached(): boolean;
+  ///   isHeadDetached(): boolean;
   /// }
   /// ```
   ///
   /// @returns Returns `true` if the repository `HEAD` is detached.
-  pub fn head_detached(&self) -> crate::Result<bool> {
+  pub fn is_head_detached(&self) -> crate::Result<bool> {
     Ok(self.inner.head_detached()?)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
+  /// Deprecated name of `isHeadDetached()`.
+  ///
+  /// @deprecated Use `isHeadDetached()` instead.
+  pub fn head_detached(&self) -> crate::Result<bool> {
+    self.is_head_detached()
+  }
+
+  #[napi(catch_unwind)]
   /// Make the repository HEAD directly point to the commit.
   ///
   /// If the provided commitish cannot be found in the repository, the HEAD
@@ -448,7 +465,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Make the repository HEAD directly point to the commit.
   ///
   /// If the provided commitish cannot be found in the repository, the HEAD
@@ -474,7 +491,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Extract a signature from an object identified by its ID.
   ///
   /// This method can be used for any object that may be signed, such as commits or tags.
@@ -523,7 +540,7 @@ impl Repository {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove all the metadata associated with an ongoing command like merge,
   /// revert, cherry-pick, etc. For example: `MERGE_HEAD`, `MERGE_MSG`, etc.
   ///
@@ -553,8 +570,8 @@ impl Repository {
 
 fn update_submodules(repo: &git2::Repository) -> crate::Result<()> {
   fn add_subrepos(repo: &git2::Repository, list: &mut Vec<git2::Repository>) -> crate::Result<()> {
-    for mut subm in repo.submodules()? {
-      subm.update(true, None)?;
+    for mut subm in crate::submodule_list::submodules(repo)? {
+      update_submodule(repo, &mut subm, true, None)?;
       list.push(subm.open()?);
     }
     Ok(())
@@ -579,12 +596,12 @@ impl Task for InitRepositoryTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let inner = if let Some(opts) = &self.options {
-      git2::Repository::init_opts(&self.path, &opts.into())
+      git2::Repository::init_opts(&self.path, &opts.try_into()?)
     } else {
       git2::Repository::init(&self.path)
     }
     .map_err(crate::Error::from)?;
-    Ok(Repository { inner })
+    Ok(Repository { inner, from_env: false })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -592,7 +609,7 @@ impl Task for InitRepositoryTask {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Creates a new repository in the specified folder.
 ///
 /// @category Repository
@@ -654,7 +671,10 @@ impl Task for OpenRepositoryTask {
     let flags = options.flags();
     let ceiling_dirs = options.ceiling_dirs.to_owned().unwrap_or_default();
     let inner = git2::Repository::open_ext(&self.path, flags, ceiling_dirs).map_err(crate::Error::from)?;
-    Ok(Repository { inner })
+    Ok(Repository {
+      inner,
+      from_env: options.from_env == Some(true),
+    })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -662,7 +682,7 @@ impl Task for OpenRepositoryTask {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Attempt to open an already-existing repository at `path`.
 ///
 /// @category Repository
@@ -720,7 +740,7 @@ impl Task for DiscoverRepositoryTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let inner = git2::Repository::discover(&self.path).map_err(crate::Error::from)?;
-    Ok(Repository { inner })
+    Ok(Repository { inner, from_env: false })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -728,7 +748,7 @@ impl Task for DiscoverRepositoryTask {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Attempt to open an already-existing repository at or above `path`.
 ///
 /// This starts at `path` and looks up the filesystem hierarchy
@@ -750,7 +770,7 @@ pub fn discover_repository(path: String, signal: Option<AbortSignal>) -> AsyncTa
 
 pub struct CloneRepositoryTask {
   url: String,
-  path: String,
+  path: std::io::Result<PathBuf>,
   options: Option<RepositoryCloneOptions>,
 }
 
@@ -760,6 +780,7 @@ impl Task for CloneRepositoryTask {
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
+    let path = self.path.as_ref().map_err(|e| Error::from_reason(e.to_string()))?;
     let mut builder = git2::build::RepoBuilder::new();
     let mut recursive = false;
     let callback_error = CallbackError::default();
@@ -768,22 +789,24 @@ impl Task for CloneRepositoryTask {
         builder.bare(bare);
       }
       if let Some(branch) = &opts.branch {
-        builder.branch(branch);
+        builder.branch(reject_nul("branch", branch)?);
       }
       if let Some(fetch) = &opts.fetch {
-        let fetch_options = fetch.to_git2_fetch_options(&callback_error);
+        let fetch_options = fetch.to_git2_fetch_options(None, &callback_error)?;
         builder.fetch_options(fetch_options);
       }
       if let Some(true) = &opts.recursive {
         recursive = true;
       }
     }
-    let result = builder.clone(&self.url, Path::new(&self.path));
+    let result = builder
+      .clone(&self.url, path)
+      .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e));
     let inner = callback_error.check(result)?;
     if recursive {
       update_submodules(&inner)?;
     }
-    Ok(Repository { inner })
+    Ok(Repository { inner, from_env: false })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -791,7 +814,7 @@ impl Task for CloneRepositoryTask {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Clone a remote repository.
 ///
 /// This will use the options configured so far to clone the specified URL
@@ -814,6 +837,11 @@ impl Task for CloneRepositoryTask {
 /// @param {RepositoryCloneOptions|undefined|null} [options] - Clone options for repository.
 /// @param {AbortSignal|undefined|null} [signal] - Abort signal.
 /// @returns Repository instance
+///
+/// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+/// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+/// `username` for `Username`),
+/// even if the remote does not require authentication. Throws an error if the clone fails.
 ///
 /// @example
 ///
@@ -853,16 +881,45 @@ impl Task for CloneRepositoryTask {
 ///   },
 /// });
 /// ```
+///
+/// Clone repository with a token that is read only when the server asks for authentication.
+///
+/// ```ts
+/// import { cloneRepository } from 'es-git';
+///
+/// const repo = await cloneRepository('https://github.com/toss/es-git', '.', {
+///   fetch: {
+///     credential: async () => ({ type: 'Plain', password: await readTokenFromKeychain() }),
+///   },
+/// });
+/// ```
+///
+/// Shallow clone repository with only the latest commit.
+///
+/// ```ts
+/// import { cloneRepository } from 'es-git';
+///
+/// const repo = await cloneRepository('https://github.com/toss/es-git', '/path/to/clone', {
+///   fetch: { depth: 1 },
+/// });
+/// console.log(repo.isShallow()); // true
+///
+/// // Fetch the rest of the history later.
+/// await repo.getRemote('origin').fetch([], { fetch: { unshallow: true } });
+/// console.log(repo.isShallow()); // false
+/// ```
 pub fn clone_repository(
   url: String,
   path: String,
   options: Option<RepositoryCloneOptions>,
   signal: Option<AbortSignal>,
 ) -> AsyncTask<CloneRepositoryTask> {
+  // libgit2 deletes this path again when the clone fails, and the working directory can change before that.
+  let path = std::path::absolute(path);
   AsyncTask::with_optional_signal(CloneRepositoryTask { url, path, options }, signal)
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Open a repository from a worktree.
 ///
 /// This will open the repository associated with the given worktree.
@@ -890,5 +947,8 @@ pub fn clone_repository(
 /// ```
 pub fn open_repository_from_worktree(worktree: &Worktree) -> crate::Result<Repository> {
   let git2_repository: git2::Repository = git2::Repository::open_from_worktree(&worktree.inner)?;
-  Ok(Repository { inner: git2_repository })
+  Ok(Repository {
+    inner: git2_repository,
+    from_env: false,
+  })
 }

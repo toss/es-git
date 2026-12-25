@@ -1,12 +1,14 @@
-# pushurl
+# pushUrl
 
-Get the remote's URL.
+Get the remote's push URL.
+
+`pushurl()` is the deprecated name of this method.
 
 ## Signature
 
 ```ts
 class Remote {
-  pushurl(): string | null;
+  pushUrl(): string | null;
 }
 ```
 

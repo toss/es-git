@@ -21,6 +21,6 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-name">value</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
     <br>
-    <p class="param-description">구성 항목의 값.</p>
+    <p class="param-description">구성 항목의 값. 소수점 아래는 버리고, <code>NaN</code>과 <code>Infinity</code>는 0으로 저장해요. <code>Number.MAX_SAFE_INTEGER</code>를 벗어난 정수는 <code>setString</code>으로 쓰세요.</p>
   </li>
 </ul>

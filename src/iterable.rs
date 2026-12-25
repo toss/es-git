@@ -1,3 +1,4 @@
+use crate::util::catch_panic;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -34,4 +35,10 @@ pub fn define_iterable_classes(exports: Object, env: Env) -> Result<()> {
 pub(crate) fn throw_from_generator<T>(env: &Env, err: crate::Error) -> Option<T> {
   unsafe { JsError::from(err).throw_into(env.raw()) };
   None
+}
+
+/// Runs the body of a `Generator::next` and throws if it panics, because `#[napi(catch_unwind)]` does not
+/// cover that method.
+pub(crate) fn catch_next<T>(env: &Env, next: impl FnOnce() -> Option<T>) -> Option<T> {
+  catch_panic(|| Ok(next())).unwrap_or_else(|err| throw_from_generator(env, err.into()))
 }

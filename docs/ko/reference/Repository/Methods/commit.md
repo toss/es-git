@@ -101,14 +101,15 @@ class Repository {
       <li class="param-li">
         <span class="param-name">parents</span><span class="param-type">string[]</span>
         <br>
-        <p class="param-description">부모 커밋 ID 목록이에요.</p>
+        <p class="param-description">부모 커밋 ID 목록이고, 첫 번째 부모가 맨 앞이에요. ID는 줄여 써도 되지만 브랜치 이름은 쓸 수 없어요. 생략하면 부모가 없는 루트 커밋이 돼요. 현재 <code>HEAD</code>를 기본값으로 쓰지 않아요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">updateRef</span><span class="param-type">string</span>
         <br>
         <p class="param-description">
-          이 커밋을 가리키도록 업데이트할 레퍼런스 이름이에요.  
-          `"HEAD"`를 전달하면 현재 브랜치의 HEAD를 업데이트해요.
+          새 커밋을 가리키도록 옮길 레퍼런스의 전체 이름이에요. 예: <code>HEAD</code>, <code>refs/heads/main</code>. <code>HEAD</code>를 전달하면 현재 브랜치를 옮겨요.
+          레퍼런스가 없으면 새로 만들고, 있으면 <code>parents[0]</code>이 그 레퍼런스의 현재 커밋이어야 해요.
+          생략하면 어떤 레퍼런스도 옮기지 않아요. 커밋은 저장되지만 어느 브랜치에도 속하지 않아서 나중에 <code>git gc</code>가 지울 수 있어요.
         </p>
       </li>
       <li class="param-li">

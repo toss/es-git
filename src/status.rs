@@ -1,30 +1,55 @@
 use crate::diff::DiffDelta;
+use crate::iterable::catch_next;
 use crate::repository::Repository;
+use crate::util::reject_nul;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::path::Path;
 
 #[napi(object)]
+/// State of one path. `index*` fields compare `HEAD` with the index (staged changes),
+/// `wt*` fields compare the index with the working directory (changes not staged).
+/// Several can be `true` at once, for example for a file edited again after staging.
 pub struct Status {
+  /// The file is unchanged: every other field is `false`.
   pub current: bool,
+  /// Staged as a new file: in the index, not in `HEAD`.
   pub index_new: bool,
+  /// Staged with different content or a different executable bit than in `HEAD`.
   pub index_modified: bool,
+  /// Staged as deleted: in `HEAD`, not in the index.
   pub index_deleted: bool,
+  /// Staged under a new path. Only set with `renamesHeadToIndex`; without it, a rename
+  /// is one `indexDeleted` entry and one `indexNew` entry.
   pub index_renamed: bool,
+  /// Staged as a different type than in `HEAD`, such as a file replaced by a symbolic link.
   pub index_typechange: bool,
+  /// Untracked: in the working directory, not in the index.
   pub wt_new: bool,
+  /// Changed in the working directory since it was staged or committed.
   pub wt_modified: bool,
+  /// In the index, missing from the working directory.
   pub wt_deleted: bool,
+  /// Different type in the working directory than in the index, such as a file replaced
+  /// by a symbolic link.
   pub wt_typechange: bool,
+  /// Moved in the working directory without staging. Only set with
+  /// `renamesIndexToWorkdir`; without it, a rename is one `wtDeleted` entry and one
+  /// `wtNew` entry.
   pub wt_renamed: bool,
+  /// File information (`stat`) could not be read. Only set with `includeUnreadable`. Lacking
+  /// read permission on the file itself does not set it.
   pub wt_unreadable: bool,
+  /// Untracked and matched by an ignore rule.
   pub ignored: bool,
+  /// Has an unresolved merge conflict in the index.
   pub conflicted: bool,
 }
 
 impl From<git2::Status> for Status {
   fn from(value: git2::Status) -> Self {
-    let current = value.contains(git2::Status::CURRENT);
+    let current = value.is_empty();
     let index_new = value.contains(git2::Status::INDEX_NEW);
     let index_modified = value.contains(git2::Status::INDEX_MODIFIED);
     let index_deleted = value.contains(git2::Status::INDEX_DELETED);
@@ -142,11 +167,14 @@ pub struct StatusOptions {
   /// file, which speeds up later calls. Cannot be combined with `noRefresh`.
   /// Default: `false`.
   pub update_index: Option<bool>,
-  /// Report files that cannot be read, as `wtUnreadable`, instead of skipping them.
+  /// Report files whose information (`stat`) cannot be read, as `wtUnreadable`, instead
+  /// of skipping them. This does not cover files that only lack read permission: if the
+  /// content of one has to be compared, the call throws.
   /// Cannot be combined with `includeUnreadableAsUntracked`.
   /// Default: `false`.
   pub include_unreadable: Option<bool>,
-  /// Report files that cannot be read as untracked (`wtNew`) instead of skipping them.
+  /// Report files whose information (`stat`) cannot be read as untracked (`wtNew`)
+  /// instead of skipping them.
   /// Cannot be combined with `includeUnreadable`.
   /// Default: `false`.
   pub include_unreadable_as_untracked: Option<bool>,
@@ -194,7 +222,7 @@ impl TryFrom<StatusOptions> for git2::StatusOptions {
     }
     if let Some(pathspecs) = value.pathspecs {
       for pathspec in pathspecs {
-        opts.pathspec(&pathspec);
+        opts.pathspec(reject_nul("pathspecs", pathspec)?);
       }
     }
     if let Some(include_unmodified) = value.include_unmodified {
@@ -255,15 +283,15 @@ impl TryFrom<StatusOptions> for git2::StatusOptions {
 #[napi]
 /// A container for a list of status information about a repository.
 ///
-/// Each instance appears as if it were a collection, having a length and
-/// allowing indexing, as well as providing an iterator.
+/// Iterate over it, or use `len()` and `get(index)`. It is not an array:
+/// `statuses[0]` is `undefined`.
 pub struct Statuses {
   pub(crate) inner: SharedReference<Repository, git2::Statuses<'static>>,
 }
 
 #[napi]
 impl Statuses {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets a status entry from this list at the specified index.
   ///
   /// @category Status/Statuses
@@ -281,14 +309,14 @@ impl Statuses {
     self.inner.get(index as usize).map(StatusEntry::from)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the count of status entries in this list.
   ///
   /// @category Status/Statuses
   /// @signature
   /// ```ts
   /// class Statuses {
-  ///   len(): number;
+  ///   len(): bigint;
   /// }
   /// ```
   ///
@@ -298,7 +326,7 @@ impl Statuses {
     self.inner.len()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// @category Status/Statuses
   /// @signature
   /// ```ts
@@ -312,7 +340,7 @@ impl Statuses {
     self.inner.is_empty()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns an iterator over the statuses in this list.
   pub fn iter(&self, this: Reference<Statuses>, env: Env) -> crate::Result<StatusesIter> {
     let inner = this.share_with(env, move |statuses| Ok(statuses.inner.iter()))?;
@@ -326,13 +354,13 @@ pub struct StatusesIter {
 }
 
 #[napi]
-impl Generator for StatusesIter {
+impl<'env> ScopedGenerator<'env> for StatusesIter {
   type Yield = StatusEntry;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().map(StatusEntry::from)
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || self.inner.next().map(StatusEntry::from))
   }
 }
 
@@ -359,7 +387,7 @@ impl From<git2::StatusEntry<'_>> for StatusEntry {
 
 #[napi]
 impl StatusEntry {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Access this entry's path name as a string.
   ///
   /// @category Status/StatusEntry
@@ -376,7 +404,7 @@ impl StatusEntry {
     Ok(path.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Access the status for this file.
   ///
   /// @category Status/StatusEntry
@@ -392,7 +420,7 @@ impl StatusEntry {
     Status::from(self.status)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Access detailed information about the differences between the file in
   /// `HEAD` and the file in the index.
   ///
@@ -409,7 +437,7 @@ impl StatusEntry {
     self.head_to_index.clone()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Access detailed information about the differences between the file in
   /// the index and the file in the working directory.
   ///
@@ -429,7 +457,7 @@ impl StatusEntry {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Test if the ignore rules apply to a given file.
   ///
   /// This function checks the ignore rules to see if they would apply to the
@@ -453,7 +481,7 @@ impl Repository {
     Ok(self.inner.status_should_ignore(Path::new(&path))?)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get file status for a single file.
   ///
   /// This tries to get status for the filename that you give. If no files
@@ -487,7 +515,7 @@ impl Repository {
     Ok(status)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get file status for a single file.
   ///
   /// This tries to get status for the filename that you give. If no files
@@ -519,7 +547,7 @@ impl Repository {
     self.get_status_file(path).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gather file status information and populate the returned structure.
   ///
   /// Note that if a pathspec is given in the options to filter the

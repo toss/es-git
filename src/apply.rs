@@ -53,7 +53,7 @@ impl From<ApplyOptions> for git2::ApplyOptions<'_> {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Apply a Diff to the given repo, making changes directly in the working directory, the index, or both.
   ///
   /// @category Repository/Methods
@@ -74,7 +74,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Apply a Diff to the provided tree, and return the resulting Index.
   ///
   /// @category Repository/Methods
@@ -98,6 +98,6 @@ impl Repository {
     let inner = self
       .inner
       .apply_to_tree(&tree.inner, &diff.inner, options.map(|x| x.into()).as_mut())?;
-    Ok(Index { inner })
+    Ok(Index { inner, _repo: None })
   }
 }

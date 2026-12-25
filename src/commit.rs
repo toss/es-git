@@ -1,6 +1,6 @@
 use crate::object::GitObject;
 use crate::repository::Repository;
-use crate::signature::{local_now, to_git_signature, Signature, SignaturePayload};
+use crate::signature::{configured_signature, to_git_signature, Signature, SignaturePayload};
 use crate::tree::{Tree, TreeInner};
 use crate::util::share_owner;
 use chrono::{DateTime, Utc};
@@ -10,6 +10,12 @@ use std::ops::Deref;
 
 #[napi(object)]
 pub struct CommitOptions {
+  /// Full name of the reference to move to the new commit, such as `HEAD` or
+  /// `refs/heads/main`. `HEAD` moves the current branch. The reference is created
+  /// if it does not exist; if it does, `parents[0]` must be its current commit.
+  ///
+  /// If omitted, no reference moves: the commit is written, but no branch contains
+  /// it, and `git gc` can eventually delete it.
   pub update_ref: Option<String>,
   /// Author identity (name, email and time).
   ///
@@ -21,6 +27,11 @@ pub struct CommitOptions {
   /// If not provided, the default signature of the repository will be used.
   /// If there is no default signature set for the repository, an error will occur.
   pub committer: Option<SignaturePayload>,
+  /// Parent commit IDs, first parent first. IDs can be abbreviated; branch names
+  /// are not accepted.
+  ///
+  /// If omitted, the commit has no parents (a root commit). The current `HEAD` is
+  /// never used as a default.
   pub parents: Option<Vec<String>>,
   /// ASCII-armored signature over the exact UTF-8 commit content. It is not verified.
   ///
@@ -53,12 +64,10 @@ pub struct CommitCreateBufferOptions {
 #[napi(object)]
 #[derive(Default)]
 pub struct AmendOptions {
-  /// If not NULL, name of the reference that will be updated to point to this commit.
-  /// If the reference is not direct, it will be resolved to a direct reference.
-  /// Use "HEAD" to update the HEAD of the current branch and make it point to this commit.
+  /// Name of the reference to move to the new commit, such as `HEAD` for the current
+  /// branch. It must already exist, and the commit being amended must be its tip.
   ///
-  /// If the reference doesn't exist yet, it will be created.
-  /// If it does exist, the first parent must be the tip of this branch.
+  /// If omitted, no reference moves: the current branch keeps the old commit.
   pub update_ref: Option<String>,
   /// Signature for author.
   pub author: Option<SignaturePayload>,
@@ -80,7 +89,7 @@ pub struct Commit {
 
 #[napi]
 impl Commit {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id (SHA1) of a repository commit
   ///
   /// @category Commit/Methods
@@ -97,7 +106,7 @@ impl Commit {
     self.inner.id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the author of this commit.
   ///
   /// @category Commit/Methods
@@ -115,7 +124,7 @@ impl Commit {
     Ok(signature)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the committer of this commit.
   ///
   /// @category Commit/Methods
@@ -133,7 +142,7 @@ impl Commit {
     Ok(signature)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the full message of a commit.
   ///
   /// The returned message will be slightly prettified by removing any
@@ -157,7 +166,7 @@ impl Commit {
     Ok(message)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the short "summary" of the git commit message.
   ///
   /// The returned message is the summary of the commit, comprising the first
@@ -184,7 +193,7 @@ impl Commit {
     Ok(summary)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the long "body" of the git commit message.
   ///
   /// The returned message is the body of the commit, comprising everything
@@ -212,7 +221,7 @@ impl Commit {
     Ok(body)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the commit time (i.e. committer time) of a commit.
   ///
   /// @category Commit/Methods
@@ -230,7 +239,7 @@ impl Commit {
     Ok(time)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id of the tree pointed to by this commit.
   ///
   /// No attempts are made to fetch an object from the ODB.
@@ -249,7 +258,7 @@ impl Commit {
     self.inner.tree_id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the tree pointed to by a commit.
   ///
   /// @category Commit/Methods
@@ -271,7 +280,7 @@ impl Commit {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Casts this Commit to be usable as an `GitObject`.
   ///
   /// @category Commit/Methods
@@ -291,7 +300,7 @@ impl Commit {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Amend this existing commit with all non-nullable values
   ///
   /// This creates a new commit that is exactly the same as the old commit,
@@ -332,7 +341,7 @@ impl Commit {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the commits in a repository.
   ///
   /// Returns `null` if the commit does not exist.
@@ -351,7 +360,7 @@ impl Repository {
     self.get_commit(this, env, oid).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the commits in a repository.
   ///
   /// @category Repository/Methods
@@ -377,7 +386,7 @@ impl Repository {
     Ok(Commit { inner: commit })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create the raw content of a commit object for external signing.
   ///
   /// This creates unsigned commit content without writing it to the object database.
@@ -444,7 +453,7 @@ impl Repository {
     self.create_commit_content(tree, &message, &author, &committer, &parents)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a signed commit from externally signed commit content.
   ///
   /// This writes the signed commit to the object database but does not update
@@ -492,7 +501,7 @@ impl Repository {
     Ok(oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create new commit in the repository.
   ///
   /// If the `updateRef` is not `null`, name of the reference that will be
@@ -603,14 +612,7 @@ impl Repository {
   pub(crate) fn resolve_signature(&self, payload: Option<SignaturePayload>) -> crate::Result<git2::Signature<'static>> {
     match payload {
       Some(payload) => git2::Signature::try_from(payload),
-      None => {
-        let configured = self.inner.signature().map_err(|_| crate::Error::SignatureNotFound)?;
-        match (configured.name(), configured.email()) {
-          (Some(name), Some(email)) => Ok(git2::Signature::new(name, email, &local_now())?),
-          // `git2::Signature::new` only takes UTF-8.
-          _ => Ok(configured),
-        }
-      }
+      None => configured_signature(&self.inner).map_err(|_| crate::Error::SignatureNotFound),
     }
   }
 

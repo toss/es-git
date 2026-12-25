@@ -1,22 +1,47 @@
+use crate::iterable::catch_next;
 use crate::repository::Repository;
+use crate::sync_callback::{SyncCallback, PROCEED, SKIP};
 use crate::util;
 use chrono::{DateTime, Utc};
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
-use std::path::Path;
+use std::ops::Range;
+use std::path::{Component, Path, PathBuf};
 
 #[napi(object)]
+/// A file recorded in the index.
+///
+/// `ctime`, `mtime`, `dev`, `ino`, `uid`, `gid` and `fileSize` are a copy of the file's
+/// `stat` data from when it was staged or last refreshed. Git uses them to notice
+/// changes without reading the file. They are not the current state of the file, and
+/// are zero for entries not made from a file, such as the sides of a conflict.
 pub struct IndexEntry {
+  /// Time of the last change to the file's metadata, as recorded.
   pub ctime: DateTime<Utc>,
+  /// Time of the last change to the file's content, as recorded.
   pub mtime: DateTime<Utc>,
+  /// Device number, cut to 32 bits.
   pub dev: u32,
+  /// Inode number, cut to 32 bits.
   pub ino: u32,
+  /// Type and permission: `0o100644` (file), `0o100755` (executable file),
+  /// `0o120000` (symbolic link) or `0o160000` (submodule). Other permission bits are
+  /// not stored.
   pub mode: u32,
+  /// User ID of the file's owner.
   pub uid: u32,
+  /// Group ID of the file's owner.
   pub gid: u32,
+  /// Size in bytes, cut to 32 bits: wrong for files of 4 GiB or more.
   pub file_size: u32,
+  /// ID(SHA1) of the staged blob. For a submodule, ID of its commit.
   pub id: String,
+  /// Bit field. `(flags & 0x3000) >> 12` is the conflict stage: 0 normal, 1 ancestor,
+  /// 2 ours, 3 theirs. `0x8000` is set by `git update-index --assume-unchanged`.
   pub flags: u16,
+  /// Bit field. `0x4000` is set by `git update-index --skip-worktree` and `0x2000` by
+  /// `git add --intent-to-add`.
   pub flags_extended: u16,
   /// The path of this index entry as a byte vector. Regardless of the
   /// current platform, the directory separator is an ASCII forward slash
@@ -82,6 +107,35 @@ pub struct IndexOnMatchCallbackArgs {
   pub pathspec: String,
 }
 
+impl IndexOnMatchCallbackArgs {
+  fn new(path: &Path, pathspec: &[u8]) -> Self {
+    Self {
+      path: path.to_string_lossy().into_owned(),
+      pathspec: String::from_utf8_lossy(pathspec).into_owned(),
+    }
+  }
+}
+
+/// Returns the patterns to use when a callback is told which pattern matched.
+///
+/// libgit2 skips patterns such as `""` and `"/"`, and with none left it selects
+/// every file and reports a null pattern, which git2 dereferences. `"."`
+/// selects every file too.
+fn pathspecs_for_callback(mut pathspecs: Vec<String>) -> crate::Result<Vec<String>> {
+  // libgit2 reads past the end of an empty pattern that comes with other patterns.
+  pathspecs.retain(|pathspec| !pathspec.is_empty());
+  let matches_probe = |specs: &[String]| -> crate::Result<bool> {
+    Ok(git2::Pathspec::new(specs)?.matches_path(Path::new("a"), git2::PathspecFlags::DEFAULT))
+  };
+  // The first matching pattern decides, so a trailing exclusion of everything
+  // changes the answer only when libgit2 kept no pattern before it.
+  let with_exclusion = [pathspecs.as_slice(), &["!*".to_string()]].concat();
+  if matches_probe(&pathspecs)? && !matches_probe(&with_exclusion)? {
+    return Ok(vec![".".to_string()]);
+  }
+  Ok(pathspecs)
+}
+
 #[napi(object)]
 pub struct IndexAddAllOptions {
   /// Files that are ignored will be skipped (unlike `addPath`). If a file is
@@ -101,13 +155,15 @@ pub struct IndexAddAllOptions {
   /// already in the index. If this check fails, the function will return
   /// an error.
   pub check_pathspec: Option<bool>,
-  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number")]
+  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void")]
   /// If you provide a callback function, it will be invoked on each matching
   /// item in the working directory immediately before it is added to /
-  /// updated in the index. Returning zero will add the item to the index,
-  /// greater than zero will skip the item, and less than zero will abort the
-  /// scan an return an error to the caller.
-  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, i32>>,
+  /// updated in the index. Return nothing, `null` or `0` to add the item, `'skip'` or
+  /// a positive number to skip it, and `'stop'` to end the scan before it. A
+  /// negative number ends the scan by throwing an error. Either way, items
+  /// that were already handled stay changed in the index. Any other value
+  /// throws a `TypeError`.
+  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
 impl IndexAddAllOptions {
@@ -161,21 +217,27 @@ pub struct IndexRemoveOptions {
 
 #[napi(object)]
 pub struct IndexRemoveAllOptions {
-  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number")]
+  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void")]
   /// If you provide a callback function, it will be invoked on each matching
-  /// item in the index immediately before it is removed. Return 0 to remove
-  /// the item, > 0 to skip the item, and < 0 to abort the scan.
-  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, i32>>,
+  /// item in the index immediately before it is removed. Return nothing, `null` or `0`
+  /// to remove the item, `'skip'` or a positive number to skip it, and `'stop'`
+  /// to end the scan before it. A negative number ends the scan by throwing an
+  /// error. Either way, items that were already handled stay changed in the
+  /// index. Any other value throws a `TypeError`.
+  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
 #[napi(object)]
 pub struct IndexUpdateAllOptions {
-  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number")]
+  #[napi(ts_type = "(args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void")]
   /// If you provide a callback function, it will be invoked on each matching
   /// item in the index immediately before it is updated (either refreshed or
-  /// removed depending on working directory state). Return 0 to proceed with
-  /// updating the item, > 0 to skip the item, and < 0 to abort the scan.
-  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, i32>>,
+  /// removed depending on working directory state). Return nothing, `null` or `0` to
+  /// update the item, `'skip'` or a positive number to skip it, and `'stop'` to
+  /// end the scan before it. A negative number ends the scan by throwing an
+  /// error. Either way, items that were already handled stay changed in the
+  /// index. Any other value throws a `TypeError`.
+  pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
 #[napi]
@@ -184,11 +246,13 @@ pub struct IndexUpdateAllOptions {
 /// [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
 pub struct Index {
   pub(crate) inner: git2::Index,
+  /// The repository `inner` points back to without owning it, or `None` if there is none.
+  pub(crate) _repo: Option<Reference<Repository>>,
 }
 
 #[napi]
 impl Index {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get index on-disk version.
   ///
   /// @category Index/Methods
@@ -207,7 +271,7 @@ impl Index {
     self.inner.version()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set index on-disk version.
   ///
   /// @category Index/Methods
@@ -227,7 +291,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get one of the entries in the index by its path.
   ///
   /// @category Index/Methods
@@ -242,13 +306,18 @@ impl Index {
   /// @param {IndexStage} [stage] - Git index stage states.
   /// @returns Index entry for the path.
   pub fn get_by_path(&self, path: String, stage: Option<IndexStage>) -> Option<IndexEntry> {
+    // git2 panics on a path that no index entry can have.
+    let is_relative = matches!(Path::new(&path).components().next(), Some(Component::Normal(_)));
+    if !is_relative || util::has_nul(&path) {
+      return None;
+    }
     self
       .inner
       .get_path(Path::new(&path), stage.unwrap_or_default().into())
       .and_then(|x| IndexEntry::try_from(x).ok())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add or update an index entry from a file on disk.
   ///
   /// This forces the file to be added to the index, not looking at gitignore
@@ -275,7 +344,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add or update index entries matching files in the working directory.
   ///
   /// @category Index/Methods
@@ -311,35 +380,24 @@ impl Index {
     pathspecs: Vec<String>,
     options: Option<IndexAddAllOptions>,
   ) -> crate::Result<()> {
-    let (flag, callback) = match options {
-      Some(opts) => {
-        let flag = opts.get_flag();
-        let callback = opts.on_match.and_then(|js_cb| js_cb.create_ref().ok()).map(|js_ref| {
-          move |args: IndexOnMatchCallbackArgs| {
-            js_ref
-              .borrow_back(&env)
-              .and_then(|callback| callback.call(args))
-              .unwrap()
-          }
-        });
-        (flag, callback)
-      }
-      None => (git2::IndexAddOption::DEFAULT, None),
-    };
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.add_all(&pathspecs, flag, Some(&mut git2_cb))?;
-    } else {
+    let flag = options
+      .as_ref()
+      .map_or(git2::IndexAddOption::DEFAULT, IndexAddAllOptions::get_flag);
+    let Some(on_match) = options.and_then(|x| x.on_match) else {
       self.inner.add_all(&pathspecs, flag, None)?;
-    }
-    Ok(())
+      return Ok(());
+    };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
+    let mut callback = SyncCallback::new(env, &on_match);
+    let result = self.inner.add_all(
+      &pathspecs,
+      flag,
+      Some(&mut |path: &Path, pathspec: &[u8]| callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec))),
+    );
+    callback.check(result)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Update the contents of an existing index object in memory by reading
   /// from the hard disk.
   ///
@@ -364,7 +422,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Write an existing index object from memory back to disk using an atomic
   /// file lock.
   ///
@@ -380,7 +438,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Write the index as a tree.
   ///
   /// This method will scan the index and write a representation of its
@@ -389,7 +447,8 @@ impl Index {
   /// root tree. This is the OID that can be used e.g. to create a commit.
   ///
   /// The index instance cannot be bare, and needs to be associated to an
-  /// existing repository.
+  /// existing repository. For an in-memory index, such as the result of
+  /// `mergeTrees()` or `mergeCommits()`, use `writeTreeTo()`.
   ///
   /// The index must not contain any file in conflict.
   ///
@@ -405,7 +464,53 @@ impl Index {
     Ok(id)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
+  /// Write the index as a tree to the given repository.
+  ///
+  /// This is the same as `writeTree()`, except that the tree objects are
+  /// written to `repo`. The index does not need to be associated to a
+  /// repository, so this also works for in-memory indexes, such as the
+  /// result of `mergeTrees()` or `mergeCommits()`.
+  ///
+  /// The index must not contain any file in conflict.
+  ///
+  /// @category Index/Methods
+  /// @signature
+  /// ```ts
+  /// class Index {
+  ///   writeTreeTo(repo: Repository): string;
+  /// }
+  /// ```
+  ///
+  /// @param {Repository} repo - Repository to write the tree objects to.
+  /// @returns Object ID (SHA1) of the root tree.
+  /// @throws Throws error if the index has conflicts.
+  ///
+  /// @example
+  /// ```ts
+  /// import { openRepository } from 'es-git';
+  ///
+  /// const repo = await openRepository('.');
+  /// const ours = repo.getCommit(repo.revparseSingle('main'));
+  /// const theirs = repo.getCommit(repo.revparseSingle('feature'));
+  ///
+  /// const index = repo.mergeCommits(ours, theirs);
+  /// if (!index.hasConflicts()) {
+  ///   const tree = repo.getTree(index.writeTreeTo(repo));
+  /// }
+  /// ```
+  pub fn write_tree_to(&self, repo: &Repository) -> crate::Result<String> {
+    // An index caches the trees it has written and does not check that they exist in `repo`. A copy
+    // of the entries has no such cache.
+    let mut uncached = git2::Index::new()?;
+    for entry in self.inner.iter() {
+      uncached.add(&entry)?;
+    }
+    let id = uncached.write_tree_to(&repo.inner).map(|x| x.to_string())?;
+    Ok(id)
+  }
+
+  #[napi(catch_unwind)]
   /// Remove an index entry corresponding to a file on disk.
   ///
   /// If this file currently is the result of a merge conflict, this file will
@@ -431,7 +536,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove all matching index entries.
   ///
   /// @category Index/Methods
@@ -450,32 +555,28 @@ impl Index {
     env: Env,
     pathspecs: Vec<String>,
     options: Option<IndexRemoveAllOptions>,
+    mut this: Reference<Index>,
   ) -> crate::Result<()> {
-    let callback = options
-      .and_then(|x| x.on_match)
-      .and_then(|x| x.create_ref().ok())
-      .map(|js_ref| {
-        move |args: IndexOnMatchCallbackArgs| {
-          js_ref
-            .borrow_back(&env)
-            .and_then(|callback| callback.call(args))
-            .unwrap()
-        }
-      });
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.remove_all(&pathspecs, Some(&mut git2_cb))?;
-    } else {
+    let Some(on_match) = options.and_then(|x| x.on_match) else {
       self.inner.remove_all(&pathspecs, None)?;
-    }
-    Ok(())
+      return Ok(());
+    };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
+    let mut callback = SyncCallback::new(env, &on_match);
+    // libgit2 reads the entry again after the callback returns, when the callback may have removed it.
+    let mut matches = Vec::new();
+    self.inner.remove_all(
+      &pathspecs,
+      Some(&mut |path: &Path, pathspec: &[u8]| {
+        matches.push((path.to_path_buf(), pathspec.to_vec()));
+        SKIP
+      }),
+    )?;
+    let result = Self::remove_matches(&mut this, &matches, &mut callback);
+    callback.check(result)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Update all index entries to match the working directory.
   ///
   /// This scans the existing index entries and synchronizes them with the
@@ -502,31 +603,20 @@ impl Index {
     pathspecs: Vec<String>,
     options: Option<IndexUpdateAllOptions>,
   ) -> crate::Result<()> {
-    let callback = options
-      .and_then(|x| x.on_match)
-      .and_then(|x| x.create_ref().ok())
-      .map(|js_ref| {
-        move |args: IndexOnMatchCallbackArgs| {
-          js_ref
-            .borrow_back(&env)
-            .and_then(|callback| callback.call(args))
-            .unwrap()
-        }
-      });
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.update_all(&pathspecs, Some(&mut git2_cb))?;
-    } else {
+    let Some(on_match) = options.and_then(|x| x.on_match) else {
       self.inner.update_all(&pathspecs, None)?;
-    }
-    Ok(())
+      return Ok(());
+    };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
+    let mut callback = SyncCallback::new(env, &on_match);
+    let result = self.inner.update_all(
+      &pathspecs,
+      Some(&mut |path: &Path, pathspec: &[u8]| callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec))),
+    );
+    callback.check(result)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the count of entries currently in the index.
   ///
   /// @category Index/Methods
@@ -542,7 +632,7 @@ impl Index {
     self.inner.len() as u32
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Return `true` is there is no entry in the index.
   ///
   /// @category Index/Methods
@@ -558,7 +648,7 @@ impl Index {
     self.inner.is_empty()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the full path to the index file on disk.
   ///
   /// @category Index/Methods
@@ -574,7 +664,7 @@ impl Index {
     self.inner.path().map(util::path_to_string)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Does this index have conflicts?
   ///
   /// @category Index/Methods
@@ -590,7 +680,7 @@ impl Index {
     self.inner.has_conflicts()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get an iterator over the entries in this index.
   ///
   /// @category Index/Methods
@@ -602,32 +692,75 @@ impl Index {
   /// ```
   ///
   /// @returns An iterator over the entries in this index.
-  pub fn entries(&self, this: Reference<Index>, env: Env) -> crate::Result<IndexEntries> {
-    let inner = this.share_with(env, |index| Ok(index.inner.iter()))?;
-    Ok(IndexEntries { inner })
+  pub fn entries(&self, this: Reference<Index>) -> crate::Result<IndexEntries> {
+    Ok(IndexEntries {
+      positions: 0..self.inner.len(),
+      index: this,
+    })
+  }
+}
+
+impl Index {
+  /// Removes the entries of `matches` that `callback` accepts. An entry that is gone by its turn is passed over.
+  fn remove_matches(
+    this: &mut Reference<Index>,
+    matches: &[(PathBuf, Vec<u8>)],
+    callback: &mut SyncCallback,
+  ) -> std::result::Result<(), git2::Error> {
+    for (path, pathspec) in matches {
+      if !this.has_entry(path) {
+        continue;
+      }
+      match callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec)) {
+        PROCEED => this.inner.remove_path(path)?,
+        answer if answer < 0 => {
+          return Err(git2::Error::new(
+            git2::ErrorCode::GenericError,
+            git2::ErrorClass::Callback,
+            format!("callback returned {answer}"),
+          ))
+        }
+        _ => {}
+      }
+    }
+    Ok(())
+  }
+
+  /// Whether the index has an entry for `path` in any stage.
+  fn has_entry(&self, path: &Path) -> bool {
+    (0..=3).any(|stage| self.inner.get_path(path, stage).is_some())
   }
 }
 
 #[napi(iterator)]
 /// An iterator over the entries in an index.
 pub struct IndexEntries {
-  pub(crate) inner: SharedReference<Index, git2::IndexEntries<'static>>,
+  index: Reference<Index>,
+  positions: Range<usize>,
 }
 
 #[napi]
-impl Generator for IndexEntries {
+impl<'env> ScopedGenerator<'env> for IndexEntries {
   type Yield = IndexEntry;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().and_then(|x| IndexEntry::try_from(x).ok())
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      // `git2::IndexEntries` panics when entries were removed after it was created.
+      let entry = self.positions.next().and_then(|x| self.index.inner.get(x));
+      let entry = entry.and_then(|x| IndexEntry::try_from(x).ok());
+      if entry.is_none() {
+        self.positions = 0..0;
+      }
+      entry
+    })
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the Index file for this repository.
   ///
   /// If a custom index has not been set, the default index for the repository
@@ -642,9 +775,10 @@ impl Repository {
   /// ```
   ///
   /// @returns The index file for this repository.
-  pub fn index(&self) -> crate::Result<Index> {
+  pub fn index(&self, this: Reference<Repository>) -> crate::Result<Index> {
     Ok(Index {
       inner: self.inner.index()?,
+      _repo: Some(this),
     })
   }
 }

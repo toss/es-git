@@ -10,6 +10,7 @@ use napi_derive::napi;
 use std::ops::Deref;
 
 #[napi(string_enum)]
+#[derive(Clone, Copy)]
 pub enum FileFavor {
   /// When a region of a file is changed in both branches, a conflict will be
   /// recorded in the index so that git_checkout can produce a merge file with
@@ -41,6 +42,7 @@ impl From<FileFavor> for git2::FileFavor {
 }
 
 #[napi(object)]
+#[derive(Clone)]
 pub struct MergeOptions {
   /// Detect file renames
   pub find_renames: Option<bool>,
@@ -66,6 +68,10 @@ pub struct MergeOptions {
   /// instead of attempting to merge it.  The default is unlimited.
   pub recursion_limit: Option<u32>,
   /// Specify a side to favor for resolving conflicts
+  pub file_favor: Option<FileFavor>,
+  /// Deprecated name of `fileFavor`. Ignored when `fileFavor` is given.
+  ///
+  /// @deprecated Use `fileFavor` instead.
   pub fil_favor: Option<FileFavor>,
   /// Create standard conflicted merge files
   pub standard_style: Option<bool>,
@@ -109,7 +115,7 @@ impl From<MergeOptions> for git2::MergeOptions {
     if let Some(limit) = value.recursion_limit {
       options.recursion_limit(limit);
     }
-    if let Some(favor) = value.fil_favor {
+    if let Some(favor) = value.file_favor.or(value.fil_favor) {
       options.file_favor(git2::FileFavor::from(favor));
     }
     if let Some(standard) = value.standard_style {
@@ -226,7 +232,7 @@ pub struct MergeAnalysisResult {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find a merge base between two commits
   ///
   /// @category Repository/Methods
@@ -245,7 +251,7 @@ impl Repository {
     Ok(merge_oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find a merge base given a list of commits
   ///
   /// This behaves similar to [`git merge-base`](https://git-scm.com/docs/git-merge-base#_discussion).
@@ -295,7 +301,7 @@ impl Repository {
     Ok(merge_oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find a merge base in preparation for an octopus merge.
   ///
   /// @category Repository/Methods
@@ -313,7 +319,7 @@ impl Repository {
     Ok(merge_oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find all merge bases between two commits
   ///
   /// @category Repository/Methods
@@ -337,7 +343,7 @@ impl Repository {
     Ok(oids)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find all merge bases given a list of commits
   ///
   /// @category Repository/Methods
@@ -360,7 +366,7 @@ impl Repository {
     Ok(oids)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Merges the given commit(s) into HEAD, writing the results into the
   /// working directory. Any changes are staged for commit and any conflicts
   /// are written to the index. Callers should inspect the repository's index
@@ -393,18 +399,23 @@ impl Repository {
   ) -> crate::Result<()> {
     let commits = annotated_commits.iter().map(|x| x.inner.deref()).collect::<Vec<_>>();
     let mut merge_opts = merge_options.map(git2::MergeOptions::from);
-    let mut checkout_opts = checkout_options.map(git2::build::CheckoutBuilder::from);
+    let mut checkout_opts = checkout_options
+      .map(git2::build::CheckoutBuilder::try_from)
+      .transpose()?;
     self
       .inner
       .merge(commits.as_slice(), merge_opts.as_mut(), checkout_opts.as_mut())?;
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Merge two commits, producing an index that reflects the result of
   /// the merge. The index may be written as-is to the working directory or
   /// checked out. If the index is to be converted to a tree, the caller
   /// should resolve any conflicts that arose as part of the merge.
+  ///
+  /// The index is not associated with the repository, so write it as a tree
+  /// with `index.writeTreeTo(repo)`.
   ///
   /// @category Repository/Methods
   /// @signature
@@ -432,14 +443,17 @@ impl Repository {
     let inner = self
       .inner
       .merge_commits(&our_commit.inner, &their_commit.inner, opts.as_ref())?;
-    Ok(Index { inner })
+    Ok(Index { inner, _repo: None })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Merge two trees, producing an index that reflects the result of
   /// the merge. The index may be written as-is to the working directory or
   /// checked out. If the index is to be converted to a tree, the caller
   /// should resolve any conflicts that arose as part of the merge.
+  ///
+  /// The index is not associated with the repository, so write it as a tree
+  /// with `index.writeTreeTo(repo)`.
   ///
   /// @category Repository/Methods
   /// @signature
@@ -470,10 +484,10 @@ impl Repository {
     let inner = self
       .inner
       .merge_trees(&ancestor_tree.inner, &our_tree.inner, &their_tree.inner, opts.as_ref())?;
-    Ok(Index { inner })
+    Ok(Index { inner, _repo: None })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Analyzes the given branch(es) and determines the opportunities for
   /// merging them into the HEAD of the repository.
   ///
@@ -496,7 +510,7 @@ impl Repository {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Analyzes the given branch(es) and determines the opportunities for
   /// merging them into a reference.
   ///

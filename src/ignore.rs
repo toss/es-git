@@ -4,7 +4,7 @@ use std::path::Path;
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add ignore rules for a repository.
   ///
   /// This adds ignore rules to the repository. The rules will be used
@@ -32,7 +32,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Clear ignore rules that were explicitly added.
   ///
   /// Resets to the default internal ignore rules.
@@ -61,7 +61,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Test if the ignore rules apply to a given path.
   ///
   /// This function checks the ignore rules to see if they would apply to the given file.

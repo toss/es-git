@@ -58,7 +58,7 @@ impl From<AttrOptions> for git2::AttrCheckFlags {
 
 #[napi]
 impl Repository {
-  #[napi(ts_return_type = "boolean | string | Buffer | null")]
+  #[napi(ts_return_type = "boolean | string | Buffer | null", catch_unwind)]
   /// Get the value of a git attribute for a path.
   ///
   /// @category Repository/Methods

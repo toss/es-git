@@ -19,6 +19,27 @@ async function main() {
   // alias with no corresponding exported class.
   const reference = repo.head();
   repo.getAnnotatedCommitFromReference(reference);
+
+  const names: string[] = [];
+  repo.tagForeach((_, name) => {
+    names.push(name);
+  });
+  repo.tagForeach(() => 'stop');
+  // @ts-expect-error a tag has nothing below it to skip
+  repo.tagForeach(() => 'skip');
+  // @ts-expect-error the traversal does not wait for promises
+  repo.tagForeach(async () => {});
+
+  const legacyVisit = (): number => 0;
+  const tree = reference.peelToTree();
+  tree.walk('PreOrder', legacyVisit);
+  tree.walk('PreOrder', entry => (entry.type() === 'Tree' ? 'skip' : undefined));
+  // @ts-expect-error unknown control value
+  tree.walk('PreOrder', () => 'continue');
+
+  const index = repo.index();
+  index.addAll(['*'], { onMatch: legacyVisit });
+  index.addAll(['*'], { onMatch: ({ path }) => (path === 'ignored' ? 'skip' : undefined) });
 }
 
 void main();

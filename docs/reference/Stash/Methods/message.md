@@ -19,7 +19,7 @@ class StashEntry {
   <li class="param-li param-li-root">
     <span class="param-type">string | null</span>
     <br>
-    <p class="param-description">The stash message, or null if not available.</p>
+    <p class="param-description">The stash message, or null if not available. Bytes that are not valid utf8 are replaced with U+FFFD.</p>
   </li>
 </ul>
 

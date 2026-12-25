@@ -18,7 +18,7 @@ class Commit {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | AmendOptions</span>
+    <span class="param-name">options</span><span class="param-type">AmendOptions | null</span>
     <br>
     <p class="param-description">Options for amending commit.</p>
     <ul class="param-ul">
@@ -89,12 +89,12 @@ class Commit {
       <li class="param-li">
         <span class="param-name">updateRef</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">If not NULL, name of the reference that will be updated to point to this commit. If the reference is not direct, it will be resolved to a direct reference. Use &quot;HEAD&quot; to update the HEAD of the current branch and make it point to this commit.  If the reference doesn&#39;t exist yet, it will be created. If it does exist, the first parent must be the tip of this branch.</p>
+        <p class="param-description">Name of the reference to move to the new commit, such as <code>HEAD</code> for the current branch. It must already exist, and the commit being amended must be its tip.  If omitted, no reference moves: the current branch keeps the old commit.</p>
       </li>
     </ul>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">tree</span><span class="param-type">null | Tree</span>
+    <span class="param-name">tree</span><span class="param-type">Tree | null</span>
     <br>
     <p class="param-description">Tree to use for amending commit.</p>
   </li>

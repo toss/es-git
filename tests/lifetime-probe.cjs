@@ -2,7 +2,7 @@
 // Usage: node --expose-gc lifetime-probe.cjs <case> <empty directory>
 const fs = require('node:fs');
 const path = require('node:path');
-const { createSignature, initRepository } = require('../index.js');
+const { createSignature, initRepository, openRepository } = require('../index.js');
 
 const COUNT = 200;
 const NAMES = Array.from({ length: COUNT }, (_, i) => `file-${String(i).padStart(3, '0')}.txt`);
@@ -162,6 +162,37 @@ const CASES = {
     branch.setUpstream(head);
     const upstream = branch.getUpstream();
     return [['true', () => String(upstream.isHead())]];
+  },
+  async repositoryIndex(dir) {
+    const { repo, treeId } = await createRepository(dir);
+    const index = repo.index();
+    return [
+      [
+        treeId,
+        () => {
+          index.addPath(NAMES[0]);
+          index.addAll(['*']);
+          index.updateAll(['*']);
+          return index.writeTree();
+        },
+      ],
+    ];
+  },
+  async repositoryConfig(dir) {
+    await initRepository(dir);
+    fs.writeFileSync(path.join(dir, '.git', 'included'), '[probe]\n\tvalue = included\n');
+    fs.appendFileSync(path.join(dir, '.git', 'config'), '[includeIf "gitdir:.git"]\n\tpath = included\n');
+    const config = (await openRepository(dir)).config();
+    return [
+      [
+        'included',
+        () => {
+          // Writing makes libgit2 read the file again and evaluate the condition against the repository.
+          config.setString('probe.other', 'value');
+          return config.getString('probe.value');
+        },
+      ],
+    ];
   },
   async reflogWrite(dir) {
     const { repo, commitId } = await createRepository(dir);

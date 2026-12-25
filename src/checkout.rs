@@ -1,6 +1,7 @@
 use crate::index::Index;
 use crate::object::GitObject;
 use crate::repository::Repository;
+use crate::util::reject_nul;
 use napi_derive::napi;
 use std::path::Path;
 
@@ -109,8 +110,10 @@ pub struct CheckoutOptions {
   pub their_label: Option<String>,
 }
 
-impl From<CheckoutOptions> for git2::build::CheckoutBuilder<'static> {
-  fn from(value: CheckoutOptions) -> Self {
+impl TryFrom<CheckoutOptions> for git2::build::CheckoutBuilder<'static> {
+  type Error = crate::Error;
+
+  fn try_from(value: CheckoutOptions) -> crate::Result<Self> {
     let mut builder = git2::build::CheckoutBuilder::new();
     if let Some(true) = value.dry_run {
       builder.dry_run();
@@ -173,27 +176,27 @@ impl From<CheckoutOptions> for git2::build::CheckoutBuilder<'static> {
       builder.file_perm(perm);
     }
     if let Some(path) = value.path {
-      builder.path(path);
+      builder.path(reject_nul("path", path)?);
     }
     if let Some(dst) = value.target_dir {
-      builder.target_dir(Path::new(&dst));
+      builder.target_dir(Path::new(&reject_nul("targetDir", dst)?));
     }
     if let Some(label) = value.ancestor_label {
-      builder.ancestor_label(&label);
+      builder.ancestor_label(&reject_nul("ancestorLabel", label)?);
     }
     if let Some(label) = value.our_label {
-      builder.our_label(&label);
+      builder.our_label(&reject_nul("ourLabel", label)?);
     }
     if let Some(label) = value.their_label {
-      builder.their_label(&label);
+      builder.their_label(&reject_nul("theirLabel", label)?);
     }
-    builder
+    Ok(builder)
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Updates files in the index and the working tree to match the content of
   /// the commit pointed at by HEAD.
   ///
@@ -207,12 +210,12 @@ impl Repository {
   ///
   /// @param {CheckoutOptions} [options] - Options for checkout.
   pub fn checkout_head(&self, options: Option<CheckoutOptions>) -> crate::Result<()> {
-    let mut builder = options.map(git2::build::CheckoutBuilder::from);
+    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
     self.inner.checkout_head(builder.as_mut())?;
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Updates files in the working tree to match the content of the index.
   ///
   /// @category Repository/Methods
@@ -229,13 +232,13 @@ impl Repository {
   /// @param {Index} [index] - Index to checkout. If not given, the repository's index will be used.
   /// @param {CheckoutOptions} [options] - Options for checkout.
   pub fn checkout_index(&self, index: Option<&mut Index>, options: Option<CheckoutOptions>) -> crate::Result<()> {
-    let mut builder = options.map(git2::build::CheckoutBuilder::from);
+    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
     let git_index = index.map(|x| &mut x.inner);
     self.inner.checkout_index(git_index, builder.as_mut())?;
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Updates files in the index and working tree to match the content of the
   /// tree pointed at by the treeish.
   ///
@@ -250,7 +253,7 @@ impl Repository {
   /// @param {GitObject} treeish - Git object which tree pointed.
   /// @param {CheckoutOptions} [options] - Options for checkout.
   pub fn checkout_tree(&self, treeish: &GitObject, options: Option<CheckoutOptions>) -> crate::Result<()> {
-    let mut builder = options.map(git2::build::CheckoutBuilder::from);
+    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
     self.inner.checkout_tree(&treeish.inner, builder.as_mut())?;
     Ok(())
   }

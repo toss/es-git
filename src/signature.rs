@@ -1,3 +1,4 @@
+use crate::util::reject_nul;
 use napi::bindgen_prelude::{FromNapiValue, ToNapiValue};
 use napi::sys;
 use napi_derive::napi;
@@ -13,8 +14,8 @@ const TIMESTAMP_RANGE: RangeInclusive<f64> = 0.0..=u32::MAX as f64;
 #[derive(Clone)]
 /// A signature read from the repository: who performed an action and when.
 ///
-/// Every `Signature` is also a valid `SignaturePayload`, so a signature read from
-/// one object can be passed as-is to write another with the same time and offset.
+/// It can be passed as a `SignaturePayload` to write another object with the same time and offset.
+/// This throws for the rare signature that libgit2 can read but not write, such as one with an empty email.
 pub struct Signature {
   /// Name on the signature.
   pub name: String,
@@ -63,7 +64,7 @@ impl ToNapiValue for Passed {
 #[derive(Clone)]
 /// A signature to write: who performs an action and when.
 ///
-/// `timestamp` and `offset` are optional; a `Signature` read from the repository is always a valid payload.
+/// `timestamp` and `offset` are optional; a `Signature` read from the repository can be used as a payload.
 /// When both are omitted, the signature has the current time in the local timezone.
 pub struct SignaturePayload {
   /// Name on the signature.
@@ -85,9 +86,19 @@ pub struct SignaturePayload {
 ///
 /// `git2::Signature::now` is not used because libgit2 can pick the offset from the other side of a
 /// daylight saving change that is only hours away.
-pub(crate) fn local_now() -> git2::Time {
+fn local_now() -> git2::Time {
   let now = chrono::Local::now();
   git2::Time::new(now.timestamp(), now.offset().local_minus_utc() / 60)
+}
+
+/// The identity configured for `repo` with the time of `local_now`.
+pub(crate) fn configured_signature(repo: &git2::Repository) -> Result<git2::Signature<'static>, git2::Error> {
+  let configured = repo.signature()?;
+  match (configured.name(), configured.email()) {
+    (Some(name), Some(email)) => git2::Signature::new(name, email, &local_now()),
+    // `git2::Signature::new` only takes UTF-8.
+    _ => Ok(configured),
+  }
 }
 
 /// `value` as an integer, or `None` when it has a fractional part, is not finite, or lies outside `range`.
@@ -108,8 +119,10 @@ impl TryFrom<SignaturePayload> for git2::Signature<'static> {
         "timeOptions is not supported, set timestamp and offset on the signature itself".to_string(),
       ));
     }
+    let name = reject_nul("name", value.name)?;
+    let email = reject_nul("email", value.email)?;
     if value.timestamp.is_none() && value.offset.is_none() {
-      return Ok(git2::Signature::new(&value.name, &value.email, &local_now())?);
+      return Ok(git2::Signature::new(&name, &email, &local_now())?);
     }
     let timestamp = match value.timestamp {
       Some(timestamp) => checked_integer(timestamp, TIMESTAMP_RANGE).ok_or_else(|| {
@@ -130,7 +143,7 @@ impl TryFrom<SignaturePayload> for git2::Signature<'static> {
         })?,
       None => 0,
     };
-    let signature = git2::Signature::new(&value.name, &value.email, &git2::Time::new(timestamp, offset))?;
+    let signature = git2::Signature::new(&name, &email, &git2::Time::new(timestamp, offset))?;
     Ok(signature)
   }
 }
@@ -147,7 +160,7 @@ pub(crate) fn to_git_signature(payload: Option<SignaturePayload>) -> crate::Resu
   payload.map(git2::Signature::try_from).transpose()
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Create a signature from a payload, filling in the defaults.
 ///
 /// @category Signature

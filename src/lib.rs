@@ -1,5 +1,6 @@
 #![deny(clippy::all)]
 #![allow(clippy::len_without_is_empty)]
+pub(crate) mod abort;
 pub mod annotated_commit;
 pub mod apply;
 pub mod attr;
@@ -22,6 +23,7 @@ pub mod merge;
 pub mod note;
 pub mod object;
 pub mod oid;
+pub mod pull;
 pub mod rebase;
 pub mod reference;
 pub mod reflog;
@@ -34,6 +36,8 @@ pub mod signature;
 pub mod stash;
 pub mod status;
 pub mod submodule;
+mod submodule_list;
+mod sync_callback;
 pub mod tag;
 pub mod tracing;
 pub mod tree;

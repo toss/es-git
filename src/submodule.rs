@@ -1,12 +1,15 @@
+use crate::abort::{AbortSignal, AsyncTask};
 use crate::checkout::CheckoutOptions;
-use crate::remote::{CallbackError, FetchOptions};
+use crate::remote::{configured_redirect, restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::repository::Repository;
 use crate::util;
 use crate::util::bitflags_contain;
+use git2::build::CheckoutBuilder;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::ops::DerefMut;
-use std::path::Path;
+use std::collections::HashSet;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 
 #[napi(string_enum)]
 /// Submodule ignore values
@@ -159,7 +162,7 @@ pub enum SubmoduleStatus {
   WDUntracked = 8192,
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Check submodule status contains given value.
 ///
 /// @category Submodule
@@ -219,7 +222,10 @@ impl Task for SubmoduleRepoInitTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let repo = self.inner.repo_init(self.use_gitlink).map_err(crate::Error::from)?;
-    Ok(Repository { inner: repo })
+    Ok(Repository {
+      inner: repo,
+      from_env: false,
+    })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -240,7 +246,10 @@ impl Task for SubmoduleOpenTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let repo = self.inner.open().map_err(crate::Error::from)?;
-    Ok(Repository { inner: repo })
+    Ok(Repository {
+      inner: repo,
+      from_env: false,
+    })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -303,7 +312,584 @@ pub struct SubmoduleUpdateOptions {
   pub allow_fetch: Option<bool>,
 }
 
+/// git2 sends fetch options for a submodule even if there are none, so the configured redirect policy is always set.
+/// libgit2 connects from the repository of the submodule, so its config decides once it exists.
+fn fetch_options<'a>(
+  submodule: &git2::Submodule<'_>,
+  fetch: Option<&'a FetchOptions>,
+  errors: &CallbackError,
+) -> Result<git2::FetchOptions<'a>> {
+  let follow_redirects = match fetch.and_then(|x| x.follow_redirects) {
+    Some(x) => x,
+    None => {
+      let config = match submodule.open() {
+        Ok(repo) => repo.config(),
+        Err(_) => git2::Config::open_default(),
+      }
+      .map_err(crate::Error::from)?;
+      configured_redirect(config)?
+    }
+  };
+  match fetch {
+    Some(fetch) => fetch.to_git2_fetch_options_with_redirect(None, follow_redirects, errors),
+    None => {
+      let mut options = git2::FetchOptions::new();
+      options.follow_redirects(follow_redirects.into());
+      Ok(options)
+    }
+  }
+}
+
+type GitResult<T> = std::result::Result<T, git2::Error>;
+
+fn io_error(error: std::io::Error) -> git2::Error {
+  git2::Error::new(git2::ErrorCode::GenericError, git2::ErrorClass::Os, error.to_string())
+}
+
+/// Marks a repository that `update()` created itself, so that the next call finishes a first update that failed.
+/// A repository of the caller can have an unborn HEAD too, but its remote and its fetches are up to the caller.
+const UNFINISHED_MARKER: &str = "es-git-unfinished";
+
+/// HEAD is written last, so it is unborn until the first clone or update of a submodule has finished.
+fn is_unborn(repo: &git2::Repository) -> GitResult<bool> {
+  match repo.head() {
+    Ok(_) => Ok(false),
+    Err(e) if e.code() == git2::ErrorCode::UnbornBranch => Ok(true),
+    Err(e) => Err(e),
+  }
+}
+
+struct RemoteHead {
+  id: git2::Oid,
+  /// `None` if the remote's HEAD is detached or its commit was not fetched.
+  branch: Option<String>,
+}
+
+fn track_origin(repo: &git2::Repository, branch: &str) -> GitResult<()> {
+  let mut config = repo.config()?;
+  config.set_str(&format!("branch.{branch}.remote"), "origin")?;
+  config.set_str(&format!("branch.{branch}.merge"), &format!("refs/heads/{branch}"))
+}
+
+/// Fetches like a clone does. Returns `None` if the remote's HEAD is unborn.
+///
+/// `git2::Submodule::clone` and `update` are not used because they empty a directory when they fail, and `update` even
+/// looks for that directory in the process's working directory.
+fn fetch_new_submodule(repo: &git2::Repository, fetch: &mut git2::FetchOptions<'_>) -> GitResult<Option<RemoteHead>> {
+  let mut origin = repo.find_remote("origin")?;
+  let message = format!("clone: from {}", String::from_utf8_lossy(origin.url_bytes()));
+  origin.fetch::<&str>(&[], Some(fetch), Some(&message))?;
+
+  let default_branch = match origin.default_branch() {
+    Ok(name) => name
+      .as_str()
+      .and_then(|x| x.strip_prefix("refs/heads/"))
+      .map(String::from),
+    Err(e) if e.code() == git2::ErrorCode::NotFound => None,
+    Err(e) => return Err(e),
+  };
+  let head = if default_branch.is_some() {
+    origin.list()?.first().map(|x| x.oid())
+  } else {
+    fetch_detached_head(repo, &mut origin, fetch)?
+  };
+  let Some(id) = head else {
+    let head = repo.find_reference("HEAD")?;
+    if let Some(branch) = head.symbolic_target().and_then(|x| x.strip_prefix("refs/heads/")) {
+      track_origin(repo, branch)?;
+    }
+    return Ok(None);
+  };
+  // A custom refspec may leave out the default branch or map it to another name.
+  let branch = if repo.odb()?.exists(id) { default_branch } else { None };
+  if let Some(branch) = &branch {
+    let tracking = format!("refs/remotes/origin/{branch}");
+    if repo.refname_to_id(&tracking).is_ok() {
+      repo.reference_symbolic("refs/remotes/origin/HEAD", &tracking, true, &message)?;
+    }
+    track_origin(repo, branch)?;
+  }
+  Ok(Some(RemoteHead { id, branch }))
+}
+
+/// The remote's HEAD if it advertises one.
+///
+/// The remote may be empty, and git2 must not list the references of an empty remote: it makes a slice from a null
+/// pointer.
+fn fetch_detached_head(
+  repo: &git2::Repository,
+  origin: &mut git2::Remote<'_>,
+  fetch: &mut git2::FetchOptions<'_>,
+) -> GitResult<Option<git2::Oid>> {
+  let path = repo.path().join("FETCH_HEAD");
+  let remove_fetch_head = || match std::fs::remove_file(&path) {
+    Err(e) if e.kind() != ErrorKind::NotFound => Err(io_error(e)),
+    _ => Ok(()),
+  };
+  remove_fetch_head()?;
+  fetch
+    .update_fetchhead(true)
+    .download_tags(git2::AutotagOption::None)
+    .prune(git2::FetchPrune::Off);
+  origin.fetch(&["HEAD"], Some(fetch), None)?;
+  // `fetchhead_foreach` of git2 panics for a fetch of HEAD, because the entry has no name.
+  let content = match std::fs::read_to_string(&path) {
+    Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+    content => content.map_err(io_error)?,
+  };
+  let head = content
+    .split_ascii_whitespace()
+    .next()
+    .map(git2::Oid::from_str)
+    .transpose()?;
+  remove_fetch_head()?;
+  Ok(head)
+}
+
+/// Locks HEAD and the default branch before the checkout, so that a lock left by another process stops the call before
+/// it writes a file.
+///
+/// `detached_at` is the commit for HEAD. Without it, HEAD follows the remote's HEAD.
+fn prepare_head<'a>(
+  repo: &'a git2::Repository,
+  head: Option<&RemoteHead>,
+  detached_at: Option<git2::Oid>,
+) -> GitResult<git2::Transaction<'a>> {
+  let mut transaction = repo.transaction()?;
+  transaction.lock_ref("HEAD")?;
+  let message = "clone: from origin";
+  let mut target = detached_at;
+  if let Some(head) = head {
+    if let Some(branch) = &head.branch {
+      let name = format!("refs/heads/{branch}");
+      transaction.lock_ref(&name)?;
+      let is_foreign = match repo.refname_to_id(&name) {
+        Ok(id) => id != head.id && !repo.graph_descendant_of(head.id, id)?,
+        Err(e) if e.code() == git2::ErrorCode::NotFound => false,
+        Err(e) => return Err(e),
+      };
+      if is_foreign {
+        return Err(git2::Error::new(
+          git2::ErrorCode::Exists,
+          git2::ErrorClass::Reference,
+          format!("branch '{branch}' already exists and has commits that the remote's branch does not have"),
+        ));
+      }
+      transaction.set_target(&name, head.id, None, message)?;
+      if detached_at.is_none() {
+        transaction.set_symbolic_target("HEAD", &name, None, message)?;
+      }
+    } else {
+      target = target.or(Some(head.id));
+    }
+  }
+  if let Some(target) = target {
+    transaction.set_target("HEAD", target, None, message)?;
+  }
+  Ok(transaction)
+}
+
+fn fetch_like_clone(fetch_options: &mut git2::FetchOptions<'_>, options: Option<&SubmoduleUpdateOptions>) {
+  fetch_options.update_fetchhead(false);
+  let fetch = options.and_then(|x| x.fetch.as_ref());
+  let is_unshallow = fetch.and_then(|x| x.unshallow) == Some(true);
+  if !is_unshallow && fetch.and_then(|x| x.depth).unwrap_or_default() <= 0 {
+    fetch_options.download_tags(git2::AutotagOption::All);
+  }
+}
+
+fn checkout_builder(options: Option<&SubmoduleUpdateOptions>) -> crate::Result<CheckoutBuilder<'static>> {
+  match options.and_then(|x| x.checkout.clone()) {
+    Some(checkout) => checkout.try_into(),
+    None => Ok(CheckoutBuilder::default()),
+  }
+}
+
+/// The files in the checkout directory that already have the content and mode they have in `index`.
+fn find_equal_files(
+  repo: &git2::Repository,
+  index: &git2::Index,
+  target_dir: Option<&str>,
+) -> GitResult<HashSet<PathBuf>> {
+  let other;
+  let repo = match target_dir.map(Path::new) {
+    Some(dir) if !dir.is_dir() => return Ok(HashSet::new()),
+    Some(dir) => {
+      other = git2::Repository::open(repo.path())?;
+      other.set_workdir(dir, false)?;
+      &other
+    }
+    None => repo,
+  };
+  let mut options = git2::DiffOptions::new();
+  options.include_unmodified(true);
+  let diff = repo.diff_index_to_workdir(Some(index), Some(&mut options))?;
+  let equal = diff.deltas().filter(|x| x.status() == git2::Delta::Unmodified);
+  Ok(equal.filter_map(|x| x.new_file().path().map(PathBuf::from)).collect())
+}
+
+/// Whether nothing in the way of `path` would be lost if `new_file` is written there.
+///
+/// libgit2 folds only the case of ASCII letters, so it does not see that `Ä` and `ä` are one file on some disks.
+fn is_free(repo: &git2::Repository, root: &Path, path: &Path, new_file: &git2::DiffFile<'_>) -> bool {
+  let is_directory = |x: &Path| match root.join(x).symlink_metadata() {
+    Ok(metadata) => metadata.is_dir(),
+    Err(e) => e.kind() == ErrorKind::NotFound,
+  };
+  let mut parents = path.ancestors().skip(1).filter(|x| !x.as_os_str().is_empty());
+  if !parents.all(is_directory) {
+    return false;
+  }
+  let existing = root.join(path);
+  match existing.symlink_metadata() {
+    Err(e) => e.kind() == ErrorKind::NotFound,
+    Ok(metadata) if new_file.mode() == git2::FileMode::Commit => metadata.is_dir(),
+    Ok(metadata) => {
+      metadata.is_symlink() == (new_file.mode() == git2::FileMode::Link)
+        && repo.blob_path(&existing).is_ok_and(|x| x == new_file.id())
+    }
+  }
+}
+
+/// Checks out into a directory that may have files of the user or of an attempt that failed halfway.
+///
+/// Fails before it writes anything if a file is in the way, unless the file and what is staged for it are already what
+/// the checkout would write, or the caller allows to overwrite it.
+fn checkout_first(
+  repo: &git2::Repository,
+  commit: &git2::Commit<'_>,
+  mut builder: CheckoutBuilder<'static>,
+  options: Option<&SubmoduleUpdateOptions>,
+) -> GitResult<()> {
+  let checkout = options.and_then(|x| x.checkout.as_ref());
+  let is_set = |x: Option<bool>| x == Some(true);
+  if checkout.is_some_and(|x| is_set(x.force)) {
+    return repo.checkout_tree(commit.as_object(), Some(&mut builder));
+  }
+  let allow_conflicts = checkout.is_some_and(|x| is_set(x.allow_conflicts));
+  let target_dir = checkout.and_then(|x| x.target_dir.as_deref());
+  let root = target_dir.map(Path::new).or(repo.workdir()).unwrap_or(repo.path());
+
+  let mut target = git2::Index::new()?;
+  target.read_tree(&commit.tree()?)?;
+  let mut equal_files = find_equal_files(repo, &target, target_dir)?;
+  let staged = repo.index()?;
+  equal_files.retain(|x| {
+    let id_and_mode = |index: &git2::Index| index.get_path(x, 0).map(|entry| (entry.id, entry.mode));
+    let staged = id_and_mode(&staged);
+    staged.is_none() || staged == id_and_mode(&target)
+  });
+  let mut kept = Vec::new();
+  let mut blocker = None;
+  let mut builder: CheckoutBuilder<'_> = builder;
+  builder
+    .allow_conflicts(true)
+    .overwrite_ignored(checkout.is_some_and(|x| is_set(x.overwrite_ignored)))
+    .notify_on(git2::CheckoutNotificationType::CONFLICT | git2::CheckoutNotificationType::UPDATED)
+    .notify(|kind, path, _, new_file, existing_file| {
+      let path = path.unwrap_or(Path::new("")).to_path_buf();
+      let is_accepted = if kind.contains(git2::CheckoutNotificationType::CONFLICT) {
+        let is_equal = equal_files.contains(&path);
+        if is_equal {
+          kept.push(path.clone());
+        }
+        is_equal || allow_conflicts
+      } else {
+        existing_file.is_some() || new_file.is_none_or(|x| is_free(repo, root, &path, &x))
+      };
+      if !is_accepted {
+        blocker = Some(path);
+      }
+      is_accepted
+    });
+  let result = repo.checkout_tree(commit.as_object(), Some(&mut builder));
+  drop(builder);
+  if let Some(path) = blocker {
+    return Err(git2::Error::new(
+      git2::ErrorCode::Conflict,
+      git2::ErrorClass::Checkout,
+      format!(
+        "'{}' already exists and differs from the file to check out",
+        path.display()
+      ),
+    ));
+  }
+  result?;
+
+  let updates_index = checkout.and_then(|x| x.update_index) != Some(false);
+  if updates_index && !kept.is_empty() {
+    let mut index = repo.index()?;
+    for entry in kept.iter().filter_map(|x| target.get_path(x, 0)) {
+      index.add(&entry)?;
+    }
+    index.write()?;
+  }
+  Ok(())
+}
+
+/// The remote of the branch that HEAD tracks, or `origin`.
+fn default_remote(repo: &git2::Repository) -> GitResult<git2::Remote<'_>> {
+  let tracked = || -> GitResult<Option<String>> {
+    let head = repo.head()?;
+    if !head.is_branch() {
+      return Ok(None);
+    }
+    let upstream = repo.branch_upstream_name(head.name().unwrap_or_default())?;
+    let remote = repo.branch_remote_name(upstream.as_str().unwrap_or_default())?;
+    Ok(remote.as_str().map(String::from))
+  };
+  let name = match tracked() {
+    Ok(name) => name,
+    Err(e) if matches!(e.code(), git2::ErrorCode::NotFound | git2::ErrorCode::UnbornBranch) => None,
+    Err(e) => return Err(e),
+  };
+  repo.find_remote(name.as_deref().unwrap_or("origin"))
+}
+
+/// Converts an absolute Windows path to the form that libgit2 needs to resolve a relative URL against it.
+fn with_forward_slashes(path: &str) -> String {
+  let path = match path.strip_prefix(r"\\?\UNC\") {
+    Some(share) => format!(r"\\{share}"),
+    None => path.strip_prefix(r"\\?\").unwrap_or(path).to_string(),
+  };
+  path.replace('\\', "/")
+}
+
+/// Returns the submodule's URL in the config of `repo`, and copies it there first if it is missing and `init` is set.
+fn configured_url(
+  repo: &git2::Repository,
+  submodule: &mut git2::Submodule<'_>,
+  name: &str,
+  init: bool,
+) -> GitResult<String> {
+  let config = repo.config()?;
+  let key = format!("submodule.{name}.url");
+  let submodule_error =
+    |message: String| git2::Error::new(git2::ErrorCode::GenericError, git2::ErrorClass::Submodule, message);
+  let missing_url = || submodule_error(format!("no URL configured for submodule '{name}'"));
+  let url = match config.get_string(&key) {
+    Err(e) if e.code() == git2::ErrorCode::NotFound && init => {
+      if submodule.opt_url_bytes().unwrap_or_default().is_empty() {
+        return Err(missing_url());
+      }
+      submodule.init(false)?;
+      config.get_string(&key)?
+    }
+    Err(e) if e.code() == git2::ErrorCode::NotFound => {
+      return Err(submodule_error("submodule is not initialized".to_string()));
+    }
+    url => url?,
+  };
+  if url.is_empty() {
+    return Err(missing_url());
+  }
+  // The URL is stored in the submodule's config, and the working directory can change after that.
+  if !Path::new(&url).exists() {
+    return Ok(url);
+  }
+  // `canonicalize` returns `\\?\` paths on Windows, where `absolute` already resolves `..`.
+  if cfg!(windows) {
+    let absolute = std::path::absolute(&url).map_err(io_error)?;
+    return Ok(with_forward_slashes(&absolute.to_string_lossy()));
+  }
+  if Path::new(&url).is_absolute() {
+    return Ok(url);
+  }
+  let absolute = std::fs::canonicalize(&url).map_err(io_error)?;
+  let error = || submodule_error(format!("the path of '{url}' is not valid UTF-8"));
+  absolute.to_str().map(str::to_string).ok_or_else(error)
+}
+
+pub(crate) fn update_submodule(
+  repo: &git2::Repository,
+  submodule: &mut git2::Submodule<'_>,
+  init: bool,
+  options: Option<&SubmoduleUpdateOptions>,
+) -> Result<()> {
+  let callback_error = CallbackError::default();
+  let fetch = options.and_then(|x| x.fetch.as_ref());
+  let mut fetch_options = fetch_options(submodule, fetch, &callback_error)?;
+  let checkout = checkout_builder(options)?;
+
+  let name = std::str::from_utf8(submodule.name_bytes())
+    .map_err(crate::Error::from)?
+    .to_string();
+  let Some(target) = submodule.index_id() else {
+    let status = repo
+      .submodule_status(&name, git2::SubmoduleIgnore::Unspecified)
+      .map_err(crate::Error::from)?;
+    if status == git2::SubmoduleStatus::IN_CONFIG {
+      return Ok(());
+    }
+    let error = git2::Error::new(
+      git2::ErrorCode::GenericError,
+      git2::ErrorClass::Submodule,
+      "could not get ID of submodule in index",
+    );
+    return Err(crate::Error::from(error).into());
+  };
+
+  let path = repo.workdir().unwrap_or(repo.path()).join(submodule.path());
+  let existing = match submodule.open() {
+    Ok(submodule_repo) => Some(submodule_repo),
+    Err(_) if path.join(".git").symlink_metadata().is_err() || is_half_created(repo, submodule, &path) => None,
+    Err(e) => return Err(crate::Error::from(e).into()),
+  };
+  let allow_fetch = options.and_then(|x| x.allow_fetch).unwrap_or(true);
+  let is_first = match &existing {
+    Some(submodule_repo) => {
+      allow_fetch
+        && submodule_repo.path().join(UNFINISHED_MARKER).exists()
+        && is_unborn(submodule_repo).map_err(crate::Error::from)?
+    }
+    None => true,
+  };
+
+  let result = match existing {
+    Some(submodule_repo) if !is_first => {
+      update_existing(&submodule_repo, target, &mut fetch_options, checkout, options)
+    }
+    existing => {
+      let url = configured_url(repo, submodule, &name, init).map_err(crate::Error::from)?;
+      fetch_like_clone(&mut fetch_options, options);
+      existing
+        .map_or_else(|| create_repository(repo, submodule, &path), Ok)
+        .and_then(|submodule_repo| update_first(&submodule_repo, &url, target, &mut fetch_options, checkout, options))
+    }
+  };
+  callback_error.check(result.map_err(|e| restore_fetch_callback_failure(fetch, e)))?;
+  // Opening is what makes libgit2 read the submodule's HEAD again for `workdirId()`.
+  submodule.open().map_err(crate::Error::from)?;
+  Ok(())
+}
+
+/// Whether the submodule's directory links to a repository that has no HEAD yet. libgit2 writes the link first.
+fn is_half_created(repo: &git2::Repository, submodule: &git2::Submodule<'_>, path: &Path) -> bool {
+  let expected = repo.path().join("modules").join(submodule.path());
+  let Ok(link) = std::fs::read_to_string(path.join(".git")) else {
+    return false;
+  };
+  let linked = path.join(link.trim_start_matches("gitdir:").trim());
+  let is_ours = matches!((linked.canonicalize(), expected.canonicalize()), (Ok(x), Ok(y)) if x == y);
+  is_ours && matches!(expected.join("HEAD").try_exists(), Ok(false))
+}
+
+fn create_repository(
+  repo: &git2::Repository,
+  submodule: &mut git2::Submodule<'_>,
+  path: &Path,
+) -> GitResult<git2::Repository> {
+  // libgit2 cannot link the repository to a directory that does not exist.
+  std::fs::create_dir_all(path).map_err(io_error)?;
+  // On Windows the link is a hidden file, which libgit2 cannot write again.
+  if is_half_created(repo, submodule, path) {
+    std::fs::remove_file(path.join(".git")).map_err(io_error)?;
+  }
+  let repo = submodule.repo_init(true)?;
+  std::fs::write(repo.path().join(UNFINISHED_MARKER), "").map_err(io_error)?;
+  Ok(repo)
+}
+
+/// Copies a commit that no branch or tag of the repository at `source` reaches, so that a fetch does not bring it.
+fn copy_commit(source: &str, repo: &git2::Repository, id: git2::Oid) -> GitResult<()> {
+  let source = git2::Repository::open(source)?;
+  let mut walk = source.revwalk()?;
+  walk.push(id)?;
+  let mut builder = source.packbuilder()?;
+  builder.insert_walk(&mut walk)?;
+  let mut pack = git2::Buf::new();
+  builder.write_buf(&mut pack)?;
+  let odb = repo.odb()?;
+  let mut writer = odb.packwriter()?;
+  writer.write_all(&pack).map_err(io_error)?;
+  writer.commit()?;
+  Ok(())
+}
+
+fn update_first(
+  repo: &git2::Repository,
+  url: &str,
+  target: git2::Oid,
+  fetch: &mut git2::FetchOptions<'_>,
+  checkout: CheckoutBuilder<'static>,
+  options: Option<&SubmoduleUpdateOptions>,
+) -> GitResult<()> {
+  match repo.find_remote("origin") {
+    Ok(_) => repo.remote_set_url("origin", url)?,
+    Err(e) if e.code() == git2::ErrorCode::NotFound => {
+      repo.remote("origin", url)?;
+    }
+    Err(e) => return Err(e),
+  }
+  let head = fetch_new_submodule(repo, fetch)?;
+  if Path::new(url).is_dir() && !repo.odb()?.exists(target) {
+    copy_commit(url, repo, target)?;
+  }
+  let commit = repo.find_commit(target)?;
+  let transaction = prepare_head(repo, head.as_ref(), Some(target))?;
+  checkout_first(repo, &commit, checkout, options)?;
+  transaction.commit()?;
+  std::fs::remove_file(repo.path().join(UNFINISHED_MARKER)).map_err(io_error)
+}
+
+fn update_existing(
+  repo: &git2::Repository,
+  target: git2::Oid,
+  fetch: &mut git2::FetchOptions<'_>,
+  mut checkout: CheckoutBuilder<'static>,
+  options: Option<&SubmoduleUpdateOptions>,
+) -> GitResult<()> {
+  let allow_fetch = options.and_then(|x| x.allow_fetch).unwrap_or(true);
+  let commit = match repo.find_commit(target) {
+    Err(e) if e.code() == git2::ErrorCode::NotFound && allow_fetch => {
+      default_remote(repo)?.fetch::<&str>(&[], Some(fetch), None)?;
+      repo.find_commit(target)?
+    }
+    commit => commit?,
+  };
+  // A lock left by another process must stop the call before the checkout: a retry conflicts with the files it added.
+  let mut transaction = repo.transaction()?;
+  transaction.lock_ref("HEAD")?;
+  if is_unborn(repo)? {
+    checkout_first(repo, &commit, checkout, options)?;
+  } else {
+    repo.checkout_tree(commit.as_object(), Some(&mut checkout))?;
+  }
+  drop(transaction);
+  repo.set_head_detached(target)
+}
+
+fn clone_submodule(
+  submodule: &git2::Submodule<'_>,
+  options: Option<&SubmoduleUpdateOptions>,
+) -> Result<git2::Repository> {
+  let callback_error = CallbackError::default();
+  let fetch = options.and_then(|x| x.fetch.as_ref());
+  let mut fetch_options = fetch_options(submodule, fetch, &callback_error)?;
+  let checkout = checkout_builder(options)?;
+  fetch_like_clone(&mut fetch_options, options);
+  let clone = || {
+    let repo = submodule.open()?;
+    if !is_unborn(&repo)? {
+      return Err(git2::Error::new(
+        git2::ErrorCode::GenericError,
+        git2::ErrorClass::Invalid,
+        "the repository is not empty",
+      ));
+    }
+    if let Some(head) = fetch_new_submodule(&repo, &mut fetch_options)? {
+      let transaction = prepare_head(&repo, Some(&head), None)?;
+      checkout_first(&repo, &repo.find_commit(head.id)?, checkout, options)?;
+      transaction.commit()?;
+    }
+    Ok(repo)
+  };
+  let result = clone().map_err(|e| restore_fetch_callback_failure(fetch, e));
+  Ok(callback_error.check(result)?)
+}
+
 pub struct SubmoduleUpdateTask {
+  repo: Reference<Repository>,
   inner: SharedReference<Repository, git2::Submodule<'static>>,
   init: bool,
   options: Option<SubmoduleUpdateOptions>,
@@ -317,22 +903,7 @@ impl Task for SubmoduleUpdateTask {
   type JsValue = ();
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let mut opts = git2::SubmoduleUpdateOptions::default();
-    let callback_error = CallbackError::default();
-    if let Some(options) = &self.options {
-      if let Some(checkout) = &options.checkout {
-        opts.checkout(checkout.clone().into());
-      }
-      if let Some(fetch) = &options.fetch {
-        opts.fetch(fetch.to_git2_fetch_options(&callback_error));
-      }
-      if let Some(allow_fetch) = options.allow_fetch {
-        opts.allow_fetch(allow_fetch);
-      }
-    }
-    let result = self.inner.update(self.init, Some(&mut opts));
-    callback_error.check(result)?;
-    Ok(())
+    update_submodule(&self.repo.inner, &mut self.inner, self.init, self.options.as_ref())
   }
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
@@ -353,22 +924,8 @@ impl Task for SubmoduleCloneTask {
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let mut opts = git2::SubmoduleUpdateOptions::default();
-    let callback_error = CallbackError::default();
-    if let Some(options) = &self.options {
-      if let Some(checkout) = &options.checkout {
-        opts.checkout(checkout.clone().into());
-      }
-      if let Some(fetch) = &options.fetch {
-        opts.fetch(fetch.to_git2_fetch_options(&callback_error));
-      }
-      if let Some(allow_fetch) = options.allow_fetch {
-        opts.allow_fetch(allow_fetch);
-      }
-    }
-    let result = self.inner.deref_mut().clone(Some(&mut opts));
-    let inner = callback_error.check(result)?;
-    Ok(Repository { inner })
+    let inner = clone_submodule(&self.inner, self.options.as_ref())?;
+    Ok(Repository { inner, from_env: false })
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -378,7 +935,7 @@ impl Task for SubmoduleCloneTask {
 
 #[napi]
 impl Submodule {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the name for the submodule.
   ///
   /// @category Submodule/Methods
@@ -394,7 +951,7 @@ impl Submodule {
     Ok(name)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the submodule's branch.
   ///ule/Methods
   /// @signature
@@ -415,7 +972,7 @@ impl Submodule {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the submodule's URL.
   ///
   /// @category Submodule/Methods
@@ -437,7 +994,7 @@ impl Submodule {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the path for the submodule.
   ///
   /// @category Submodule/Methods
@@ -453,7 +1010,7 @@ impl Submodule {
     util::path_to_string(self.inner.path())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID for the submodule in the current `HEAD` tree.
   ///
   /// @category Submodule/Methods
@@ -469,7 +1026,7 @@ impl Submodule {
     self.inner.head_id().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID for the submodule in the index.
   ///
   /// @category Submodule/Methods
@@ -485,7 +1042,7 @@ impl Submodule {
     self.inner.index_id().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID for the submodule in the current working directory.
   ///
   /// This returns the OID that corresponds to looking up `HEAD` in the
@@ -505,7 +1062,7 @@ impl Submodule {
     self.inner.workdir_id().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the ignore rule that will be used for the submodule.
   ///
   /// @category Submodule/Methods
@@ -521,7 +1078,7 @@ impl Submodule {
     self.inner.ignore_rule().into()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the update rule that will be used for the submodule.
   ///
   /// @category Submodule/Methods
@@ -537,7 +1094,7 @@ impl Submodule {
     self.inner.update_strategy().into()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Copy submodule info into ".git/config" file.
   ///
   /// Just like "git submodule init", this copies information about the
@@ -578,7 +1135,7 @@ impl Submodule {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set up the subrepository for a submodule in preparation for clone.
   ///
   /// This function can be called to init and set up a submodule repository
@@ -616,7 +1173,7 @@ impl Submodule {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Open the repository for a submodule.
   ///
   /// This will only work if the submodule is checked out into the working
@@ -637,7 +1194,7 @@ impl Submodule {
     Ok(AsyncTask::with_optional_signal(SubmoduleOpenTask { inner }, signal))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Reread submodule info from config, index, and `HEAD`.
   ///
   /// Call this to reread cached submodule information for this submodule if
@@ -673,7 +1230,7 @@ impl Submodule {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Copy submodule remote info into submodule repo.
   ///
   /// This copies the information about the submodules URL into the checked
@@ -695,7 +1252,7 @@ impl Submodule {
     Ok(AsyncTask::with_optional_signal(SubmoduleSyncTask { inner }, signal))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add current submodule HEAD commit to index of superproject.
   ///
   /// @category Submodule/Methods
@@ -713,7 +1270,7 @@ impl Submodule {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Resolve the setup of a new git submodule.
   ///
   /// This should be called on a submodule once you have called add setup and
@@ -733,7 +1290,7 @@ impl Submodule {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Update submodule.
   ///
   /// This will clone a missing submodule and check out the subrepository to
@@ -757,6 +1314,13 @@ impl Submodule {
   /// not been initialized yet.
   /// @param {SubmoduleUpdateOptions} [options] - Configuration options for the update.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
+  ///
+  /// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+  /// `username` for `Username`),
+  /// even if the remote does not require authentication. Throws an error if the update fails.
+  /// The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
+  /// differs from the one to check out. `options.checkout.force` overwrites such files.
   pub fn update(
     &self,
     env: Env,
@@ -767,6 +1331,7 @@ impl Submodule {
     let inner = self.inner.clone(env)?;
     Ok(AsyncTask::with_optional_signal(
       SubmoduleUpdateTask {
+        repo: self.inner.clone_owner(env)?,
         inner,
         init: init.unwrap_or_default(),
         options,
@@ -775,7 +1340,7 @@ impl Submodule {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Perform the clone step for a newly created submodule.
   ///
   /// This performs the necessary `git clone` to setup a newly-created submodule.
@@ -794,6 +1359,13 @@ impl Submodule {
   /// @param {SubmoduleUpdateOptions} [options] - The options to use.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
   /// @returns The newly created repository object.
+  ///
+  /// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
+  /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
+  /// `username` for `Username`),
+  /// even if the remote does not require authentication. Throws an error if the clone fails.
+  /// The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
+  /// differs from the one to check out. `options.checkout.force` overwrites such files.
   pub fn clone(
     &self,
     env: Env,
@@ -810,7 +1382,7 @@ impl Submodule {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set up a new git submodule for checkout.
   ///
   /// This does "git submodule add" up to the fetch and checkout of the
@@ -860,7 +1432,7 @@ impl Repository {
     Ok(Submodule { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Load all submodules for this repository and return them.
   ///
   /// @category Repository/Methods
@@ -874,7 +1446,7 @@ impl Repository {
   /// @returns for this repository.
   pub fn submodules(&self, this: Reference<Repository>, env: Env) -> crate::Result<Vec<Submodule>> {
     let mut submodules = vec![];
-    for sub in self.inner.submodules()? {
+    for sub in crate::submodule_list::submodules(&self.inner)? {
       if let Ok(name) = std::str::from_utf8(sub.name_bytes()) {
         if let Some(submodule) = self.find_submodule(this.clone(env)?, env, name.to_string()) {
           submodules.push(submodule);
@@ -884,7 +1456,7 @@ impl Repository {
     Ok(submodules)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup submodule information by name or path.
   ///
   /// Given either the submodule name or path (they are usually the same),
@@ -912,7 +1484,7 @@ impl Repository {
     Ok(Submodule { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup submodule information by name or path.
   ///
   /// Given either the submodule name or path (they are usually the same),
@@ -932,7 +1504,7 @@ impl Repository {
     self.get_submodule(this, env, name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the status for a submodule.
   ///
   /// This looks at a submodule and tries to determine the status.  It
@@ -966,7 +1538,7 @@ impl Repository {
     Ok(status)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the ignore rule for the submodule in the configuration
   ///
   /// This does not affect any currently-loaded instances.
@@ -986,7 +1558,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the update rule for the submodule in the configuration
   ///
   /// This setting won't affect any existing instances.
@@ -1006,7 +1578,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the URL for the submodule in the configuration
   ///
   /// After calling this, you may wish to call `Submodule#sync()` to write
@@ -1027,7 +1599,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the branch for the submodule in the configuration
   ///
   /// After calling this, you may wish to call `Submodule#sync()` to write
@@ -1046,5 +1618,23 @@ impl Repository {
   pub fn submodule_set_branch(&mut self, name: String, branch_name: String) -> crate::Result<()> {
     self.inner.submodule_set_branch(&name, &branch_name)?;
     Ok(())
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::with_forward_slashes;
+
+  #[test]
+  fn converts_windows_paths() {
+    let cases = [
+      (r"C:\repos\child", "C:/repos/child"),
+      (r"\\?\C:\repos\child", "C:/repos/child"),
+      (r"\\server\share\child", "//server/share/child"),
+      (r"\\?\UNC\server\share\child", "//server/share/child"),
+    ];
+    for (path, expected) in cases {
+      assert_eq!(with_forward_slashes(path), expected);
+    }
   }
 }

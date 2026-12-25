@@ -82,3 +82,66 @@ const repo = await cloneRepository('https://github.com/<owner>/<repo>', '.', {
   },
 });
 ```
+
+#### Choosing a credential when asked
+
+`credential` also accepts a function. It is called only when the server asks for authentication, with the remote
+`url`, the `usernameFromUrl` (for example `git` in `git@github.com:toss/es-git`, or `null`) and the `allowedTypes`
+the server accepts. Use it to pick a credential per host, or to read a token lazily. It may return the credential
+or a promise for it.
+
+```ts
+import { cloneRepository } from 'es-git';
+
+const repo = await cloneRepository('https://github.com/<owner>/<repo>', '.', {
+  fetch: {
+    credential: async ({ url, usernameFromUrl, allowedTypes }) => {
+      if (allowedTypes.includes('SSHKeyFromAgent')) {
+        return { type: 'SSHKeyFromAgent', username: usernameFromUrl ?? 'git' };
+      }
+      const token = await readTokenFor(new URL(url).host);
+      // Returning `null` gives up and fails the clone.
+      return token != null ? { type: 'Plain', password: token } : null;
+    },
+  },
+});
+```
+
+The function is called again whenever the server rejects the credential it returned. Return `null` or `undefined`,
+or throw, to give up; the operation then fails with that reason. After 10 calls the operation fails on its own.
+The operation waits for the function to answer, so make sure a returned promise settles.
+
+### Shallow Clone
+
+To clone only the latest part of the history, set `depth` in the `fetch` option. A depth of `1` fetches only the latest
+commit of each branch. Use [`isShallow()`](../reference/Repository/Methods/isShallow.md) to check whether a repository is
+shallow.
+
+```ts
+import { cloneRepository } from 'es-git';
+
+const repo = await cloneRepository('https://github.com/toss/es-git', '/path/to/clone', {
+  fetch: { depth: 1 },
+});
+console.log(repo.isShallow()); // true
+```
+
+::: warning
+Shallow clones need a network protocol such as `https://`, `git://` or SSH. Cloning from a local path or a `file://` URL
+with `depth` fails, because libgit2's local transport does not support shallow fetches.
+:::
+
+To fetch the rest of the history later, fetch from the remote with `unshallow: true`. This works like
+`git fetch --unshallow`.
+
+```ts
+const remote = repo.getRemote('origin');
+await remote.fetch([], { fetch: { unshallow: true } });
+console.log(repo.isShallow()); // false
+```
+
+The open `Repository` may still see the shortened history, for example when you look up `HEAD^`. Open the repository
+again with `openRepository()` to read the added commits.
+
+Fetching with a larger `depth` deepens the history instead. Fetching with `depth: 0` or without `depth` does not unshallow
+a shallow repository.

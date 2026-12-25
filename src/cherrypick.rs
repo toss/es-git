@@ -20,8 +20,10 @@ pub struct CherrypickOptions {
 }
 
 //Convert napi object to git2::CherrypickOptions
-impl From<CherrypickOptions> for git2::CherrypickOptions<'static> {
-  fn from(value: CherrypickOptions) -> Self {
+impl TryFrom<CherrypickOptions> for git2::CherrypickOptions<'static> {
+  type Error = crate::Error;
+
+  fn try_from(value: CherrypickOptions) -> crate::Result<Self> {
     let mut git2_cherrypick_options = git2::CherrypickOptions::new();
     if let Some(mainline) = value.mainline {
       git2_cherrypick_options.mainline(mainline);
@@ -30,15 +32,15 @@ impl From<CherrypickOptions> for git2::CherrypickOptions<'static> {
       git2_cherrypick_options.merge_opts(merge_opts.into());
     }
     if let Some(checkout_opts) = value.checkout_options {
-      git2_cherrypick_options.checkout_builder(checkout_opts.into());
+      git2_cherrypick_options.checkout_builder(checkout_opts.try_into()?);
     }
-    git2_cherrypick_options
+    Ok(git2_cherrypick_options)
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Cherrypicks the given commit onto HEAD and updates the working tree and index.
   /// This method prepares the index and tree as if the commit were applied, but does not actually make a new commit.
   ///
@@ -82,7 +84,7 @@ impl Repository {
   /// repo.cleanupState();
   /// ```
   pub fn cherrypick(&self, commit: &Commit, options: Option<CherrypickOptions>) -> crate::Result<()> {
-    let mut git2_cherrypick_options = options.map(Into::into);
+    let mut git2_cherrypick_options = options.map(git2::CherrypickOptions::try_from).transpose()?;
     self
       .inner
       .cherrypick(&commit.inner, git2_cherrypick_options.as_mut())
@@ -90,7 +92,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Applies a cherrypick of `cherrypickCommit` against `ourCommit` and returns the resulting Index,
   /// without modifying the working directory or repository state.  
   /// This method does not write any changes to disk or update HEAD.
@@ -152,6 +154,9 @@ impl Repository {
         git2_merge_options.as_ref(),
       )
       .map_err(crate::Error::from)?;
-    Ok(Index { inner: git2_index })
+    Ok(Index {
+      inner: git2_index,
+      _repo: None,
+    })
   }
 }

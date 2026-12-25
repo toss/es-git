@@ -24,7 +24,7 @@ impl Deref for AnnotatedCommit {
 
 #[napi]
 impl AnnotatedCommit {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the commit ID that the given Annotated Commit refers to.
   ///
   /// @category AnnotatedCommit/Methods
@@ -40,7 +40,7 @@ impl AnnotatedCommit {
     self.inner.id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the refname that the given Annotated Commit refers to.
   ///
   /// @category AnnotatedCommit/Methods
@@ -68,7 +68,7 @@ impl AnnotatedCommit {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Creates an Annotated Commit from the given commit.
   ///
   /// @category Repository/Methods
@@ -98,7 +98,7 @@ impl Repository {
     Ok(AnnotatedCommit { from_ref: false, inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Creates an Annotated Commit from the given reference.
   ///
   /// @category Repository/Methods
@@ -128,7 +128,7 @@ impl Repository {
     Ok(AnnotatedCommit { from_ref: true, inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Creates a Annotated Commit from `FETCH_HEAD`.
   ///
   /// @category Repository/Methods

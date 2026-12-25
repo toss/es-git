@@ -97,6 +97,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">parents</span><span class="param-type">string[]</span>
         <br>
+        <p class="param-description">Parent commit IDs, first parent first. IDs can be abbreviated; branch names are not accepted.  If omitted, the commit has no parents (a root commit). The current <code>HEAD</code> is never used as a default.</p>
       </li>
       <li class="param-li">
         <span class="param-name">signature</span><span class="param-type">string</span>
@@ -111,6 +112,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">updateRef</span><span class="param-type">string</span>
         <br>
+        <p class="param-description">Full name of the reference to move to the new commit, such as <code>HEAD</code> or <code>refs/heads/main</code>. <code>HEAD</code> moves the current branch. The reference is created if it does not exist; if it does, <code>parents[0]</code> must be its current commit.  If omitted, no reference moves: the commit is written, but no branch contains it, and <code>git gc</code> can eventually delete it.</p>
       </li>
     </ul>
   </li>
