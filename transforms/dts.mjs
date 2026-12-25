@@ -20,7 +20,8 @@ export default function transform(file, { j }) {
   source = transformIteratorClasses(source, j);
   source = transformErrorClasses(source, j, ['GitError']);
   source = transformErrorInterfaces(source, j, ['PushRejectedError', 'PullConflictError']);
-  source = transformIterableClasses(source, j);
+  source = transformSymbolMethods(source, j, 'iterator', ITERABLE_CLASSES);
+  source = transformSymbolMethods(source, j, 'dispose', DISPOSABLE_CLASSES);
   return source;
 }
 
@@ -80,19 +81,29 @@ const ITERABLE_CLASSES = {
 };
 
 /**
- * Declare `[Symbol.iterator]()` on each class in `ITERABLE_CLASSES`, returning the same type as the
+ * Classes that `src/iterable.rs` makes disposable at runtime by aliasing `[Symbol.dispose]` to the listed method.
+ * Keep in sync with `DISPOSABLE_CLASSES` there. `@types/node` declares the symbol.
+ */
+const DISPOSABLE_CLASSES = {
+  Repository: 'close',
+};
+
+/**
+ * Declare `[Symbol.<symbolName>]()` on each class in `classes`, returning the same type as the
  * method it aliases. The member is spliced into the text so recast does not reprint the class bodies.
  * @param {string} source
  * @param {import('jscodeshift').API.j} j
+ * @param {string} symbolName
+ * @param {Record<string, string>} classes
  * @returns {string}
  */
-function transformIterableClasses(source, j) {
+function transformSymbolMethods(source, j, symbolName, classes) {
   const insertions = [];
   j(source)
-    .find(j.ClassDeclaration, node => Object.hasOwn(ITERABLE_CLASSES, node.id?.name))
+    .find(j.ClassDeclaration, node => Object.hasOwn(classes, node.id?.name))
     .forEach(path => {
       const node = path.node;
-      const methodName = ITERABLE_CLASSES[node.id.name];
+      const methodName = classes[node.id.name];
       const method = node.body.body.find(
         member => member.type === 'TSDeclareMethod' && !member.computed && member.key.name === methodName
       );
@@ -101,19 +112,19 @@ function transformIterableClasses(source, j) {
         throw new Error(`Expected ${node.id.name}.${methodName}() with a return type`);
       }
       const declared = node.body.body.some(
-        member => member.computed && member.key.type === 'MemberExpression' && member.key.property.name === 'iterator'
+        member => member.computed && member.key.type === 'MemberExpression' && member.key.property.name === symbolName
       );
       insertions.push({
         declared,
         name: node.id.name,
         offset: node.body.end - 1,
-        text: `  [Symbol.iterator](): ${source.slice(returnType.start, returnType.end)}\n`,
+        text: `  [Symbol.${symbolName}](): ${source.slice(returnType.start, returnType.end)}\n`,
       });
     });
 
-  const missing = Object.keys(ITERABLE_CLASSES).filter(name => !insertions.some(i => i.name === name));
+  const missing = Object.keys(classes).filter(name => !insertions.some(i => i.name === name));
   if (missing.length > 0) {
-    throw new Error(`Expected iterable classes: ${missing.join(', ')}`);
+    throw new Error(`Expected classes with [Symbol.${symbolName}]: ${missing.join(', ')}`);
   }
   return insertions
     .filter(insertion => !insertion.declared)

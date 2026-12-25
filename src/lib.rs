@@ -55,5 +55,5 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[napi(module_exports)]
 pub fn init_exports(mut exports: Object, env: Env) -> napi::Result<()> {
   error::register_error_classes(&mut exports, env)?;
-  iterable::define_iterable_classes(&exports, env)
+  iterable::define_symbol_methods(&exports, env)
 }

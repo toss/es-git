@@ -10,6 +10,23 @@ import { openRepository } from 'es-git';
 const repo = await openRepository('/path/to/repo');
 ```
 
+## Closing a Repository
+
+An open repository keeps files open. They are released when the garbage collector finds that neither the repository nor any object obtained from it is used, which can take a while in an idle process. A single commit you keep is enough to hold the whole repository.
+
+To release them at a known time, call [`close()`](../reference/Repository/Methods/close.md) or use a `using` declaration.
+
+```ts
+import { openRepository } from 'es-git';
+
+async function readHead(path: string) {
+  using repo = await openRepository(path);
+  return repo.head().target();
+}
+```
+
+After that, the repository and the objects obtained from it throw `the repository is closed`.
+
 ## Cloning a Repository
 
 Use [`cloneRepository()`](../reference/Repository/cloneRepository.md) to copy an existing repository. To clone repository from a remote, you can use protocols such as `https://`, `git://`, or SSH (e.g.,

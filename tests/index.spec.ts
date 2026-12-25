@@ -191,6 +191,7 @@ describe('index', () => {
       'the same method': (_, index) => index.addAll(['*']),
       'the status': repo => repo.statuses().len(),
       'a checkout': repo => repo.checkoutIndex(null, { updateOnly: true }),
+      close: repo => repo.close(),
     };
     const methods = ['addAll', 'updateAll', 'removeAll'] as const;
 
@@ -216,6 +217,11 @@ describe('index', () => {
 
       expect(paths.length).toBeGreaterThan(1);
       expect(seen[0]).toBe(paths[0]);
+      if (use === 'close') {
+        expect(seen).toEqual(paths);
+        expect(() => index.count()).toThrow('the repository is closed');
+        return;
+      }
       const changedBlob = createHash('sha1').update('blob 7\0changed').digest('hex');
       expect(index.getByPath('first')?.id).toBe(method === 'removeAll' ? undefined : changedBlob);
     });

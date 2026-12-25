@@ -1,24 +1,26 @@
 use napi::Env;
 use std::any::Any;
-use std::cell::{Cell, UnsafeCell};
+use std::cell::{Cell, RefCell, UnsafeCell};
+use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut, Range};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// What one open repository is reported to V8 to weigh, since V8 sees neither its descriptors nor its mappings
 /// and would let unreachable repositories pile up.
 const REPOSITORY_EXTERNAL_MEMORY: i64 = 1024 * 1024;
 
-/// A git2 value owned by a JavaScript object, and freed with it.
+/// A git2 value owned by a JavaScript object, and freed with it or when its repository is closed.
 ///
-/// Keeps the values it was derived from alive. The value can only be reached through `get()`, `get_mut()` and
-/// `hold()`, which fail while a use that excludes them is in progress, which a JavaScript callback can bring about.
+/// Values derived from one repository share its state. The value can only be reached through `get()`,
+/// `get_mut()` and `hold()`, which fail once the repository is closed and put off its release while in use.
+/// They also fail while a use that excludes them is in progress, which a JavaScript callback can bring about.
 ///
 /// Belongs to the JavaScript thread; send a [`Hold`] to other threads.
 pub(crate) struct Shared<S: 'static>(Rc<Slot<S>>);
 
 struct Slot<S: 'static> {
-  /// Before `parent`, so that it is freed first.
-  value: UnsafeCell<S>,
+  id: u64,
+  value: UnsafeCell<Option<S>>,
   state: Rc<State>,
   /// The slot `value` points into.
   parent: Option<Rc<dyn Any>>,
@@ -73,17 +75,70 @@ impl Drop for Changing {
 
 #[derive(Default)]
 struct State {
+  closed: Cell<bool>,
+  uses: Cell<usize>,
+  next_id: Cell<u64>,
+  slots: RefCell<BTreeMap<u64, Weak<dyn Release>>>,
   /// The borrow of the repository's index. libgit2 keeps one per repository, whoever asks for it. Calls that may only
   /// re-read the index from disk, such as `statuses()`, do not take it, so nothing may rely on entries staying in place.
   index: Rc<Borrow>,
   reported_to: Cell<Option<Env>>,
 }
 
-impl Drop for State {
+trait Release {
+  fn release(&self);
+}
+
+impl<S> Release for Slot<S> {
+  fn release(&self) {
+    // SAFETY: called with no use in progress, so nothing borrows the value.
+    drop(unsafe { (*self.value.get()).take() });
+  }
+}
+
+impl<S> Drop for Slot<S> {
   fn drop(&mut self) {
+    drop(self.value.get_mut().take());
+    self.state.slots.borrow_mut().remove(&self.id);
+  }
+}
+
+impl State {
+  fn enter(&self) -> crate::Result<()> {
+    if self.closed.get() {
+      return Err(crate::Error::RepositoryClosed);
+    }
+    self.uses.set(self.uses.get() + 1);
+    Ok(())
+  }
+
+  fn leave(&self) {
+    self.uses.set(self.uses.get() - 1);
+    self.release_if_closed();
+  }
+
+  fn release_if_closed(&self) {
+    if !self.closed.get() || self.uses.get() > 0 {
+      return;
+    }
+    let slots = self.slots.take();
+    // Newest first: a value may point into an older one, and all of them into the repository.
+    for slot in slots.into_values().rev().filter_map(|x| x.upgrade()) {
+      slot.release();
+    }
+    self.report_released();
+  }
+
+  fn report_released(&self) {
     if let Some(env) = self.reported_to.take() {
       report_external_memory(env, -REPOSITORY_EXTERNAL_MEMORY);
     }
+  }
+}
+
+impl Drop for State {
+  fn drop(&mut self) {
+    self.report_released();
   }
 }
 
@@ -107,6 +162,13 @@ impl Shared<git2::Repository> {
     report_external_memory(env, REPOSITORY_EXTERNAL_MEMORY);
     shared.0.state.reported_to.set(Some(env));
     shared
+  }
+
+  /// Fails every later use, and frees the repository with everything derived from it as soon as no use is in
+  /// progress.
+  pub(crate) fn close(&self) {
+    self.0.state.closed.set(true);
+    self.0.state.release_if_closed();
   }
 
   pub(crate) fn index(&self) -> crate::Result<Shared<git2::Index>> {
@@ -157,7 +219,7 @@ impl<S> Shared<S> {
     f: impl FnOnce(&'static S) -> Result<U, E>,
   ) -> crate::Result<Shared<U>> {
     let value = self.get()?;
-    // SAFETY: the new slot keeps this one alive, and frees its value before it.
+    // SAFETY: the new slot keeps this one alive, and is released before it.
     let derived = f(unsafe { &*std::ptr::from_ref::<S>(&value) }).map_err(Into::into)?;
     let parent: Rc<dyn Any> = self.0.clone();
     let source = Some(self.0.borrow.clone());
@@ -188,50 +250,69 @@ impl<S> Shared<S> {
     source: Option<Rc<Borrow>>,
     value: S,
   ) -> Self {
-    Self(Rc::new(Slot {
-      value: UnsafeCell::new(value),
+    let id = state.next_id.get();
+    state.next_id.set(id + 1);
+    let slot = Rc::new(Slot {
+      id,
+      value: UnsafeCell::new(Some(value)),
       state,
       parent,
       borrow,
       source,
-    }))
+    });
+    let released: Weak<Slot<S>> = Rc::downgrade(&slot);
+    slot.state.slots.borrow_mut().insert(id, released);
+    Self(slot)
   }
 
   /// Bind the result to a variable when anything obtained from the value, or a JavaScript callback, outlives the
-  /// statement: the callback may change the value.
+  /// statement: the callback may close the repository.
   pub(crate) fn get(&self) -> crate::Result<Use<'_, S>> {
+    let entered = Entered::new(&self.0.state)?;
     let reading = Reading::new(&self.0.borrow)?;
     let source = self.0.source.as_ref().map(Reading::new).transpose()?;
-    Ok(Use {
-      // SAFETY: the value is only changed with no reader, and this use has just begun as one.
-      value: unsafe { &*self.0.value.get() },
-      _reading: reading,
-      _source: source,
-    })
+    // SAFETY: the value is only taken out with no use in progress and only changed with no reader, and this use
+    // has just begun as both.
+    match unsafe { &*self.0.value.get() } {
+      Some(value) => Ok(Use {
+        value,
+        _reading: reading,
+        _source: source,
+        _entered: entered,
+      }),
+      None => unreachable!("a value is released only after its repository was closed"),
+    }
   }
 
   pub(crate) fn get_mut(&self) -> crate::Result<UseMut<'_, S>> {
+    let entered = Entered::new(&self.0.state)?;
     let changing = Changing::new(&self.0.borrow)?;
     let source = self.0.source.as_ref().map(Reading::new).transpose()?;
-    Ok(UseMut {
-      // SAFETY: `changing` excludes every other use.
-      value: unsafe { &mut *self.0.value.get() },
-      _changing: changing,
-      _source: source,
-    })
+    // SAFETY: as in `get()`, and `changing` excludes every other use.
+    match unsafe { &mut *self.0.value.get() } {
+      Some(value) => Ok(UseMut {
+        value,
+        _changing: changing,
+        _source: source,
+        _entered: entered,
+      }),
+      None => unreachable!("a value is released only after its repository was closed"),
+    }
   }
 
   /// Reads the value until the returned [`Hold`] is dropped.
   pub(crate) fn hold(&self) -> crate::Result<Hold<S>> {
     let reading = Reading::new(&self.0.borrow)?;
+    self.0.state.enter()?;
     Ok(Hold {
       slot: self.0.clone(),
       _reading: reading,
     })
   }
 
-  /// Keeps the value, without using it, until the returned [`Parked`] is dropped.
+  /// Keeps the repository from being released until the returned [`Parked`] is dropped.
   pub(crate) fn park(&self) -> crate::Result<Parked<S>> {
+    self.0.state.enter()?;
     Ok(Parked(self.clone()))
   }
 
@@ -241,10 +322,26 @@ impl<S> Shared<S> {
   }
 }
 
+struct Entered<'a>(&'a State);
+
+impl<'a> Entered<'a> {
+  fn new(state: &'a State) -> crate::Result<Self> {
+    state.enter()?;
+    Ok(Self(state))
+  }
+}
+
+impl Drop for Entered<'_> {
+  fn drop(&mut self) {
+    self.0.leave();
+  }
+}
+
 pub(crate) struct Use<'a, S> {
   value: &'a S,
   _reading: Reading,
   _source: Option<Reading>,
+  _entered: Entered<'a>,
 }
 
 impl<S> Deref for Use<'_, S> {
@@ -259,6 +356,7 @@ pub(crate) struct UseMut<'a, S> {
   value: &'a mut S,
   _changing: Changing,
   _source: Option<Reading>,
+  _entered: Entered<'a>,
 }
 
 impl<S> Deref for UseMut<'_, S> {
@@ -284,7 +382,7 @@ pub(crate) struct Hold<S: 'static> {
   _reading: Reading,
 }
 
-// SAFETY: the reference counts and the borrow are only touched on the JavaScript thread, when the hold
+// SAFETY: the reference counts, the state and the borrow are only touched on the JavaScript thread, when the hold
 // is created and dropped. Dereferencing touches none of them. Nothing enforces where it is dropped: do not move it
 // out of its task.
 unsafe impl<S: Sync> Send for Hold<S> {}
@@ -293,8 +391,18 @@ impl<S> Deref for Hold<S> {
   type Target = S;
 
   fn deref(&self) -> &S {
-    // SAFETY: the value is only changed with no reader, and this hold is one.
-    unsafe { &*self.slot.value.get() }
+    // SAFETY: the value is only taken out with no use in progress and only changed with no reader, and this hold
+    // is both.
+    match unsafe { &*self.slot.value.get() } {
+      Some(value) => value,
+      None => unreachable!("a held value is not released"),
+    }
+  }
+}
+
+impl<S> Drop for Hold<S> {
+  fn drop(&mut self) {
+    self.slot.state.leave();
   }
 }
 
@@ -310,10 +418,20 @@ impl<S> Parked<S> {
     self.0.change_index()
   }
 
+  /// Unlike [`Shared::get_mut`], works on a closed repository too: this keeps it from being released.
   pub(crate) fn with_mut<T>(&self, _env: Env, f: impl FnOnce(&mut S) -> T) -> crate::Result<T> {
     let _changing = Changing::new(&self.0 .0.borrow)?;
-    // SAFETY: `_changing` excludes every other use.
-    Ok(f(unsafe { &mut *self.0 .0.value.get() }))
+    // SAFETY: the value is only taken out with no use in progress, and this is one that excludes all others.
+    match unsafe { &mut *self.0 .0.value.get() } {
+      Some(value) => Ok(f(value)),
+      None => unreachable!("a parked value is not released"),
+    }
+  }
+}
+
+impl<S> Drop for Parked<S> {
+  fn drop(&mut self) {
+    self.0 .0.state.leave();
   }
 }
 
@@ -342,12 +460,12 @@ impl<S> Positions<S> {
   }
 }
 
-/// Turns the result of a `get*` method into that of its `find*` twin: `None` for any failure except an
-/// object in use.
+/// Turns the result of a `get*` method into that of its `find*` twin: `None` for any failure except a closed
+/// repository or an object in use.
 pub(crate) fn find<T>(result: crate::Result<T>) -> crate::Result<Option<T>> {
   match result {
     Ok(value) => Ok(Some(value)),
-    Err(e @ crate::Error::InUse) => Err(e),
+    Err(e @ (crate::Error::RepositoryClosed | crate::Error::InUse)) => Err(e),
     Err(_) => Ok(None),
   }
 }
