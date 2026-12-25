@@ -1,8 +1,10 @@
+import { writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { cloneRepository, openRepository } from '../index';
+import { cloneRepository, initRepository, openRepository, type Repository } from '../index';
 import { useFixture } from './fixtures';
 import { makeTmpDir } from './tmp';
 
@@ -90,6 +92,377 @@ describe('submodule', () => {
 
     await expect(submodule1.clone()).resolves.toBeTruthy();
     await expect(submodule2.clone()).resolves.toBeTruthy();
+  });
+
+  it('keeps the working tree when a submodule is cloned again', async () => {
+    const childPath = await useFixture('commits');
+    const parentPath = await useFixture('commits');
+    const parentRepo = await openRepository(parentPath);
+    const submodule = parentRepo.submodule(pathToFileURL(childPath).toString(), 'child', true);
+    await submodule.clone();
+    await fs.writeFile(path.join(parentPath, 'child', 'unsaved'), 'unsaved');
+    const files = await fs.readdir(path.join(parentPath, 'child'));
+
+    await expect(submodule.clone()).rejects.toThrowError(/the repository is not empty/);
+    expect(await fs.readdir(path.join(parentPath, 'child'))).toEqual(files);
+  });
+
+  it('clones a submodule from an empty repository', async () => {
+    const childPath = await makeTmpDir('submodule-empty');
+    await initRepository(childPath);
+    const parentRepo = await openRepository(await useFixture('commits'));
+    const submodule = parentRepo.submodule(pathToFileURL(childPath).toString(), 'child', true);
+
+    const repo = await submodule.clone();
+
+    expect(repo.isEmpty()).toBe(true);
+  });
+
+  describe('the first clone or update', () => {
+    const author = { name: 'es-git', email: 'es-git@example.com' };
+
+    async function createSource() {
+      const childPath = await useFixture('commits');
+      const child = await openRepository(childPath);
+      const branch = child.head().shorthand();
+      const tip = child.head().target()!;
+      const tree = child.getCommit(tip).tree();
+      const commitWithoutRef = (message: string) =>
+        child.commit(tree, message, { author, committer: author, parents: [tip] });
+      const tagged = commitWithoutRef('tagged');
+      child.createLightweightTag('tag', child.getObject(tagged));
+      return { child, childPath, branch, tip, tagged, commitWithoutRef };
+    }
+
+    async function createParent(childUrl: string, recorded: string) {
+      const sourcePath = await useFixture('commits');
+      const source = await openRepository(sourcePath);
+      const added = source.submodule(childUrl, 'child', true);
+      const checkout = await added.clone();
+      checkout.setHeadDetached(checkout.getCommit(recorded));
+      added.addToIndex(true);
+      added.addFinalize();
+      const tree = source.getTree(source.index().writeTree());
+      const parents = [source.head().target()!];
+      source.commit(tree, 'add submodule', { updateRef: 'HEAD', author, committer: author, parents });
+      return cloneRepository(pathToFileURL(sourcePath).toString(), await makeTmpDir('submodule-update'));
+    }
+
+    function describeRepository(repo: Repository, branch: string) {
+      return {
+        head: repo.head().target(),
+        branch: repo.getReference(`refs/heads/${branch}`).target(),
+        upstream: repo.getBranch(branch, 'Local').getUpstream().name(),
+        remoteHead: repo.getReference('refs/remotes/origin/HEAD').symbolicTarget(),
+        tag: repo.getReference('refs/tags/tag').target(),
+        status: [...repo.statuses().iter()].map(x => x.path()),
+      };
+    }
+
+    const updateTips = (callback: (refname: string) => void) => ({ fetch: { callbacks: { updateTips: callback } } });
+
+    it.each([
+      'no failure',
+      'an unreachable remote',
+      'an empty URL',
+      'a callback that throws',
+      'a locked index',
+      'a locked HEAD',
+      'a locked config',
+    ])('completes after %s', async failure => {
+      const { childPath, branch, tip, tagged } = await createSource();
+      const childUrl = pathToFileURL(childPath).toString();
+      const parent = await createParent(childUrl, tagged);
+      const other = await openRepository(await useFixture('commits'));
+      const added = other.submodule(childUrl, 'child', true);
+      const submodule = parent.getSubmodule('child');
+      if (failure === 'an unreachable remote' || failure === 'an empty URL') {
+        const missing = pathToFileURL(path.join(childPath, 'missing')).toString();
+        parent.config().setString('submodule.child.url', failure === 'an empty URL' ? '' : missing);
+        await expect(submodule.update(true)).rejects.toThrowError();
+        parent.config().setString('submodule.child.url', childUrl);
+      }
+      if (failure === 'a callback that throws') {
+        const options = updateTips(() => {
+          throw new Error('stop');
+        });
+        await expect(submodule.update(true, options)).rejects.toThrowError('stop');
+        await expect(added.clone(options)).rejects.toThrowError('stop');
+      }
+      if (failure === 'a locked index' || failure === 'a locked HEAD') {
+        const file = failure === 'a locked index' ? 'index.lock' : 'HEAD.lock';
+        const lockOf = (repo: Repository) => path.join(repo.path(), 'modules', 'child', file);
+        const lock = (repo: Repository) => updateTips(() => writeFileSync(lockOf(repo), ''));
+        await expect(submodule.update(true, lock(parent))).rejects.toThrowError(/lock/);
+        await expect(added.clone(lock(other))).rejects.toThrowError(/lock/);
+        await Promise.all([parent, other].map(repo => fs.rm(lockOf(repo))));
+      }
+      if (failure === 'a locked config') {
+        const directory = path.join(parent.path(), 'modules', 'child');
+        await fs.mkdir(directory, { recursive: true });
+        await fs.writeFile(path.join(directory, 'config.lock'), '');
+        await expect(submodule.update(true)).rejects.toThrowError(/lock/);
+        await fs.rm(path.join(directory, 'config.lock'));
+      }
+
+      await submodule.update(true);
+      const cloned = await added.clone();
+
+      const expected = {
+        branch: tip,
+        upstream: `origin/${branch}`,
+        remoteHead: `refs/remotes/origin/${branch}`,
+        tag: tagged,
+        status: [],
+      };
+      const updated = await submodule.open();
+      expect(updated.headDetached()).toBe(true);
+      expect(submodule.workdirId()).toBe(tagged);
+      expect(describeRepository(updated, branch)).toEqual({ ...expected, head: tagged });
+      expect(cloned.headDetached()).toBe(false);
+      expect(describeRepository(cloned, branch)).toEqual({ ...expected, head: tip });
+    });
+
+    it.each(['update', 'clone'] as const)('%s keeps an ignored file that appears during the fetch', async operation => {
+      const { childPath, tip } = await createSource();
+      const childUrl = pathToFileURL(childPath).toString();
+      const parent =
+        operation === 'update' ? await createParent(childUrl, tip) : await openRepository(await useFixture('commits'));
+      const submodule =
+        operation === 'update' ? parent.getSubmodule('child') : parent.submodule(childUrl, 'child', true);
+      const directory = path.join(parent.workdir()!, 'child');
+      const options = updateTips(() => {
+        writeFileSync(path.join(directory, '.gitignore'), 'first\n');
+        writeFileSync(path.join(directory, 'first'), 'mine');
+      });
+
+      const result = operation === 'update' ? submodule.update(true, options) : submodule.clone(options);
+
+      await expect(result).rejects.toThrowError(/'first' already exists and differs/);
+      expect(await fs.readFile(path.join(directory, 'first'), 'utf8')).toBe('mine');
+      expect(await fs.readdir(directory)).not.toContain('second');
+    });
+
+    it('keeps an ignored file with force if overwriteIgnored is false', async () => {
+      const { childPath, tip } = await createSource();
+      const parent = await createParent(pathToFileURL(childPath).toString(), tip);
+      const directory = path.join(parent.workdir()!, 'child');
+      await fs.writeFile(path.join(directory, '.gitignore'), 'first\n');
+      await fs.writeFile(path.join(directory, 'first'), 'mine');
+
+      const result = parent.getSubmodule('child').update(true, { checkout: { force: true, overwriteIgnored: false } });
+
+      await expect(result).rejects.toThrowError(/conflict/);
+      expect(await fs.readFile(path.join(directory, 'first'), 'utf8')).toBe('mine');
+    });
+
+    it('keeps a file whose name differs only in the case of a letter outside ASCII', async context => {
+      const { child, childPath, tip } = await createSource();
+      const directory = await makeTmpDir('submodule-case');
+      await fs.writeFile(path.join(directory, 'Ä.txt'), 'mine');
+      const isCaseInsensitive = await fs.access(path.join(directory, 'ä.txt')).then(
+        () => true,
+        () => false
+      );
+      if (!isCaseInsensitive) {
+        context.skip();
+      }
+      await fs.writeFile(path.join(childPath, 'ä.txt'), 'theirs');
+      child.index().addPath('ä.txt');
+      const tree = child.getTree(child.index().writeTree());
+      child.commit(tree, 'add ä.txt', { updateRef: 'HEAD', author, committer: author, parents: [tip] });
+      const parent = await openRepository(await useFixture('commits'));
+      const submodule = parent.submodule(pathToFileURL(childPath).toString(), 'child', true);
+      const checkoutPath = path.join(parent.workdir()!, 'child');
+      await fs.writeFile(path.join(checkoutPath, 'Ä.txt'), 'mine');
+
+      await expect(submodule.clone()).rejects.toThrowError(/'ä.txt' already exists and differs/);
+
+      expect(await fs.readFile(path.join(checkoutPath, 'Ä.txt'), 'utf8')).toBe('mine');
+      expect((await fs.readdir(checkoutPath)).sort()).toEqual(['.git', 'Ä.txt']);
+    });
+
+    describe('after an attempt that left references', () => {
+      async function createUnfinished(childPath: string) {
+        const parent = await openRepository(await useFixture('commits'));
+        const submodule = parent.submodule(pathToFileURL(childPath).toString(), 'child', true);
+        const options = updateTips(refname => {
+          if (refname.startsWith('refs/remotes/')) {
+            throw new Error('stop');
+          }
+        });
+        await expect(submodule.clone(options)).rejects.toThrowError('stop');
+        return { submodule, config: (await submodule.open()).config() };
+      }
+
+      it('clones an empty remote', async () => {
+        const { childPath, branch, tip, tagged } = await createSource();
+        const { submodule, config } = await createUnfinished(childPath);
+        const unfinished = await submodule.open();
+        expect(unfinished.getReference(`refs/remotes/origin/${branch}`).target()).toBe(tip);
+        expect(unfinished.getReference('refs/tags/tag').target()).toBe(tagged);
+        const emptyPath = await makeTmpDir('submodule-empty');
+        await initRepository(emptyPath);
+        config.setString('remote.origin.url', pathToFileURL(emptyPath).toString());
+        config.setString('remote.origin.fetch', '+refs/heads/other:refs/remotes/origin/other');
+
+        const repo = await submodule.clone();
+
+        expect(() => repo.head()).toThrowError(/UnbornBranch/);
+      });
+
+      it('clones a remote that has a detached HEAD and no branch', async () => {
+        const { child, childPath, branch, tagged } = await createSource();
+        const { submodule } = await createUnfinished(childPath);
+        child.setHeadDetached(child.getCommit(tagged));
+        child.getBranch(branch, 'Local').delete();
+
+        const repo = await submodule.clone();
+
+        expect(repo.headDetached()).toBe(true);
+        expect(repo.head().target()).toBe(tagged);
+        expect(await fs.readdir(repo.path())).not.toContain('FETCH_HEAD');
+      });
+    });
+
+    it('stores the absolute path of a relative URL', async () => {
+      const { childPath, tip } = await createSource();
+      const parent = await createParent(pathToFileURL(childPath).toString(), tip);
+      parent.config().setString('submodule.child.url', path.relative(process.cwd(), childPath));
+
+      await parent.getSubmodule('child').update(true);
+
+      const url = (await parent.getSubmodule('child').open()).getRemote('origin').url();
+      expect(path.isAbsolute(url)).toBe(true);
+      expect(await fs.realpath(url)).toBe(await fs.realpath(childPath));
+    });
+
+    describe('in a repository that the caller created', () => {
+      const missingUrl = pathToFileURL(path.join(os.tmpdir(), 'es-git-missing')).toString();
+
+      async function createCallerRepository(originUrl: string) {
+        const { childPath, tip } = await createSource();
+        const childUrl = pathToFileURL(childPath).toString();
+        const parent = await createParent(childUrl, tip);
+        const submodule = parent.getSubmodule('child');
+        await submodule.init(false);
+        const repo = await submodule.repoInit(true);
+        repo.config().setString('remote.origin.url', originUrl || childUrl);
+        return { childUrl, parent, submodule, repo, tip };
+      }
+
+      it('keeps a staged change of a file that equals the one to check out', async () => {
+        const { submodule, repo } = await createCallerRepository('');
+        const file = path.join(repo.workdir()!, 'first');
+        await fs.writeFile(file, 'staged\n');
+        const index = repo.index();
+        index.addPath('first');
+        index.write();
+        const stagedId = index.getByPath('first')!.id;
+        await fs.writeFile(file, 'first\n');
+
+        await expect(submodule.update(false)).rejects.toThrowError(/already exists and differs/);
+
+        index.read(true);
+        expect(index.getByPath('first')!.id).toBe(stagedId);
+      });
+
+      it('does not fetch a missing commit if allowFetch is false', async () => {
+        const { submodule } = await createCallerRepository('');
+
+        await expect(submodule.update(false, { allowFetch: false })).rejects.toThrowError(/object not found/);
+      });
+
+      it.each([undefined, false])('does not fetch if the commit is there, with allowFetch %s', async allowFetch => {
+        const { childUrl, parent, submodule, repo, tip } = await createCallerRepository(missingUrl);
+        parent.config().setString('submodule.child.url', missingUrl);
+        const remote = await repo.createRemote('other', childUrl);
+        await remote.fetch([]);
+
+        await submodule.update(false, { allowFetch });
+
+        expect(submodule.workdirId()).toBe(tip);
+        expect(repo.statuses().isEmpty()).toBe(true);
+      });
+
+      it('fetches a missing commit from the URL of its own origin', async () => {
+        const { parent, submodule, tip } = await createCallerRepository('');
+        parent.config().setString('submodule.child.url', missingUrl);
+
+        await submodule.update(false);
+
+        expect(submodule.workdirId()).toBe(tip);
+      });
+    });
+
+    it('writes no origin/HEAD if a custom refspec maps the default branch to another name', async () => {
+      const { childPath, branch, tip } = await createSource();
+      const parent = await openRepository(await useFixture('commits'));
+      const submodule = parent.submodule(pathToFileURL(childPath).toString(), 'child', true);
+      const config = (await submodule.open()).config();
+      config.setString('remote.origin.fetch', `+refs/heads/${branch}:refs/remotes/renamed/${branch}`);
+
+      const repo = await submodule.clone();
+
+      expect(repo.head().target()).toBe(tip);
+      expect(repo.findReference('refs/remotes/origin/HEAD')).toBeNull();
+    });
+
+    it('completes a later update after a locked HEAD', async () => {
+      const { child, childPath, tip } = await createSource();
+      await fs.writeFile(path.join(childPath, 'third'), 'third');
+      child.index().addPath('third');
+      const tree = child.getTree(child.index().writeTree());
+      const next = child.commit(tree, 'third', { updateRef: 'HEAD', author, committer: author, parents: [tip] });
+      const parent = await createParent(pathToFileURL(childPath).toString(), next);
+      const submodule = parent.getSubmodule('child');
+      await submodule.update(true);
+      const repo = await submodule.open();
+      repo.setHeadDetached(repo.getCommit(tip));
+      repo.checkoutHead({ force: true, removeUntracked: true });
+      const lock = path.join(repo.path(), 'HEAD.lock');
+      await fs.writeFile(lock, '');
+      await expect(submodule.update()).rejects.toThrowError(/lock/);
+      await fs.rm(lock);
+
+      await submodule.update();
+
+      expect(submodule.workdirId()).toBe(next);
+      expect([...(await submodule.open()).statuses().iter()]).toEqual([]);
+    });
+
+    it('checks out a commit that no reference of a local repository reaches', async () => {
+      const { child, childPath, commitWithoutRef } = await createSource();
+      const unreachable = commitWithoutRef('unreachable');
+      child.createBranch('temporary', child.getCommit(unreachable));
+      const parent = await createParent(childPath, unreachable);
+      child.getBranch('temporary', 'Local').delete();
+
+      await parent.getSubmodule('child').update(true);
+
+      expect((await parent.getSubmodule('child').open()).head().target()).toBe(unreachable);
+    });
+
+    it('creates the directory of a submodule if it is missing', async () => {
+      const { childPath, tip } = await createSource();
+      const parent = await createParent(pathToFileURL(childPath).toString(), tip);
+      await fs.rmdir(path.join(parent.workdir()!, 'child'));
+
+      await parent.getSubmodule('child').update(true);
+
+      expect((await parent.getSubmodule('child').open()).head().target()).toBe(tip);
+    });
+
+    it('clones a remote whose HEAD points to a branch that does not exist', async () => {
+      const { childPath, branch, tip } = await createSource();
+      await fs.writeFile(path.join(childPath, '.git', 'HEAD'), 'ref: refs/heads/missing\n');
+      const parent = await openRepository(await useFixture('commits'));
+
+      const repo = await parent.submodule(pathToFileURL(childPath).toString(), 'child', true).clone();
+
+      expect(repo.findReference('HEAD')).toBeTruthy();
+      expect(repo.getReference(`refs/remotes/origin/${branch}`).target()).toBe(tip);
+    });
   });
 
   it.each(['update', 'clone'] as const)('rejects a missing password before submodule %s', async operation => {
