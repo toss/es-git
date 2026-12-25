@@ -153,8 +153,9 @@ jobs:
         run: ${{ matrix.settings.build }}
         shell: bash
       - name: Run Rust unit tests
-        if: ${{ matrix.settings.target == 'aarch64-apple-darwin' }}
-        run: cargo test --no-fail-fast
+        if: ${{ contains(fromJSON('["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]'), matrix.settings.target) }}
+        # Without dyn-symbols, the test executable may need Node's symbols to link.
+        run: cargo test --no-fail-fast --features napi/dyn-symbols
       - name: Check generated bindings are up to date
         if: ${{ matrix.settings.target == 'aarch64-apple-darwin' }}
         run: |

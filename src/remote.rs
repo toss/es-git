@@ -1,4 +1,4 @@
-use crate::abort::{AbortSignal, AsyncTask};
+use crate::abort::{check_aborted, stop_from_callback, stoppable, AbortFlag, AbortSignal, AsyncTask};
 use crate::handle::{find, Hold, Shared};
 use crate::js::{AwaitedAnswer, AwaitedCallback, WaitableCallback};
 use crate::repository::Repository;
@@ -314,11 +314,15 @@ impl CredentialOption {
     match self {
       Self::Static(cred) => {
         callbacks.credentials(move |url, username_from_url, _allowed| {
-          cred.to_git2_cred(&CredentialRequest {
+          check_aborted()?;
+          let cred = cred.to_git2_cred(&CredentialRequest {
             url,
             username_from_url,
             repo_path,
-          })
+          })?;
+          // A credential helper may have waited for the user.
+          check_aborted()?;
+          Ok(cred)
         });
       }
       Self::Callback(callback) => {
@@ -940,6 +944,7 @@ pub struct RemoteCallbacks {
 }
 
 #[napi(object, object_to_js = false)]
+#[derive(Default)]
 pub struct FetchOptions {
   /// Credential to authenticate with, or a function that returns one.
   ///
@@ -1025,9 +1030,17 @@ impl CallbackError {
     }
   }
 
+  /// Whether a callback that threw, or the signal of the current task, stopped the operation.
+  fn has_stopped_work(&self) -> bool {
+    self.lock().is_some() || AbortFlag::current().is_some_and(|x| x.has_stopped())
+  }
+
   /// Returns the error a callback threw, if any, ahead of the operation's own result.
   pub(crate) fn check<T>(&self, result: std::result::Result<T, git2::Error>) -> crate::Result<T> {
     if let Some(err) = self.lock().take() {
+      if let Some(flag) = AbortFlag::current() {
+        flag.clear_stopped();
+      }
       return Err(err.into());
     }
     Ok(result?)
@@ -1043,52 +1056,84 @@ fn stop_with_callback_error() -> git2::Error {
 }
 
 trait ApplyRemoteCallbacks {
-  fn apply(&mut self, cbs: &RemoteCallbacks, errors: &CallbackError) -> &mut Self;
+  fn apply(&mut self, cbs: Option<&RemoteCallbacks>, errors: &CallbackError, direction: git2::Direction) -> &mut Self;
 }
 
 impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
-  fn apply(&mut self, cbs: &RemoteCallbacks, errors: &CallbackError) -> &mut Self {
-    if let Some(cb) = &cbs.transfer_progress {
-      let (cb, errors) = (cb.clone(), errors.clone());
-      self.transfer_progress(move |progress| errors.run(&cb, RemoteTransferProgress::from(progress)));
+  fn apply(&mut self, cbs: Option<&RemoteCallbacks>, errors: &CallbackError, direction: git2::Direction) -> &mut Self {
+    let flag = AbortFlag::current();
+    let is_aborted = move |flag: &Option<AbortFlag>| flag.as_ref().is_some_and(AbortFlag::stops);
+    let transfer_progress = cbs.and_then(|x| x.transfer_progress.clone());
+    if transfer_progress.is_some() || flag.is_some() {
+      let (flag, errors) = (flag.clone(), errors.clone());
+      self.transfer_progress(move |progress| {
+        let goes_on = transfer_progress
+          .as_ref()
+          .is_none_or(|cb| errors.run(cb, RemoteTransferProgress::from(progress)));
+        goes_on && !is_aborted(&flag)
+      });
     }
-    if let Some(cb) = &cbs.sideband_progress {
-      let (cb, errors) = (cb.clone(), errors.clone());
-      self.sideband_progress(move |data| errors.run(&cb, Uint8Array::from(data)));
+    let sideband_progress = cbs.and_then(|x| x.sideband_progress.clone());
+    // In a push these messages arrive after the server has all objects, when it may already be applying them.
+    let sideband_flag = flag.clone().filter(|_| direction == git2::Direction::Fetch);
+    if sideband_progress.is_some() || sideband_flag.is_some() {
+      let errors = errors.clone();
+      self.sideband_progress(move |data| {
+        let goes_on = sideband_progress
+          .as_ref()
+          .is_none_or(|cb| errors.run(cb, Uint8Array::from(data)));
+        goes_on && !is_aborted(&sideband_flag)
+      });
     }
-    if let Some(cb) = &cbs.update_tips {
+    if let Some(cb) = cbs.and_then(|x| x.update_tips.as_ref()) {
       let (cb, errors) = (cb.clone(), errors.clone());
       self.update_tips(move |refname, old_oid, new_oid| {
         let args = (refname.to_string(), old_oid.to_string(), new_oid.to_string());
         errors.run(&cb, args.into())
       });
     }
-    if let Some(cb) = &cbs.certificate_check {
+    if let Some(cb) = cbs.and_then(|x| x.certificate_check.as_ref()) {
       let cb = cb.clone();
       self.certificate_check(move |cert, host| cb.check(cert, host));
     }
-    if let Some(cb) = &cbs.push_transfer_progress {
-      let (cb, errors) = (cb.clone(), errors.clone());
+    let push_transfer_progress = cbs.and_then(|x| x.push_transfer_progress.clone());
+    if push_transfer_progress.is_some() || flag.is_some() {
+      let (flag, errors) = (flag.clone(), errors.clone());
       self.push_transfer_progress(move |current, total, bytes| {
-        #[expect(
-          clippy::cast_possible_truncation,
-          reason = "libgit2 reports the counts as unsigned int"
-        )]
-        errors.run(&cb, (current as u32, total as u32, bytes as f64).into());
+        if let Some(cb) = &push_transfer_progress {
+          #[expect(
+            clippy::cast_possible_truncation,
+            reason = "libgit2 reports the counts as unsigned int"
+          )]
+          errors.run(cb, (current as u32, total as u32, bytes as f64).into());
+        }
+        // libgit2 makes the last of these calls after the server has answered.
+        if current < total && is_aborted(&flag) {
+          stop_from_callback();
+        }
       });
     }
-    if let Some(cb) = &cbs.pack_progress {
-      let (cb, errors) = (cb.clone(), errors.clone());
+    let pack_progress = cbs.and_then(|x| x.pack_progress.clone());
+    if pack_progress.is_some() || flag.is_some() {
+      let (flag, errors) = (flag.clone(), errors.clone());
       self.pack_progress(move |stage, current, total| {
-        #[expect(clippy::cast_possible_truncation, reason = "libgit2 reports the counts as uint32_t")]
-        errors.run(&cb, (stage.into(), current as u32, total as u32).into());
+        if let Some(cb) = &pack_progress {
+          #[expect(clippy::cast_possible_truncation, reason = "libgit2 reports the counts as uint32_t")]
+          errors.run(cb, (stage.into(), current as u32, total as u32).into());
+        }
+        if is_aborted(&flag) {
+          stop_from_callback();
+        }
       });
     }
-    if let Some(cb) = &cbs.push_negotiation {
-      let (cb, errors) = (cb.clone(), errors.clone());
+    let push_negotiation = cbs.and_then(|x| x.push_negotiation.clone());
+    if push_negotiation.is_some() || flag.is_some() {
+      let errors = errors.clone();
       self.push_negotiation(move |update| {
-        let updates = update.iter().map(PushUpdate::from).collect::<Vec<_>>();
-        match errors.run(&cb, updates) {
+        let goes_on = push_negotiation
+          .as_ref()
+          .is_none_or(|cb| errors.run(cb, update.iter().map(PushUpdate::from).collect::<Vec<_>>()));
+        match goes_on && !is_aborted(&flag) {
           true => Ok(()),
           false => Err(stop_with_callback_error()),
         }
@@ -1107,15 +1152,24 @@ impl RemoteCallbacks {
   }
 }
 
-/// The error a callback in `fetch` failed with, in place of the error libgit2 reported for that failure.
-pub(crate) fn restore_fetch_callback_failure(fetch: Option<&FetchOptions>, error: git2::Error) -> git2::Error {
-  match fetch.and_then(|x| x.callbacks.as_ref()) {
-    Some(cbs) => cbs.restore_failure(error),
-    None => error,
-  }
+/// Fetch options that only let the signal of the current task stop the fetch.
+pub(crate) fn default_fetch_options() -> git2::FetchOptions<'static> {
+  let mut callbacks = git2::RemoteCallbacks::new();
+  callbacks.apply(None, &CallbackError::default(), git2::Direction::Fetch);
+  let mut options = git2::FetchOptions::new();
+  options.remote_callbacks(callbacks);
+  options
 }
 
 impl<'a> FetchOptions {
+  /// The error a callback failed with, in place of the error libgit2 reported for that failure.
+  pub(crate) fn restore_callback_failure(&self, error: git2::Error) -> git2::Error {
+    match &self.callbacks {
+      Some(cbs) => cbs.restore_failure(error),
+      None => error,
+    }
+  }
+
   /// `repo_path` is the git directory whose config a `CredentialHelper` credential and the default redirect
   /// policy read; `None` reads the global config.
   pub(crate) fn to_git2_fetch_options(
@@ -1143,9 +1197,7 @@ impl<'a> FetchOptions {
       cred.validate()?;
       cred.install(&mut callbacks, repo_path);
     }
-    if let Some(cbs) = &self.callbacks {
-      callbacks.apply(cbs, errors);
-    }
+    callbacks.apply(self.callbacks.as_ref(), errors, git2::Direction::Fetch);
     fetch.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
       fetch.proxy_options(proxy.to_git2_proxy_options()?);
@@ -1257,9 +1309,7 @@ impl<'a> PushOptions {
       cred.validate()?;
       cred.install(&mut callbacks, Some(repo_path));
     }
-    if let Some(cbs) = &self.callbacks {
-      callbacks.apply(cbs, errors);
-    }
+    callbacks.apply(self.callbacks.as_ref(), errors, git2::Direction::Push);
     let on_reference = self.callbacks.as_ref().and_then(|x| x.push_update_reference.clone());
     let errors = errors.clone();
     callbacks.push_update_reference(move |refname, status| {
@@ -1333,10 +1383,10 @@ impl Task for FetchRemoteTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let callback_error = CallbackError::default();
+    let default_options = FetchOptions::default();
     let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
-    let mut fetch_options = fetch
-      .map(|x| x.to_git2_fetch_options(Some(&self.repo_path), &callback_error))
-      .transpose()?;
+    let fetch = fetch.unwrap_or(&default_options);
+    let mut fetch_options = fetch.to_git2_fetch_options(Some(&self.repo_path), &callback_error)?;
     let reflog_msg = match &self.options {
       Some(FetchRemoteOptions {
         reflog_msg: Some(reflog_msg),
@@ -1344,10 +1394,10 @@ impl Task for FetchRemoteTask {
       }) => Some(reflog_msg.as_str()),
       _ => None,
     };
-    let result = run(&self.remote, true, |remote| {
-      remote.fetch(&self.refspecs, fetch_options.as_mut(), reflog_msg)
+    let result = run(&self.remote, true, &callback_error, |remote| {
+      remote.fetch(&self.refspecs, Some(&mut fetch_options), reflog_msg)
     })
-    .map_err(|e| restore_fetch_callback_failure(fetch, e));
+    .map_err(|e| fetch.restore_callback_failure(e));
     callback_error.check(result)?;
     Ok(())
   }
@@ -1379,8 +1429,8 @@ impl Task for PushRemoteTask {
     let mut push_options = self
       .options
       .to_git2_push_options(&self.repo_path, &callback_error, &references)?;
-    let result = run(&self.remote, true, |remote| {
-      remote.push(&self.refspecs, Some(&mut push_options))
+    let result = run(&self.remote, true, &callback_error, |remote| {
+      stoppable(|| remote.push(&self.refspecs, Some(&mut push_options)))
     })
     .map_err(|e| self.options.restore_callback_failure(e));
     drop(push_options);
@@ -1516,11 +1566,9 @@ impl Task for GetRemoteDefaultBranchTask {
       cred.validate()?;
       cred.install(&mut callbacks, Some(&self.repo_path));
     }
-    if let Some(cbs) = user_callbacks {
-      callbacks.apply(cbs, &callback_error);
-    }
+    callbacks.apply(user_callbacks.as_ref(), &callback_error, git2::Direction::Fetch);
     let proxy = proxy.as_ref().map(ProxyOptions::to_git2_proxy_options).transpose()?;
-    let result = run(&self.remote, false, |remote| {
+    let result = run(&self.remote, false, &callback_error, |remote| {
       remote
         .connect_auth(git2::Direction::Fetch, Some(callbacks), proxy)?
         .default_branch()
@@ -1584,6 +1632,7 @@ fn lock(slot: &Mutex<RemoteSlot>) -> MutexGuard<'_, RemoteSlot> {
 fn run<T>(
   remote: &Mutex<RemoteSlot>,
   updates_refspecs: bool,
+  callback_error: &CallbackError,
   operation: impl FnOnce(&mut git2::Remote<'static>) -> std::result::Result<T, git2::Error>,
 ) -> std::result::Result<T, git2::Error> {
   let mut taken = {
@@ -1595,9 +1644,12 @@ fn run<T>(
     std::mem::replace(&mut *slot, copy)
   };
   let result = catch_unwind(AssertUnwindSafe(|| operation(&mut taken.inner)));
-  let updated = updates_refspecs && matches!(result, Ok(Ok(_)));
+  let succeeded = matches!(result, Ok(Ok(_)));
+  let updated = updates_refspecs && succeeded;
+  // libgit2 would reuse a connection that a callback interrupted, with its unread data and marked as cancelled.
+  let is_interrupted = !succeeded && callback_error.has_stopped_work();
   let mut slot = lock(remote);
-  if updated || (slot.is_copy && !taken.is_copy) {
+  if updated || (slot.is_copy && !taken.is_copy && !is_interrupted) {
     taken.is_copy = false;
     *slot = taken;
   }

@@ -1,8 +1,8 @@
-use crate::abort::{AbortSignal, AsyncTask};
+use crate::abort::{check_aborted, may_continue_checkout, stoppable, AbortSignal, AsyncTask};
 use crate::error::PullConflictCode;
 use crate::handle::Parked;
 use crate::merge::MergeOptions;
-use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
+use crate::remote::{CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
 use crate::signature::{configured_signature, SignaturePayload};
 use git2::{ErrorCode, Oid};
@@ -188,8 +188,7 @@ impl Repository {
   /// ```
   ///
   /// @param {PullOptions} [options] - Options for the pull.
-  /// @param {AbortSignal} [signal] - Abort signal. It only cancels a pull that has not started
-  /// yet; once the work has started, it runs to completion.
+  /// @param {AbortSignal} [signal] - Abort signal. A merge or rebase that has begun is finished.
   ///
   /// @returns A `PullResult`: `status` says what the pull did, `head` and `previousHead` are the
   /// commit ids of HEAD after and before it (`previousHead` is not set for an unborn branch),
@@ -489,6 +488,7 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
   };
 
   let (fetch_head, url) = fetch_upstream(repo, &upstream, fetch.as_ref())?;
+  check_aborted().map_err(git)?;
   let previous_head = head.oid();
   let result = |status: PullStatus, new_head: Oid| PullResult {
     status,
@@ -543,6 +543,8 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
       ensure_nothing_staged(repo, head_oid, &touched)?;
       ensure_can_check_out(repo, &touched)?;
       ensure_can_write_conflicts(repo, &merged)?;
+      // Stopping any later would leave the merge half done.
+      check_aborted().map_err(git)?;
       repo
         .merge(&[&their], merge_options.as_mut(), None)
         .map_err(|e| checkout_error("merge failed", repo, Some(head_oid), &touched, BTreeSet::new(), &e))?;
@@ -568,6 +570,8 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
         merge_options,
       };
       ensure_can_replay(repo, &replay, &touched)?;
+      // Stopping any later would leave the rebase half done.
+      check_aborted().map_err(git)?;
       let status = rebase(repo, &replay, &touched)?;
       let new_head = repo.refname_to_id("HEAD").map_err(git)?;
       Ok(result(status, new_head))
@@ -845,12 +849,12 @@ fn fetch_upstream(
 ) -> Result<(Oid, String)> {
   let mut remote = repo.find_remote(&upstream.remote).map_err(git)?;
   let callback_error = CallbackError::default();
-  let mut fetch_options = options
-    .map(|x| x.to_git2_fetch_options(Some(repo.path()), &callback_error))
-    .transpose()?;
+  let default_options = FetchOptions::default();
+  let options = options.unwrap_or(&default_options);
+  let mut fetch_options = options.to_git2_fetch_options(Some(repo.path()), &callback_error)?;
   let result = remote
-    .fetch(&[upstream.merge_ref.as_str()], fetch_options.as_mut(), None)
-    .map_err(|e| restore_fetch_callback_failure(options, e));
+    .fetch(&[upstream.merge_ref.as_str()], Some(&mut fetch_options), None)
+    .map_err(|e| options.restore_callback_failure(e));
   callback_error.check(result)?;
   let mut fetched = None;
   let found = repo.fetchhead_foreach(|refname, url, oid, _is_merge| {
@@ -1475,7 +1479,31 @@ fn overlaps(path: &[u8], files: &BTreeSet<Vec<u8>>) -> bool {
   files.contains(path) || contains_file || parent_directories(path).any(|x| files.contains(x))
 }
 
+/// Checks out `commit` without overwriting local changes. Also returns the files that are in its way.
+///
+/// The signal of the current task stops it only before it writes files.
+fn check_out(
+  repo: &git2::Repository,
+  commit: &git2::Commit<'_>,
+) -> (std::result::Result<(), git2::Error>, BTreeSet<Vec<u8>>) {
+  let mut blocking = BTreeSet::new();
+  let mut checkout = git2::build::CheckoutBuilder::new();
+  checkout
+    .safe()
+    .notify_on(git2::CheckoutNotificationType::CONFLICT | git2::CheckoutNotificationType::UPDATED)
+    .notify(|kind, path, _, _, _| {
+      if kind.contains(git2::CheckoutNotificationType::CONFLICT) {
+        blocking.extend(path.map(|x| x.as_os_str().as_encoded_bytes().to_vec()));
+      }
+      may_continue_checkout()
+    });
+  let result = stoppable(|| repo.checkout_tree(commit.as_object(), Some(&mut checkout)));
+  drop(checkout);
+  (result, blocking)
+}
+
 fn fast_forward(repo: &git2::Repository, head: &Head, target: Oid) -> Result<()> {
+  check_aborted().map_err(git)?;
   let commit = repo.find_commit(target).map_err(git)?;
   let target_tree = commit.tree().map_err(git)?;
   let head_tree = head
@@ -1497,17 +1525,8 @@ fn fast_forward(repo: &git2::Repository, head: &Head, target: Oid) -> Result<()>
     return Err(local_changes_error(repo, message, staged, &touched));
   }
   ensure_can_check_out(repo, &touched)?;
-  let mut blocking = BTreeSet::new();
-  let mut checkout = git2::build::CheckoutBuilder::new();
-  checkout
-    .safe()
-    .notify_on(git2::CheckoutNotificationType::CONFLICT)
-    .notify(|_, path, _, _, _| {
-      blocking.extend(path.map(|x| x.as_os_str().as_encoded_bytes().to_vec()));
-      true
-    });
-  let checked_out = repo.checkout_tree(commit.as_object(), Some(&mut checkout));
-  drop(checkout);
+  check_aborted().map_err(git)?;
+  let (checked_out, blocking) = check_out(repo, &commit);
   checked_out.map_err(|e| {
     let action = format!("cannot fast-forward to {target}");
     checkout_error(&action, repo, head.oid(), &touched, blocking, &e)
@@ -1622,6 +1641,7 @@ fn ensure_can_replay(repo: &git2::Repository, replay: &Replay, touched: &Touched
   let mut rebase = replay.start(repo, true).map_err(git)?;
   while let Some(operation) = rebase.next() {
     operation.map_err(git)?;
+    check_aborted().map_err(git)?;
     let merged = rebase.inmemory_index().map_err(git)?;
     if merged.has_conflicts() {
       return ensure_can_write_conflicts(repo, &merged);
@@ -1665,4 +1685,62 @@ fn rebase(repo: &git2::Repository, replay: &Replay, touched: &Touched) -> Result
   }
   rebase.finish(Some(&replay.signature)).map_err(in_progress)?;
   Ok(PullStatus::Rebase)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::check_out;
+  use crate::abort::AbortFlag;
+  use std::collections::BTreeSet;
+  use std::path::Path;
+
+  type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+  /// Runs `test` with a new repository, a commit that has only the file `file`, and the path of that file.
+  fn with_commit(
+    name: &str,
+    test: impl FnOnce(&git2::Repository, &git2::Commit<'_>, &Path) -> TestResult,
+  ) -> TestResult {
+    let dir = std::env::temp_dir().join(format!("es-git-{name}-{}", std::process::id()));
+    let repo = git2::Repository::init(&dir)?;
+    let mut tree = repo.treebuilder(None)?;
+    tree.insert("file", repo.blob(b"content")?, git2::FileMode::Blob.into())?;
+    let tree = repo.find_tree(tree.write()?)?;
+    let signature = git2::Signature::now("es-git", "es-git@example.com")?;
+    let commit = repo.find_commit(repo.commit(None, &signature, &signature, "message", &tree, &[])?)?;
+    test(&repo, &commit, &dir.join("file"))?;
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+  }
+
+  #[test]
+  fn an_aborted_checkout_writes_no_file() -> TestResult {
+    with_commit("aborted-checkout", |repo, commit, file| {
+      let flag = AbortFlag::default();
+      flag.set();
+
+      let (result, _) = flag.scope(|| check_out(repo, commit));
+      assert_eq!(result.map_err(|e| e.code()), Err(git2::ErrorCode::User));
+      assert!(!file.exists());
+
+      let (result, _) = AbortFlag::default().scope(|| check_out(repo, commit));
+      assert_eq!(result, Ok(()));
+      assert!(file.exists());
+      Ok(())
+    })
+  }
+
+  #[test]
+  fn a_checkout_names_the_file_in_its_way() -> TestResult {
+    with_commit("blocked-checkout", |repo, commit, file| {
+      std::fs::write(file, "local")?;
+
+      let (result, blocking) = check_out(repo, commit);
+
+      assert_eq!(result.map_err(|e| e.code()), Err(git2::ErrorCode::Conflict));
+      assert_eq!(blocking, BTreeSet::from([b"file".to_vec()]));
+      assert_eq!(std::fs::read_to_string(file)?, "local");
+      Ok(())
+    })
+  }
 }

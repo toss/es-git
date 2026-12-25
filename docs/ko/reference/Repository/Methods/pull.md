@@ -300,7 +300,7 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
     <br>
-    <p class="param-description">중단 신호예요. 아직 시작하지 않은 pull만 취소할 수 있고, 작업이 시작되면 끝까지 진행해요.</p>
+    <p class="param-description">중단 신호예요. 이미 시작한 병합이나 리베이스는 끝까지 진행돼요.</p>
   </li>
 </ul>
 

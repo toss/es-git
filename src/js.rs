@@ -1,3 +1,4 @@
+use crate::abort::{check_aborted, AbortFlag};
 use napi::bindgen_prelude::{
   CallbackContext, Env, FnArgs, FromNapiValue, Function, FunctionRef, JsObjectValue, JsValuesTupleIntoVec, Object,
   PromiseRaw, ToNapiValue, TypeName, Unknown, NAPI_AUTO_LENGTH,
@@ -31,8 +32,8 @@ where
   }
 }
 
-/// How often a thread waiting on a callback checks whether the JavaScript
-/// environment has gone away, since a call queued during teardown never runs.
+/// How often a thread waiting on a callback checks whether its task was aborted, and whether the
+/// JavaScript environment has gone away, since a call queued during teardown never runs.
 const CALLBACK_ABORT_POLL: Duration = Duration::from_millis(100);
 
 thread_local! {
@@ -89,6 +90,7 @@ pub enum AwaitedRequest<Args, T> {
   Call {
     args: Args,
     sender: mpsc::Sender<Answer<T>>,
+    abort: Option<AbortFlag>,
   },
   /// Sets the flag if JavaScript can no longer run.
   Probe { stopped: Arc<AtomicBool> },
@@ -139,7 +141,9 @@ where
       .weak::<true>()
       .build_callback(move |ctx| {
         match ctx.value {
-          AwaitedRequest::Call { args, sender } => call_and_reply(&ctx.env, &user_fn, args, sender),
+          // Nobody waits for the answer of an aborted task.
+          AwaitedRequest::Call { abort: Some(flag), .. } if flag.is_set() => {}
+          AwaitedRequest::Call { args, sender, .. } => call_and_reply(&ctx.env, &user_fn, args, sender),
           AwaitedRequest::Probe { stopped } => stopped.store(!can_run_js(&ctx.env), Ordering::Release),
         }
         Ok(())
@@ -152,14 +156,20 @@ where
 }
 
 impl<Args: Send + 'static, T: AwaitedAnswer> AwaitedCallback<Args, T> {
-  /// Call the JavaScript function and block until it answers.
+  /// Call the JavaScript function and block until it answers or the signal of the running task is aborted.
   ///
   /// Must run on a libuv worker thread executing the git operation, never on the JavaScript thread,
   /// so that blocking here leaves the JavaScript thread free to run the function and settle its promise.
   pub fn call_blocking(&self, args: Args) -> Answer<T> {
     let name = T::CALLBACK_NAME;
+    let aborted = || check_aborted().map_err(|e| e.message().to_string());
+    aborted()?;
     let (sender, receiver) = mpsc::channel::<Answer<T>>();
-    let request = AwaitedRequest::Call { args, sender };
+    let request = AwaitedRequest::Call {
+      args,
+      sender,
+      abort: AbortFlag::current(),
+    };
     let status = self.tsfn.call(request, ThreadsafeFunctionCallMode::NonBlocking);
     if status != Status::Ok {
       return Err(format!("failed to call the {name}: {status}"));
@@ -167,10 +177,18 @@ impl<Args: Send + 'static, T: AwaitedAnswer> AwaitedCallback<Args, T> {
     let stopped = Arc::new(AtomicBool::new(false));
     loop {
       match receiver.recv_timeout(CALLBACK_ABORT_POLL) {
-        Ok(answer) => return answer,
-        Err(RecvTimeoutError::Disconnected) => return Err(format!("{name} did not answer")),
+        Ok(Err(thrown)) => return Err(thrown),
+        Ok(answer) => {
+          aborted()?;
+          return answer;
+        }
+        Err(RecvTimeoutError::Disconnected) => {
+          aborted()?;
+          return Err(format!("{name} did not answer"));
+        }
         Err(RecvTimeoutError::Timeout) => {}
       }
+      aborted()?;
       let probe = AwaitedRequest::Probe {
         stopped: stopped.clone(),
       };

@@ -40,40 +40,45 @@ Calls that return a promise do their work on Node.js's thread pool, which `fs` a
 
 ## Cancelling with an AbortSignal
 
-Every function that returns a promise takes an `AbortSignal` as its last argument. **It only cancels a call that has not started its work.** Such a call does nothing, and its promise rejects:
-
-- with `signal.reason`, if the signal was already aborted when you passed it.
-- with an error named `AbortError`, if the call was waiting for a thread when you aborted.
-
-Once the work has started, aborting the signal has no effect. A fetch keeps downloading and updates its references, and its promise resolves as usual.
-
-You can pass the same signal to several calls.
-
-### Stopping a Running Fetch or Clone
-
-Throw from the `transferProgress` callback. The transfer stops and the promise rejects with the error you threw.
+Every function that returns a promise takes an `AbortSignal` as its last argument. When you abort it, the promise rejects with the signal's `reason`, which is an error named `AbortError`, or `TimeoutError` with `AbortSignal.timeout()`, unless you pass your own. You can pass the same signal to several calls.
 
 ```ts
-import { openRepository } from 'es-git';
+import { cloneRepository } from 'es-git';
 
-const repo = await openRepository('/path/to/repo');
-const remote = repo.getRemote('origin');
-const signal = AbortSignal.timeout(30_000);
-
-await remote.fetch(['main'], {
-  fetch: {
-    callbacks: {
-      transferProgress: () => signal.throwIfAborted(),
-    },
-  },
-});
+const repo = await cloneRepository('https://github.com/toss/es-git', '/path/to/clone', null, AbortSignal.timeout(30_000));
 ```
 
-The callback only runs while objects are arriving, so this does not interrupt a connection that has stalled. To stop waiting in that case, race the promise against the signal. The fetch itself continues in the background.
+- A call whose signal is already aborted, or that is still waiting for a thread, does nothing.
+- A running `cloneRepository()`, `fetch()`, `push()`, `pull()`, `Submodule.update()` or `Submodule.clone()` stops at the next message from the server or the next step of its own work. This needs no callback.
+- `defaultBranch()` stops only while it waits for one of your callbacks.
+- The other calls are short, and run to their end once started.
+
+If the work finishes before it can stop, the promise resolves as usual. If it fails for another reason, the promise rejects with that error.
+
+### What an Aborted Call Leaves Behind
+
+| Call | State |
+| --- | --- |
+| `cloneRepository()` | The new directory is removed. With `recursive`, aborting while submodules are updated leaves the cloned repository and the submodules done so far. |
+| `fetch()` | References are not updated while objects are still being downloaded. |
+| `pull()` | Your branch and files are unchanged. The remote-tracking branch may be updated. A merge or rebase that has begun is finished. |
+| `push()` | The remote is unchanged. Once all objects are sent, the push can no longer be stopped and the promise settles with its result. |
+| `Submodule.update()`, `Submodule.clone()` | Files in the submodule's directory stay. Call the same method again to continue. |
+
+### What Cannot Be Stopped
+
+libgit2 gives no chance to stop in these cases, so the promise settles only when they are over:
+
+- Resolving the host name, connecting, and waiting for a server that sends nothing.
+- Writing files in a checkout, once the list of changed files is complete.
+- Copying objects when you clone from a local path. Use a `file://` URL to be able to stop it.
+
+To stop waiting for a silent server, race the promise against the signal. The call goes on in the background and keeps its thread until the connection ends.
 
 ```ts
+const signal = AbortSignal.timeout(30_000);
 const aborted = new Promise<never>((_, reject) => {
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
 });
-await Promise.race([remote.fetch(['main']), aborted]);
+await Promise.race([remote.fetch(['main'], null, signal), aborted]);
 ```

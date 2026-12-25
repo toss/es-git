@@ -4226,8 +4226,7 @@ export declare class Repository {
    * ```
    *
    * @param {PullOptions} [options] - Options for the pull.
-   * @param {AbortSignal} [signal] - Abort signal. It only cancels a pull that has not started
-   * yet; once the work has started, it runs to completion.
+   * @param {AbortSignal} [signal] - Abort signal. A merge or rebase that has begun is finished.
    *
    * @returns A `PullResult`: `status` says what the pull did, `head` and `previousHead` are the
    * commit ids of HEAD after and before it (`previousHead` is not set for an unborn branch),
