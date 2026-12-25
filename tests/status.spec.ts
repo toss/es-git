@@ -18,7 +18,7 @@ describe('status', () => {
     index.write();
 
     const statuses = repo.statuses();
-    expect(statuses.len()).toBe(3n);
+    expect(statuses.len()).toBe(3);
     const entries = [...statuses.iter()];
     expect(entries).toHaveLength(3);
     const getEntry = (path: string) => entries.find(x => x.path() === path)!;
@@ -66,7 +66,7 @@ describe('status', () => {
     index.write();
 
     const statuses = repo.statuses();
-    expect(statuses.len()).toBe(1n);
+    expect(statuses.len()).toBe(1);
     const entries = [...statuses.iter()];
     expect(entries).toHaveLength(1);
     const getEntry = (path: string) => entries.find(x => x.path() === path)!;

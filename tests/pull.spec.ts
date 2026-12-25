@@ -229,7 +229,7 @@ describe('pull', () => {
       state: 'RebaseMerge',
       verify: async ({ local }) => {
         expect(local.index().hasConflicts()).toBe(true);
-        expect(local.openRebase().len()).toBe(1n);
+        expect(local.openRebase().len()).toBe(1);
       },
     },
   ])('$name', async ({ remote, localCommit, strategy, status, head, state, verify }, { skip }) => {

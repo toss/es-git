@@ -6,7 +6,7 @@
 
 ```ts
 class Blob {
-  size(): bigint;
+  size(): number;
 }
 ```
 
@@ -14,7 +14,7 @@ class Blob {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-type">bigint</span>
+    <span class="param-type">number</span>
     <br>
     <p class="param-description">바이트 단위의 크기를 반환해요.</p>
   </li>

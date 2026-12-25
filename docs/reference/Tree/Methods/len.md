@@ -6,7 +6,7 @@ Get the number of entries listed in this tree.
 
 ```ts
 class Tree {
-  len(): bigint;
+  len(): number;
 }
 ```
 
@@ -14,7 +14,7 @@ class Tree {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-type">bigint</span>
+    <span class="param-type">number</span>
     <br>
     <p class="param-description">The number of entries listed in this tree.</p>
   </li>

@@ -316,14 +316,14 @@ impl Statuses {
   /// @signature
   /// ```ts
   /// class Statuses {
-  ///   len(): bigint;
+  ///   len(): number;
   /// }
   /// ```
   ///
   /// @returns If there are no changes in status (according to the options given
   /// when the status list was created), this should return 0.
-  pub fn len(&self) -> usize {
-    self.inner.len()
+  pub fn len(&self) -> f64 {
+    self.inner.len() as f64
   }
 
   #[napi(catch_unwind)]

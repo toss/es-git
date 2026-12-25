@@ -85,12 +85,12 @@ impl Blob {
   /// @signature
   /// ```ts
   /// class Blob {
-  ///   size(): bigint;
+  ///   size(): number;
   /// }
   /// ```
   ///
   /// @returns Size in bytes of the contents of this blob.
-  pub fn size(&self) -> u64 {
-    self.inner.size() as u64
+  pub fn size(&self) -> f64 {
+    self.inner.size() as f64
   }
 }

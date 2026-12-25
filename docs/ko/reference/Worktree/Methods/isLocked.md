@@ -6,7 +6,7 @@
 
 ```ts
 class Worktree {
-  isLocked(): WorktreeLockStatus;
+  isLocked(): boolean;
 }
 ```
 
@@ -14,22 +14,9 @@ class Worktree {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-type">WorktreeLockStatus</span>
+    <span class="param-type">boolean</span>
     <br>
-    <p class="param-description">워크트리의 잠금 상태.</p>
-    <ul class="param-ul">
-      <li class="param-li">
-        <span class="param-name">reason</span><span class="param-type">string</span>
-        <br>
-        <p class="param-description">선택적 메시지와 함께 잠긴 워크트리. 올바른 UTF-8이 아닌 바이트는 U+FFFD로 바뀌어요.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">status</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">WorktreeLockStatusType</span>
-        <br>
-        <p class="param-description">잠금 해제된 워크트리.</p>
-        <p class="param-description">워크트리의 잠금 상태.</p>
-      </li>
-    </ul>
+    <p class="param-description">워크트리가 잠겨 있으면 <code>true</code>, 아니면 <code>false</code>를 반환해요.</p>
   </li>
 </ul>
 

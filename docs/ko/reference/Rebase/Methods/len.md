@@ -6,7 +6,7 @@
 
 ```ts
 class Rebase {
-  len(): bigint;
+  len(): number;
 }
 ```
 
@@ -14,7 +14,7 @@ class Rebase {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-type">bigint</span>
+    <span class="param-type">number</span>
     <br>
     <p class="param-description">리베이스 작업의 수예요.</p>
   </li>

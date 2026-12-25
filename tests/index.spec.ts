@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -5,7 +6,7 @@ import { type Index, type IndexEntry, type IndexOnMatchCallbackArgs, openReposit
 import { useFixture } from './fixtures';
 
 function entryPath(entry: IndexEntry): string {
-  return entry.path.toString('utf8');
+  return entry.path;
 }
 
 describe('index', () => {
@@ -25,6 +26,19 @@ describe('index', () => {
     const repo = await openRepository(p);
     const index = repo.index();
     expect([...index.entries()].map(entryPath)).toEqual(['first', 'second']);
+  });
+
+  it('exposes the path of an entry as text and as the stored bytes', async () => {
+    const p = await useFixture('empty');
+    const blob = '9c59e24b8393179a5d712de4f990178df5734d99';
+    const paths = [Buffer.from('dir/\uD55C\uAE00'), Buffer.from('x\xfe', 'latin1'), Buffer.from('x\xff', 'latin1')];
+    execFileSync('git', ['update-index', '-z', '--index-info'], {
+      cwd: p,
+      input: Buffer.concat(paths.flatMap(name => [Buffer.from(`100644 ${blob}\t`), name, Buffer.from([0])])),
+    });
+    const entries = [...(await openRepository(p)).index().entries()];
+    expect(entries.map(entry => entry.path)).toEqual(['dir/\uD55C\uAE00', 'x\uFFFD', 'x\uFFFD']);
+    expect(entries.map(entry => entry.pathBytes)).toEqual(paths);
   });
 
   it('add with path', async () => {

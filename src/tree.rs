@@ -88,13 +88,13 @@ impl Tree {
   /// @signature
   /// ```ts
   /// class Tree {
-  ///   len(): bigint;
+  ///   len(): number;
   /// }
   /// ```
   ///
   /// @returns The number of entries listed in this tree.
-  pub fn len(&self) -> usize {
-    self.inner.len()
+  pub fn len(&self) -> f64 {
+    self.inner.len() as f64
   }
 
   #[napi(catch_unwind)]

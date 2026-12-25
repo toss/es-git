@@ -43,14 +43,18 @@ pub struct IndexEntry {
   /// Bit field. `0x4000` is set by `git update-index --skip-worktree` and `0x2000` by
   /// `git add --intent-to-add`.
   pub flags_extended: u16,
-  /// The path of this index entry as a byte vector. Regardless of the
+  /// The path of this index entry. Bytes that are not valid utf-8 are replaced
+  /// with U+FFFD, so different entries can have the same `path`; use `pathBytes`
+  /// to tell them apart.
+  pub path: String,
+  /// The path of this index entry as it is stored in the index. Regardless of the
   /// current platform, the directory separator is an ASCII forward slash
   /// (`0x2F`). There are no terminating or internal NUL characters, and no
   /// trailing slashes. Most of the time, paths will be valid utf-8 — but
   /// not always. For more information on the path storage format, see
   /// [these git docs](https://github.com/git/git/blob/a08a83db2bf27f015bec9a435f6d73e223c21c5e/Documentation/technical/index-format.txt#L107-L124).
   /// Note that libgit2 will take care of handling the prefix compression mentioned there.
-  pub path: Buffer,
+  pub path_bytes: Buffer,
 }
 
 impl TryFrom<git2::IndexEntry> for IndexEntry {
@@ -73,7 +77,8 @@ impl TryFrom<git2::IndexEntry> for IndexEntry {
       id: value.id.to_string(),
       flags: value.flags,
       flags_extended: value.flags_extended,
-      path: Buffer::from(value.path),
+      path: String::from_utf8_lossy(&value.path).into_owned(),
+      path_bytes: Buffer::from(value.path),
     })
   }
 }
@@ -94,7 +99,7 @@ impl TryFrom<IndexEntry> for git2::IndexEntry {
       id: git2::Oid::from_str(&value.id)?,
       flags: value.flags,
       flags_extended: value.flags_extended,
-      path: value.path.to_vec(),
+      path: value.path_bytes.to_vec(),
     })
   }
 }

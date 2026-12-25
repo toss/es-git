@@ -140,7 +140,7 @@ describe('synchronous callbacks', () => {
     (['addAll', 'removeAll', 'updateAll'] as const).flatMap(method => indexReturns.map(row => ({ method, ...row })))
   )('Index.$method changes $changed when onMatch returns $returns', async ({ method, returns, changed, ...row }) => {
     const index = (await openWithTwoModifiedFiles()).index();
-    const list = () => new Map([...index.entries()].map(entry => [entry.path.toString(), entry.id]));
+    const list = () => new Map([...index.entries()].map(entry => [entry.path, entry.id]));
     const before = list();
     const pending = [...returns];
     const onMatch = vi.fn(() => pending.shift());
