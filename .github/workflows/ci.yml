@@ -4,84 +4,19 @@ env:
   APP_NAME: es-git
   MACOSX_DEPLOYMENT_TARGET: '10.13'
 on:
-  pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - LICENSE
-      - '**/*.gitignore'
-      - '**/*.gitattributes'
-      - justfile
-      - 'docs/**'
-      - '**/CODEOWNERS'
+  push:
+    branches:
+      - test/schannel-windows
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
-    if: '!contains(github.event.head_commit.message, ''skip ci'')'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - name: Setup node
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
-        with:
-          node-version-file: ".node-version"
-          check-latest: true
-          cache: yarn
-      - name: Install dependencies
-        run: yarn install --immutable
-      - name: Run biome check
-        run: yarn biome check
-      - name: Typecheck the generated bindings under a consumer config
-        run: yarn test:types
-  format:
-    if: '!contains(github.event.head_commit.message, ''skip ci'')'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - name: Setup node
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
-        with:
-          node-version-file: ".node-version"
-          check-latest: true
-          cache: yarn
-      - name: Install rust
-        uses: dtolnay/rust-toolchain@4be9e76fd7c4901c61fb841f559994984270fce7 # stable
-        with:
-          toolchain: stable
-          components: rustfmt
-      - name: Install taplo
-        run: cargo install taplo-cli --locked
-      - name: Install dependencies
-        run: yarn install --immutable
-      - name: Run rustfmt
-        run: cargo fmt --all --check
-      - name: Run taplo
-        run: taplo format --check
-  clippy:
-    if: '!contains(github.event.head_commit.message, ''skip ci'')'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - name: Install rust
-        uses: dtolnay/rust-toolchain@4be9e76fd7c4901c61fb841f559994984270fce7 # stable
-        with:
-          toolchain: "1.91.0"
-          components: clippy
-      - name: Run clippy
-        run: cargo clippy
   build:
     if: '!contains(github.event.head_commit.message, ''skip ci'')'
     strategy:
       fail-fast: false
       matrix:
         settings:
-          - host: macos-15-intel
-            target: x86_64-apple-darwin
-            build: yarn build --target x86_64-apple-darwin
-          - host: macos-latest
-            target: aarch64-apple-darwin
-            build: yarn build --target aarch64-apple-darwin
           # Pinned: windows-latest now means Windows Server 2025 with Visual Studio 2026, and the
           # cmake crate cannot work out a generator for it, so libz-sys fails to build. Support
           # exists on cmake-rs master but is not in a published version yet. Move back to
@@ -92,24 +27,6 @@ jobs:
           - host: windows-2022
             target: aarch64-pc-windows-msvc
             build: yarn build --target aarch64-pc-windows-msvc
-          - host: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            build: yarn build --target x86_64-unknown-linux-gnu --use-napi-cross
-          - host: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            build: yarn build --target x86_64-unknown-linux-musl -x
-          - host: ubuntu-22.04
-            target: aarch64-unknown-linux-gnu
-            build: yarn build --target aarch64-unknown-linux-gnu --use-napi-cross
-          - host: ubuntu-latest
-            target: aarch64-unknown-linux-musl
-            build: yarn build --target aarch64-unknown-linux-musl -x
-          - host: ubuntu-latest
-            target: aarch64-linux-android
-            build: yarn build --target aarch64-linux-android
-          - host: ubuntu-latest
-            target: armv7-linux-androideabi
-            build: yarn build --target armv7-linux-androideabi
     name: build (${{ matrix.settings.target }})
     runs-on: ${{ matrix.settings.host }}
     steps:
@@ -125,87 +42,21 @@ jobs:
         with:
           toolchain: 1.91.0
           targets: ${{ matrix.settings.target }}
-      - name: Cache cargo
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            .cargo-cache
-            target/
-          key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}
-      - name: Setup zig
-        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # 2.2.1
-        if: ${{ contains(matrix.settings.target, 'musl') }}
-        with:
-          version: 0.14.1
-      - name: Install cargo-zigbuild
-        uses: taiki-e/install-action@288875dd3d64326724fa6d9593062d9f8ba0b131 # 2.67.30
-        if: ${{ contains(matrix.settings.target, 'musl') }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          tool: cargo-zigbuild
       - name: Install dependencies
         run: yarn install --immutable
+      - name: Switch libgit2 to Schannel
+        run: node .github/scripts/schannel-patch.mjs
       - name: Build
         run: ${{ matrix.settings.build }}
         shell: bash
-      - name: Check generated bindings are up to date
-        if: ${{ matrix.settings.target == 'aarch64-apple-darwin' }}
-        run: |
-          if ! git diff --exit-code -- index.js index.d.ts; then
-            echo "::error::index.js / index.d.ts are out of date. Run \`yarn build\` and commit the result."
-            exit 1
-          fi
-        shell: bash
+      - name: Verify the HTTPS backend
+        run: node .github/scripts/schannel-verify.mjs ${{ matrix.settings.target }}
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bindings-${{ matrix.settings.target }}
           path: ${{ env.APP_NAME }}.*.node
           if-no-files-found: error
-  test-macos-binding:
-    name: test-macos (${{ matrix.settings.target }}), node@${{ matrix.node }})
-    needs:
-      - build
-    strategy:
-      fail-fast: false
-      matrix:
-        settings:
-          - host: macos-15-intel
-            target: "x86_64-apple-darwin"
-            architecture: "x64"
-          - host: macos-latest
-            target: "aarch64-apple-darwin"
-            architecture: "arm64"
-        node:
-          - '20'
-          - '24'
-          - '26'
-    runs-on: ${{ matrix.settings.host }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - name: Setup node
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
-        with:
-          node-version: ${{ matrix.node }}
-          check-latest: true
-          cache: yarn
-          architecture: ${{ matrix.settings.architecture }}
-      - name: Install dependencies
-        run: yarn install --immutable
-      - name: Download artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: bindings-${{ matrix.settings.target }}
-          path: .
-      - name: List packages
-        run: ls -R .
-        shell: bash
-      - name: Test bindings
-        run: yarn vitest run
   test-windows-binding:
     name: test-windows (${{ matrix.settings.target }}), node@${{ matrix.node }})
     needs:
@@ -225,6 +76,7 @@ jobs:
           - '24'
           - '26'
     runs-on: ${{ matrix.settings.host }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Setup node
@@ -246,76 +98,3 @@ jobs:
         shell: bash
       - name: Test bindings
         run: yarn vitest run
-  test-linux-binding:
-    name: test-linux-binding (${{ matrix.target }}, node@${{ matrix.node }})
-    needs:
-      - build
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - x86_64-unknown-linux-gnu
-          - x86_64-unknown-linux-musl
-          - aarch64-unknown-linux-gnu
-          - aarch64-unknown-linux-musl
-        node:
-          - "20"
-          - "24"
-          - "26"
-    runs-on: ${{ contains(matrix.target, 'aarch64') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - name: Setup node
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
-        with:
-          node-version: ${{ matrix.node }}
-          check-latest: true
-          cache: yarn
-      - name: Output docker params
-        id: docker
-        run: |
-          node -e "
-            if ('${{ matrix.target }}'.startsWith('aarch64')) {
-              console.log('PLATFORM=linux/arm64')
-            } else if ('${{ matrix.target }}'.startsWith('armv7')) {
-              console.log('PLATFORM=linux/arm/v7')
-            } else {
-              console.log('PLATFORM=linux/amd64')
-            }
-          " >> $GITHUB_OUTPUT
-          node -e "
-            if ('${{ matrix.target }}'.endsWith('-musl')) {
-              console.log('IMAGE=node:${{ matrix.node }}-alpine')
-            } else {
-              console.log('IMAGE=node:${{ matrix.node }}-slim')
-            }
-          " >> $GITHUB_OUTPUT
-      - name: Install dependencies
-        run: |
-          yarn config set --json supportedArchitectures.cpu '["current", "arm64", "x64", "arm"]'
-          yarn config set --json supportedArchitectures.libc '["current", "musl", "gnu"]'
-          yarn install
-      - name: Download artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: bindings-${{ matrix.target }}
-          path: .
-      - name: List packages
-        run: ls -R .
-        shell: bash
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
-        if: ${{ contains(matrix.target, 'armv7') }}
-        with:
-          platforms: all
-      - run: docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
-        if: ${{ contains(matrix.target, 'armv7') }}
-      - name: Test bindings
-        uses: addnab/docker-run-action@4f65fabd2431ebc8d299f8e5a018d79a769ae185 # v3
-        with:
-          image: ${{ steps.docker.outputs.IMAGE }}
-          options: '-v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }} --platform ${{ steps.docker.outputs.PLATFORM }}'
-          run: |
-            npm install -g corepack
-            yarn install
-            yarn vitest run
