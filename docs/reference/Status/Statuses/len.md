@@ -6,7 +6,7 @@ Gets the count of status entries in this list.
 
 ```ts
 class Statuses {
-  len(): number;
+  len(): bigint;
 }
 ```
 

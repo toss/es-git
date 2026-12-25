@@ -48,6 +48,14 @@ describe('tag', () => {
     ]);
   });
 
+  it('foreach tags stops when the callback does not return a boolean', async () => {
+    const p = await useFixture('tag');
+    const repo = await openRepository(p);
+    const foreach = vi.fn().mockReturnValue(undefined);
+    repo.tagForeach(foreach);
+    expect(foreach).toHaveBeenCalledTimes(1);
+  });
+
   it('get tag', async () => {
     const p = await useFixture('tag');
     const repo = await openRepository(p);

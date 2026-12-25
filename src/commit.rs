@@ -10,6 +10,12 @@ use std::ops::Deref;
 
 #[napi(object)]
 pub struct CommitOptions {
+  /// Full name of the reference to move to the new commit, such as `HEAD` or
+  /// `refs/heads/main`. `HEAD` moves the current branch. The reference is created
+  /// if it does not exist; if it does, `parents[0]` must be its current commit.
+  ///
+  /// If omitted, no reference moves: the commit is written, but no branch contains
+  /// it, and `git gc` can eventually delete it.
   pub update_ref: Option<String>,
   /// Author identity (name, email and time).
   ///
@@ -21,6 +27,11 @@ pub struct CommitOptions {
   /// If not provided, the default signature of the repository will be used.
   /// If there is no default signature set for the repository, an error will occur.
   pub committer: Option<SignaturePayload>,
+  /// Parent commit IDs, first parent first. IDs can be abbreviated; branch names
+  /// are not accepted.
+  ///
+  /// If omitted, the commit has no parents (a root commit). The current `HEAD` is
+  /// never used as a default.
   pub parents: Option<Vec<String>>,
   /// ASCII-armored signature over the exact UTF-8 commit content. It is not verified.
   ///
@@ -53,12 +64,10 @@ pub struct CommitCreateBufferOptions {
 #[napi(object)]
 #[derive(Default)]
 pub struct AmendOptions {
-  /// If not NULL, name of the reference that will be updated to point to this commit.
-  /// If the reference is not direct, it will be resolved to a direct reference.
-  /// Use "HEAD" to update the HEAD of the current branch and make it point to this commit.
+  /// Name of the reference to move to the new commit, such as `HEAD` for the current
+  /// branch. It must already exist, and the commit being amended must be its tip.
   ///
-  /// If the reference doesn't exist yet, it will be created.
-  /// If it does exist, the first parent must be the tip of this branch.
+  /// If omitted, no reference moves: the current branch keeps the old commit.
   pub update_ref: Option<String>,
   /// Signature for author.
   pub author: Option<SignaturePayload>,

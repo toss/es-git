@@ -4,6 +4,8 @@
 
 출력은 `git diff`를 따릅니다. `Patch`와 `PatchId` 포맷에서는 각 본문 줄 앞에 origin이 붙어요. 추가 줄은 `+`, 삭제 줄은 `-`, 컨텍스트 줄은 공백 한 칸이에요. 파일 헤더, hunk 헤더(`@@ ... @@`), binary 안내, `\ No newline at end of file` 마커는 그대로 출력돼요.
 
+Latin-1이나 Shift-JIS 파일의 내용처럼 올바른 UTF-8이 아닌 바이트는 U+FFFD로 바뀌어요. 빠지는 줄은 없지만 원래 바이트는 사라지기 때문에, 이런 패치는 적용되지 않을 수 있어요.
+
 ## 시그니처
 
 ```ts
@@ -39,7 +41,17 @@ class Diff {
   </li>
 </ul>
 
-### 예제
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">diff를 생성할 수 없으면 에러를 발생시켜요. 예를 들어 diff를 만든 뒤에 파일이 바뀌거나 삭제된 경우예요.</p>
+  </li>
+</ul>
+
+## 예제
 
 ```ts
 const diff = repo.diffIndexToWorkdir();

@@ -192,6 +192,45 @@ B
 `);
   });
 
+  it.each([
+    {
+      name: 'latin-1',
+      content: Buffer.from('ok\ncaf\xe9 cr\xe8me\nend\n', 'latin1'),
+      expected: '@@ -1 +1,3 @@\n-A\n+ok\n+caf\uFFFD cr\uFFFDme\n+end\n',
+    },
+    {
+      name: 'shift-jis',
+      content: Buffer.from([0x82, 0xa0, 0x82, 0xa2, 0x0a]),
+      expected: '@@ -1 +1 @@\n-A\n+\uFFFD\uFFFD\uFFFD\uFFFD\n',
+    },
+    {
+      name: 'valid multi-byte characters next to an invalid byte',
+      content: Buffer.concat([Buffer.from('한글'), Buffer.from([0xff]), Buffer.from('あ🙂\n')]),
+      expected: '@@ -1 +1 @@\n-A\n+한글\uFFFDあ🙂\n',
+    },
+    {
+      name: 'character cut off at the end of a file without a newline',
+      content: Buffer.from([0x61, 0xe3, 0x81]),
+      expected: '@@ -1 +1 @@\n-A\n+a\uFFFD\n\\ No newline at end of file\n',
+    },
+  ])('print keeps lines that are not valid utf-8: $name', async ({ content, expected }) => {
+    const p = await useFixture('diff');
+    const repo = await openRepository(p);
+    await fs.writeFile(path.join(p, 'A'), content);
+    const output = repo.diffIndexToWorkdir().print();
+    expect(output.slice(output.indexOf('@@'))).toEqual(expected);
+  });
+
+  it('print throws when file content can no longer be read', async () => {
+    const p = await useFixture('diff');
+    const repo = await openRepository(p);
+    await fs.writeFile(path.join(p, 'A'), 'A modified');
+    await fs.writeFile(path.join(p, 'B'), 'B modified');
+    const diff = repo.diffIndexToWorkdir();
+    await fs.rm(path.join(p, 'B'));
+    expect(() => diff.print()).toThrow(/libgit2 error/);
+  });
+
   it('find renamed diff delta', async () => {
     const p = await useFixture('diff');
     const repo = await openRepository(p);

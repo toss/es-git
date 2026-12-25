@@ -21,6 +21,6 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-name">value</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
     <br>
-    <p class="param-description">구성 항목의 값.</p>
+    <p class="param-description">구성 항목의 값. 소수점 아래는 버려요. 32비트 범위를 벗어난 값은 에러 없이 다른 값으로 저장되니 <code>setI64</code>를 쓰세요.</p>
   </li>
 </ul>

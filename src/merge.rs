@@ -432,7 +432,7 @@ impl Repository {
     let inner = self
       .inner
       .merge_commits(&our_commit.inner, &their_commit.inner, opts.as_ref())?;
-    Ok(Index { inner })
+    Ok(Index { inner, _repo: None })
   }
 
   #[napi]
@@ -470,7 +470,7 @@ impl Repository {
     let inner = self
       .inner
       .merge_trees(&ancestor_tree.inner, &our_tree.inner, &their_tree.inner, opts.as_ref())?;
-    Ok(Index { inner })
+    Ok(Index { inner, _repo: None })
   }
 
   #[napi]

@@ -4,6 +4,8 @@ Iterate over a diff generating formatted text output.
 
 The output follows `git diff`. For the `Patch` and `PatchId` formats, each content line is prefixed with its origin: `+` for an added line, `-` for a deleted line and a single space for a context line. File headers, hunk headers (`@@ ... @@`), binary notices and `\ No newline at end of file` markers are emitted as-is.
 
+Bytes that are not valid UTF-8, such as the contents of a Latin-1 or Shift-JIS file, are replaced with U+FFFD. No line is dropped, but the original bytes are lost, so such a patch may not apply.
+
 ## Signature
 
 ```ts
@@ -39,7 +41,17 @@ class Diff {
   </li>
 </ul>
 
-### Examples
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">If the diff cannot be generated, for example because a file changed or was removed after the diff was created.</p>
+  </li>
+</ul>
+
+## Examples
 
 ```ts
 const diff = repo.diffIndexToWorkdir();

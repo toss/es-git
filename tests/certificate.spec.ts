@@ -22,8 +22,8 @@ describe.skipIf(ssh == null)('certificate check callback over SSH (needs sshd an
     expect(certificateCheck).toHaveBeenCalledTimes(1);
     const { host, certificate } = certificateCheck.mock.calls[0]![0];
     expect(host).toEqual('127.0.0.1');
-    expect(certificate).toMatchObject({ type: 'hostkey', hostkeyType: 'ed25519' });
-    const sha256 = certificate.type === 'hostkey' ? certificate.sha256 : undefined;
+    expect(certificate).toMatchObject({ type: 'HostKey', hostKeyType: 'Ed25519' });
+    const sha256 = certificate.type === 'HostKey' ? certificate.sha256 : undefined;
     expect(
       Buffer.from(sha256 ?? [])
         .toString('base64')
@@ -90,8 +90,8 @@ describe.skipIf(tls == null)('certificate check callback (needs openssl and git 
     expect(certificateCheck).toHaveBeenCalled();
     const { host, certificate } = certificateCheck.mock.calls[0]![0];
     expect(host).toEqual('127.0.0.1');
-    expect(certificate.type).toEqual('x509');
-    const data = certificate.type === 'x509' ? certificate.data : new Uint8Array();
+    expect(certificate.type).toEqual('X509');
+    const data = certificate.type === 'X509' ? certificate.data : new Uint8Array();
     const fingerprint = new X509Certificate(tls!.cert).fingerprint256.replaceAll(':', '').toLowerCase();
     expect(createHash('sha256').update(data).digest('hex')).toEqual(fingerprint);
   });

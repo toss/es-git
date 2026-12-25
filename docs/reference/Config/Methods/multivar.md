@@ -21,7 +21,7 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-name">regexp</span><span class="param-type">string | null</span>
     <br>
-    <p class="param-description">If <code>regexp</code> is provided, then the iterator will only iterate over all values which match the pattern. The regular expression is applied case-sensitively on the normalized form of the variable name: the section and variable parts are lower-cased. The subsection is left unchanged.</p>
+    <p class="param-description">If <code>regexp</code> is provided, then the iterator will only iterate over all values which match the pattern. The regular expression is applied case-sensitively on the value.</p>
   </li>
 </ul>
 

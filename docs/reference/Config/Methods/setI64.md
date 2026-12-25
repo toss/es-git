@@ -22,6 +22,6 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-name">value</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
     <br>
-    <p class="param-description">The value of config entry.</p>
+    <p class="param-description">The value of config entry. A fraction is dropped, and <code>NaN</code> and <code>Infinity</code> are stored as 0. Use <code>setString</code> for integers beyond <code>Number.MAX_SAFE_INTEGER</code>.</p>
   </li>
 </ul>
