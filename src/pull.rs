@@ -608,7 +608,8 @@ fn find_fork_point(repo: &git2::Repository, tracking: &str, head: Oid) -> Result
   }
 }
 
-/// The fetched commit and the URL that `FETCH_HEAD` records for it, which has no username or password.
+/// The fetched commit and the URL that `FETCH_HEAD` records for it, which leaves out the credentials of an
+/// `https://` URL.
 fn fetch_upstream(
   repo: &git2::Repository,
   upstream: &Upstream,
@@ -641,8 +642,8 @@ fn fetch_upstream(
       upstream.merge_ref, upstream.remote
     ))
   })?;
-  let url = String::from_utf8(url)
-    .map_err(|_| pull_error(format!("the URL of '{}' is not valid utf-8", upstream.remote)))?;
+  let url =
+    String::from_utf8(url).map_err(|_| pull_error(format!("the URL of '{}' is not valid utf-8", upstream.remote)))?;
   Ok((fetched, url))
 }
 
