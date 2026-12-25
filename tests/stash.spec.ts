@@ -296,4 +296,22 @@ describe('stash', () => {
     const stashList = repo.stashList();
     expect(stashList.get(999)).toBeNull();
   });
+
+  it('replaces invalid utf8 in stash messages', async () => {
+    const p = await useFixture('commits');
+    const repo = await openRepository(p);
+    for (const message of ['older', 'a?b']) {
+      await fs.writeFile(path.join(p, 'second'), message);
+      repo.stashSave({ stasher: signature, message });
+    }
+    const reflog = path.join(p, '.git', 'logs', 'refs', 'stash');
+    const content = await fs.readFile(reflog, 'latin1');
+    await fs.writeFile(reflog, Buffer.from(content.replace('a?b', 'a\xffb'), 'latin1'));
+
+    const entries = [...repo.stashList().iter()].map(stash => [stash.index(), stash.message()]);
+    expect(entries).toEqual([
+      [0, 'On main: a\uFFFDb'],
+      [1, 'On main: older'],
+    ]);
+  });
 });

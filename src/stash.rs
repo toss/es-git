@@ -191,7 +191,8 @@ impl StashEntry {
   /// }
   /// ```
   ///
-  /// @returns {string | null} The stash message, or null if not available.
+  /// @returns {string | null} The stash message, or null if not available. Bytes that are not valid
+  /// utf8 are replaced with U+FFFD.
   ///
   /// @example
   /// ```ts
@@ -609,15 +610,22 @@ impl Repository {
   /// ```
   pub fn stash_list(&self, this: Reference<Repository>, env: Env) -> crate::Result<StashList> {
     let inner = this.share_with(env, move |repo| {
-      let mut entries = Vec::new();
-      repo
-        .inner
-        .stash_foreach(|index, message, oid| {
-          let message_str = Some(message.to_string());
-          entries.push((index, *oid, message_str));
-          true
+      // `git2::Repository::stash_foreach` panics on a message that is not valid utf8. The stash list
+      // is the reflog of `refs/stash`.
+      match repo.inner.find_reference("refs/stash") {
+        Ok(_) => {}
+        Err(e) if e.code() == git2::ErrorCode::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(crate::Error::from(e).into()),
+      }
+      let reflog = repo.inner.reflog("refs/stash").map_err(crate::Error::from)?;
+      let entries = reflog
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+          let message = entry.message_bytes().map(|x| String::from_utf8_lossy(x).into_owned());
+          (index, entry.id_new(), message)
         })
-        .map_err(crate::Error::from)?;
+        .collect();
       Ok(entries)
     })?;
     Ok(StashList { inner })

@@ -21,7 +21,7 @@ class Worktree {
       <li class="param-li">
         <span class="param-name">reason</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">선택적 메시지와 함께 잠긴 워크트리.</p>
+        <p class="param-description">선택적 메시지와 함께 잠긴 워크트리. 올바른 UTF-8이 아닌 바이트는 U+FFFD로 바뀌어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">status</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">WorktreeLockStatusType</span>
