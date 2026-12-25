@@ -6544,6 +6544,8 @@ export declare class Submodule {
    * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
    * `username` for `Username`),
    * even if the remote does not require authentication. Throws an error if the update fails.
+   * The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
+   * differs from the one to check out. `options.checkout.force` overwrites such files.
    */
   update(init?: boolean | undefined | null, options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
@@ -6570,6 +6572,8 @@ export declare class Submodule {
    * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
    * `username` for `Username`),
    * even if the remote does not require authentication. Throws an error if the clone fails.
+   * The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
+   * differs from the one to check out. `options.checkout.force` overwrites such files.
    */
   clone(options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
 }

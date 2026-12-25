@@ -2,12 +2,13 @@ use crate::abort::{AbortSignal, AsyncTask};
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
+use crate::submodule::update_submodule;
 use crate::util;
 use crate::util::reject_nul;
 use crate::worktree::Worktree;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[napi(string_enum)]
 /// Available states are `Clean`, `Merge`, `Revert`, `RevertSequence`, `CherryPick`,
@@ -568,7 +569,7 @@ impl Repository {
 fn update_submodules(repo: &git2::Repository) -> crate::Result<()> {
   fn add_subrepos(repo: &git2::Repository, list: &mut Vec<git2::Repository>) -> crate::Result<()> {
     for mut subm in crate::submodule_list::submodules(repo)? {
-      subm.update(true, None)?;
+      update_submodule(repo, &mut subm, true, None)?;
       list.push(subm.open()?);
     }
     Ok(())
@@ -764,7 +765,7 @@ pub fn discover_repository(path: String, signal: Option<AbortSignal>) -> AsyncTa
 
 pub struct CloneRepositoryTask {
   url: String,
-  path: String,
+  path: std::io::Result<PathBuf>,
   options: Option<RepositoryCloneOptions>,
 }
 
@@ -774,6 +775,7 @@ impl Task for CloneRepositoryTask {
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
+    let path = self.path.as_ref().map_err(|e| Error::from_reason(e.to_string()))?;
     let mut builder = git2::build::RepoBuilder::new();
     let mut recursive = false;
     let callback_error = CallbackError::default();
@@ -793,7 +795,7 @@ impl Task for CloneRepositoryTask {
       }
     }
     let result = builder
-      .clone(&self.url, Path::new(&self.path))
+      .clone(&self.url, path)
       .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e));
     let inner = callback_error.check(result)?;
     if recursive {
@@ -907,6 +909,8 @@ pub fn clone_repository(
   options: Option<RepositoryCloneOptions>,
   signal: Option<AbortSignal>,
 ) -> AsyncTask<CloneRepositoryTask> {
+  // libgit2 deletes this path again when the clone fails, and the working directory can change before that.
+  let path = std::path::absolute(path);
   AsyncTask::with_optional_signal(CloneRepositoryTask { url, path, options }, signal)
 }
 

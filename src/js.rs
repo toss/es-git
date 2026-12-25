@@ -193,8 +193,8 @@ impl<Args: Send + 'static, T: AwaitedAnswer> AwaitedCallback<Args, T> {
 /// a new `Error`. So the function is wrapped to rethrow anything that is not an
 /// `Error` as an `Error` whose message is the value as a string and whose
 /// `cause` is the value; an `Error` passes through unchanged. A value whose chain
-/// of `cause` never ends or has a getter becomes an `Error` with the same message
-/// and no `cause`.
+/// of `cause` never ends or changes between reads becomes an `Error` with the
+/// same message and no `cause`.
 pub struct WaitableCallback<Args: 'static + JsValuesTupleIntoVec> {
   callback: JsCallback<Args>,
   exiting: Arc<AtomicBool>,
