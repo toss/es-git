@@ -152,6 +152,9 @@ impl Repository {
         git2_merge_options.as_ref(),
       )
       .map_err(crate::Error::from)?;
-    Ok(Index { inner: git2_index })
+    Ok(Index {
+      inner: git2_index,
+      _repo: None,
+    })
   }
 }

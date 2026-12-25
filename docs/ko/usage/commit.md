@@ -10,6 +10,10 @@ const repo = await openRepository('.');
  
 await fs.writeFile('README.md', 'Hello World!', 'utf8');
 
+const index = repo.index();
+index.addPath('README.md');
+index.write();
+
 const treeOid = index.writeTree();
 const tree = repo.getTree(treeOid);
 
@@ -24,6 +28,13 @@ const oid = repo.commit(tree, 'added new file', {
 const commit = repo.getCommit(oid);
 console.log(commit.summary()); // "added new file"
 ```
+
+`updateRef`와 `parents`에는 기본값이 없어요.
+
+- `updateRef`를 빼면 커밋은 저장되지만 브랜치는 움직이지 않아요. `HEAD`도 그대로예요.
+- `parents`를 빼면 이전 기록이 없는 루트 커밋이 돼요. 이미 커밋이 있는 브랜치에서 `updateRef: 'HEAD'`와 함께 쓰면 에러가 나요.
+
+인덱스에서 바꾼 내용은 `write()`를 호출하기 전까지 메모리에만 있어요. 호출하지 않아도 커밋은 제대로 만들어지지만, `git status`에는 커밋한 파일이 바뀐 것으로 나와요.
 
 `git add *` 명령어처럼 Staging Area에 전체 파일을 Stage하고 싶다면, [`addAll()`](../reference/Index/Methods/addAll.md)를 사용할 수 있어요.
 

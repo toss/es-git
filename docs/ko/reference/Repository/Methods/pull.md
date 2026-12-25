@@ -45,6 +45,11 @@ class Repository {
             <br>
             <ul class="param-ul">
               <li class="param-li">
+                <span class="param-name">certificateCheck</span><span class="param-type">(args: CertificateCheckArgs) =&gt; boolean | Promise&lt;boolean | null | undefined&gt; | null | undefined</span>
+                <br>
+                <p class="param-description">원격 저장소가 제시한 인증서(HTTPS)나 호스트 키(SSH)를 신뢰할지 정해요.  연결마다 한 번, 원격 저장소의 <code>host</code>와 <code>certificate</code>를 받아 호출돼요. <code>true</code>를 반환(또는 resolve)하면 받아들이고, <code>false</code>를 반환하면 거부하고 작업이 실패해요. <code>undefined</code>를 반환하면 libgit2의 기본 검증에 맡겨요. 예외를 던지거나 reject하면 그 이유로 작업이 실패해요.  이 콜백이 없으면 libgit2가 시스템 신뢰 저장소(HTTPS)나 <code>known_hosts</code>(SSH)로 검증해요. <code>true</code>를 반환하면 그 연결의 검증을 건너뛰므로, 고정해 둔 지문처럼 직접 확인한 인증서에만 반환하세요. 콜백은 libgit2의 검증 결과를 받지 않아요. 그 결과를 따르려면 <code>undefined</code>를 반환하세요.  작업은 <code>credential</code> 콜백과 같은 방식으로 이 콜백의 응답을 기다려요.</p>
+              </li>
+              <li class="param-li">
                 <span class="param-name">packProgress</span><span class="param-type">(stage: PackBuilderStage, current: number, total: number) =&gt; void</span>
                 <br>
                 <p class="param-description">팩 빌드 중 진행 정보를 전달하기 위해 호출할 함수예요. 이 함수는 팩 빌드 작업과 인라인으로 호출되므로 성능에 영향을 줄 수 있어요.</p>
@@ -82,54 +87,77 @@ class Repository {
             </ul>
           </li>
           <li class="param-li">
-            <span class="param-name">credential</span><span class="param-type">Credential</span>
+            <span class="param-name">credential</span><span class="param-type">Credential | ((args: CredentialCallbackArgs) =&gt; Credential | Promise&lt;Credential | null | undefined&gt; | null | undefined)</span>
             <br>
-            <p class="param-description">libgit2에서 git 자격 증명을 나타내는 인터페이스</p>
+            <p class="param-description">인증에 사용할 credential, 또는 credential을 반환하는 함수예요.  함수는 리모트가 인증을 요청할 때만 호출되고, 리모트 URL, URL에 들어 있는 사용자 이름, 리모트가 허용하는 credential 유형을 받아요. credential을 바로 반환하거나 Promise로 반환할 수 있어요. 리모트가 credential을 거부하면 다시 호출돼요. <code>null</code>/<code>undefined</code>를 반환하거나 에러를 던지면 인증을 포기하고, 작업은 그 이유와 함께 실패해요. 한 작업에서 10번 호출된 뒤에는 작업이 실패해요.  작업은 함수의 응답을 기다리므로, 완료되지 않는 Promise를 반환하면 작업도 끝나지 않아요. 기다리는 동안 libuv 스레드 풀의 스레드 하나를 점유하므로, 기다리는 작업으로 스레드 풀이 가득 찰 수 있는 상황에서는 함수 안에서 다른 스레드 풀 작업(예: <code>fs.promises</code>)을 기다리지 마세요.</p>
+            <p class="param-description">libgit2에서 Git 인증 정보를 나타내는 인터페이스예요.<br><br><code>SSHKeyFromPath</code>에는 <code>privateKeyPath</code>, <code>SSHKey</code>에는 <code>privateKey</code>, <code>Plain</code>에는 <code>password</code>, <code>Username</code>에는 <code>username</code>이 필요해요. 빈 비밀번호도 허용해요. 다른 유형에서 사용자 이름의 기본값은 <code>&quot;git&quot;</code>이고, <code>CredentialHelper</code>는 URL에 들어 있는 사용자 이름을 사용해요. 공개 키와 패스프레이즈는 선택 사항이에요.<br><br>인증 정보는 연결 전에 검증하며, 인증이 필요 없는 공개 또는 로컬 리모트에도 적용돼요. 인증이 필요하지 않으면 <code>credential</code>을 생략하세요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">customHeaders</span><span class="param-type">string[]</span>
             <br>
-            <p class="param-description">이 fetch 작업에 추가 헤더 설정</p>
+            <p class="param-description">이 fetch 작업에 추가할 HTTP 헤더 목록이에요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">depth</span><span class="param-type">number</span>
             <br>
-            <p class="param-description">fetch 깊이 설정. 0 이하 값은 모든 항목을 가져오라는 의미로 해석돼요(사실상 깊이 제한을 선언하지 않은 것과 같아요).</p>
+            <p class="param-description">
+              가져올 커밋의 깊이를 설정해요.  
+              0 이하의 값이면 모든 커밋을 가져와요(제한 없음).
+            </p>
           </li>
           <li class="param-li">
             <span class="param-name">downloadTags</span><span class="param-type">AutotagOption</span>
             <br>
-            <p class="param-description">리모트의 태그에 대해 어떻게 동작할지 설정해요(예: 다운로드 중인 개체에 대한 태그를 자동으로 다운로드하거나, 모두 다운로드). 기본값은 태그 자동 추적이에요.</p>
-            <p class="param-description">- <code>Unspecified</code> : 리모트 구성의 설정을 사용<br>- <code>Auto</code> : 이미 다운로드 중인 개체를 가리키는 태그를 서버에 요청<br>- <code>None</code> : refspec을 넘어서는 어떤 태그도 요청하지 않음<br>- <code>All</code> : 모든 태그를 요청</p>
+            <p class="param-description">태그 다운로드 방식을 설정해요.</p>
+            <p class="param-description">
+              - <code>Unspecified</code> : 리모트 설정을 따름<br>
+              - <code>Auto</code> : 다운로드하는 개체에 연결된 태그만 가져옴 (기본값)<br>
+              - <code>None</code> : refspec에서 지정된 태그 외에는 가져오지 않음<br>
+              - <code>All</code> : 모든 태그를 가져옴
+            </p>
           </li>
           <li class="param-li">
             <span class="param-name">followRedirects</span><span class="param-type">RemoteRedirect</span>
             <br>
-            <p class="param-description">리모트 리디렉션 설정(다른 호스트로의 리디렉션 허용 여부) 설정. 기본적으로 git은 초기 요청(<code>/info/refs</code>)에서는 리디렉션을 따르지만 이후 요청에서는 따르지 않아요.</p>
-            <p class="param-description">- <code>None</code> : fetch 또는 push의 어떤 단계에서도 오프사이트 리디렉션을 따르지 않음<br>- <code>Initial</code> : 초기 요청에서만 오프사이트 리디렉션을 허용. 기본값<br>- <code>All</code> : fetch 또는 push의 모든 단계에서 리디렉션을 허용</p>
+            <p class="param-description">리모트 리디렉션(다른 URL로 이동) 허용 여부를 설정해요.</p>
+            <p class="param-description">
+              - <code>None</code> : 어떤 경우에도 리디렉션을 따르지 않음<br>
+              - <code>Initial</code> : 초기 요청(<code>/info/refs</code>)에서만 리디렉션 허용 (기본값)<br>
+              - <code>All</code> : 모든 요청에서 리디렉션 허용
+            </p>
           </li>
           <li class="param-li">
             <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
             <br>
-            <p class="param-description">fetch 작업에 사용할 프록시 옵션 설정</p>
+            <p class="param-description">fetch 작업에서 사용할 프록시 설정이에요.</p>
             <ul class="param-ul">
               <li class="param-li">
                 <span class="param-name">auto</span><span class="param-type">boolean</span>
                 <br>
-                <p class="param-description">git 구성에서 프록시를 자동 감지하려고 시도해요. 이전에 지정된 <code>url</code>을 덮어써요.</p>
+                <p class="param-description">
+                  Git 설정에서 자동으로 프록시를 감지할지 여부를 설정해요.  
+                  이 옵션을 사용하면 <code>url</code> 설정을 덮어써요.
+                </p>
               </li>
               <li class="param-li">
                 <span class="param-name">url</span><span class="param-type">string</span>
                 <br>
-                <p class="param-description">사용할 프록시의 정확한 URL 지정. 이전에 지정된 <code>auto</code>를 덮어써요.</p>
+                <p class="param-description">
+                  사용할 프록시의 URL을 명시적으로 지정해요.  
+                  이 옵션을 사용하면 <code>auto</code> 설정을 덮어써요.
+                </p>
               </li>
             </ul>
           </li>
           <li class="param-li">
             <span class="param-name">prune</span><span class="param-type">FetchPrune</span>
             <br>
-            <p class="param-description">fetch 이후 prune 수행 여부 설정</p>
-            <p class="param-description">- <code>Unspecified</code> : 구성의 설정을 사용<br>- <code>On</code> : prune을 강제로 켬<br>- <code>Off</code> : prune을 강제로 끔</p>
+            <p class="param-description">fetch 이후 불필요한 브랜치를 정리(prune)할지 설정해요.</p>
+            <p class="param-description">
+              - <code>Unspecified</code> : 설정값을 따름<br>
+              - <code>On</code> : 정리를 강제 수행<br>
+              - <code>Off</code> : 정리를 강제 비활성화
+            </p>
           </li>
         </ul>
       </li>

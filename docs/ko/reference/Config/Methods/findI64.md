@@ -28,6 +28,6 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-type">number | null</span>
     <br>
-    <p class="param-description">정수 config 변수의 값.</p>
+    <p class="param-description">정수 config 변수의 값. <code>Number.MAX_SAFE_INTEGER</code>를 벗어나면 반올림돼요. 정확한 값은 <code>getString</code>으로 읽으세요.</p>
   </li>
 </ul>

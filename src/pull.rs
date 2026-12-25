@@ -1,5 +1,6 @@
+use crate::abort::{AbortSignal, AsyncTask};
 use crate::merge::MergeOptions;
-use crate::remote::{CallbackError, FetchOptions};
+use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::repository::Repository;
 use crate::signature::SignaturePayload;
 use git2::{ErrorCode, Oid};
@@ -85,7 +86,6 @@ pub struct PullTask {
   gitdir: PathBuf,
   workdir: Option<PathBuf>,
   options: Option<PullOptions>,
-  aborted: bool,
 }
 
 // `compute` never touches the JS-side `repo` handle; it is
@@ -106,9 +106,6 @@ impl Task for PullTask {
   type JsValue = PullResult;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    if self.aborted {
-      return Err(Error::new(Status::Cancelled, "AbortError".to_string()));
-    }
     let repo = git2::Repository::open(&self.gitdir).map_err(git)?;
     if let Some(workdir) = &self.workdir {
       repo.set_workdir(workdir, false).map_err(git)?;
@@ -134,7 +131,7 @@ impl Task for PullTask {
 
 #[napi]
 impl Repository {
-  #[napi(ts_args_type = "options?: PullOptions | undefined | null, signal?: AbortSignal | undefined | null")]
+  #[napi]
   /// Fetch a branch from a remote and integrate it into the current branch, like `git pull`.
   ///
   /// The remote and branch default to the upstream of the current branch
@@ -200,27 +197,16 @@ impl Repository {
   /// ```
   pub fn pull(
     &self,
-    env: Env,
     this: Reference<Repository>,
     options: Option<PullOptions>,
-    signal: Option<Object>,
+    signal: Option<AbortSignal>,
   ) -> Result<AsyncTask<PullTask>> {
-    // napi only cancels on a later `abort` event, so a signal that is already aborted is checked here.
-    let aborted = match &signal {
-      Some(signal) => signal.get_named_property::<Option<bool>>("aborted")?.unwrap_or(false),
-      None => false,
-    };
-    // SAFETY: `x` is a live argument of this call, converted on the JS thread with its own env.
-    let signal = signal
-      .map(|x| unsafe { AbortSignal::from_napi_value(env.raw(), x.raw()) })
-      .transpose()?;
     Ok(AsyncTask::with_optional_signal(
       PullTask {
         gitdir: self.inner.path().to_path_buf(),
         workdir: self.inner.workdir().map(Path::to_path_buf),
         repo: this,
         options,
-        aborted,
       },
       signal,
     ))
@@ -622,24 +608,25 @@ fn find_fork_point(repo: &git2::Repository, tracking: &str, head: Oid) -> Result
   }
 }
 
+/// The fetched commit and the URL that `FETCH_HEAD` records for it, which has no username or password.
 fn fetch_upstream(
   repo: &git2::Repository,
   upstream: &Upstream,
   options: Option<&FetchOptions>,
 ) -> Result<(Oid, String)> {
   let mut remote = repo.find_remote(&upstream.remote).map_err(git)?;
-  let url = remote
-    .url()
-    .ok_or_else(|| pull_error(format!("the URL of '{}' is not valid utf-8", upstream.remote)))?
-    .to_string();
   let callback_error = CallbackError::default();
-  let mut fetch_options = options.map(|x| x.to_git2_fetch_options(&callback_error));
-  let result = remote.fetch(&[upstream.merge_ref.as_str()], fetch_options.as_mut(), None);
+  let mut fetch_options = options
+    .map(|x| x.to_git2_fetch_options(Some(repo.path()), &callback_error))
+    .transpose()?;
+  let result = remote
+    .fetch(&[upstream.merge_ref.as_str()], fetch_options.as_mut(), None)
+    .map_err(|e| restore_fetch_callback_failure(options, e));
   callback_error.check(result)?;
   let mut fetched = None;
-  let found = repo.fetchhead_foreach(|refname, _url, oid, _is_merge| {
+  let found = repo.fetchhead_foreach(|refname, url, oid, _is_merge| {
     if fetched.is_none() && refname == upstream.merge_ref {
-      fetched = Some(*oid);
+      fetched = Some((*oid, url.to_vec()));
     }
     true
   });
@@ -648,12 +635,14 @@ fn fetch_upstream(
     Err(e) if e.code() == ErrorCode::NotFound => {}
     Err(e) => return Err(git(e)),
   }
-  let fetched = fetched.ok_or_else(|| {
+  let (fetched, url) = fetched.ok_or_else(|| {
     pull_error(format!(
       "couldn't find remote ref '{}' on '{}'",
       upstream.merge_ref, upstream.remote
     ))
   })?;
+  let url = String::from_utf8(url)
+    .map_err(|_| pull_error(format!("the URL of '{}' is not valid utf-8", upstream.remote)))?;
   Ok((fetched, url))
 }
 

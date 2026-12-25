@@ -25,6 +25,6 @@ function parseConfigI64(value: string): number;
   <li class="param-li param-li-root">
     <span class="param-type">number</span>
     <br>
-    <p class="param-description">Parsed i64 value.</p>
+    <p class="param-description">Parsed i64 value. Rounded when beyond  <code>Number.MAX_SAFE_INTEGER</code> .</p>
   </li>
 </ul>

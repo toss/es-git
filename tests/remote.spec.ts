@@ -1,9 +1,17 @@
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { cloneRepository, initRepository, openRepository } from '../index';
+import { cloneRepository, initRepository, openRepository, type Remote } from '../index';
 import { isTarget } from './env';
 import { useFixture } from './fixtures';
 import { makeTmpDir } from './tmp';
+
+async function createLocalRemote() {
+  const localPath = await makeTmpDir('credential-validation-local');
+  const remotePath = await makeTmpDir('credential-validation-remote');
+  const repo = await initRepository(localPath);
+  await initRepository(remotePath, { bare: true });
+  return repo.createRemote('origin', remotePath);
+}
 
 describe('remote', () => {
   it('get remote names', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
@@ -50,6 +58,47 @@ describe('remote', () => {
     const remote = repo.getRemote('origin');
     const branch = await remote.defaultBranch();
     expect(branch).toEqual('refs/heads/main');
+  });
+
+  it('runs several operations on one remote at the same time', async () => {
+    const sourcePath = await useFixture('commits');
+    const head = (await openRepository(sourcePath)).head().target()!;
+
+    for (let round = 0; round < 20; round += 1) {
+      const repo = await initRepository(await makeTmpDir('concurrent'));
+      const remote = repo.createRemote('origin', sourcePath);
+      // One fetch only: libgit2 fails parallel fetches into a repository on their shared lock files.
+      const [, ...branches] = await Promise.all([
+        remote.fetch(['+refs/heads/main:refs/remotes/origin/fetched']),
+        remote.defaultBranch(),
+        remote.defaultBranch(),
+        remote.defaultBranch(),
+      ]);
+      expect(branches).toEqual(Array(3).fill('refs/heads/main'));
+      expect(repo.findReference('refs/remotes/origin/fetched')?.target()).toEqual(head);
+    }
+  });
+
+  it.each([
+    ['fetch', (remote: Remote) => remote.fetch([])],
+    ['defaultBranch', (remote: Remote) => remote.defaultBranch()],
+    ['a failed fetch', (remote: Remote) => expect(remote.fetch([':::'])).rejects.toThrow()],
+  ])('prune removes tracking references the remote no longer has after %s', async (_, connect) => {
+    const sourcePath = await useFixture('commits');
+    const source = await openRepository(sourcePath);
+    source.createBranch('gone', source.getCommit(source.head().target()!));
+    const repo = await initRepository(await makeTmpDir('prune'));
+    await repo.createRemote('origin', sourcePath).fetch([]);
+    expect(repo.findReference('refs/remotes/origin/gone')).not.toBeNull();
+
+    source.getReference('refs/heads/gone').delete();
+    const remote = repo.getRemote('origin');
+    await remote.defaultBranch();
+    await connect(remote);
+    await remote.prune();
+
+    expect(repo.findReference('refs/remotes/origin/gone')).toBeNull();
+    expect(repo.findReference('refs/remotes/origin/main')).not.toBeNull();
   });
 
   it('push remote to local bare repository', async () => {
@@ -241,5 +290,46 @@ describe('remote', () => {
 
     await expect(operation).rejects.toThrow(message);
     await expect(operation).rejects.toHaveProperty('cause', thrown);
+  });
+
+  it.each([
+    {
+      credential: { type: 'SSHKeyFromPath' },
+      message: 'credential.privateKeyPath is required for SSHKeyFromPath credentials',
+    },
+    {
+      credential: { type: 'SSHKey' },
+      message: 'credential.privateKey is required for SSHKey credentials',
+    },
+    {
+      credential: { type: 'Plain' },
+      message: 'credential.password is required for Plain credentials',
+    },
+  ])('rejects missing required fields for $credential.type credentials', async ({ credential, message }) => {
+    const remote = await createLocalRemote();
+    await expect(remote.fetch([], { fetch: { credential: credential as any } })).rejects.toMatchObject({
+      code: 'InvalidArg',
+      message,
+    });
+  });
+
+  it.each(['push', 'prune'] as const)('rejects a missing password before %s', async operation => {
+    const remote = await createLocalRemote();
+    const options = { credential: { type: 'Plain' } as any };
+    const result = operation === 'push' ? remote.push([], options) : remote.prune(options);
+    await expect(result).rejects.toMatchObject({
+      code: 'InvalidArg',
+      message: 'credential.password is required for Plain credentials',
+    });
+  });
+
+  it.each([
+    { type: 'SSHKeyFromPath', privateKeyPath: 'synthetic-private-key-path' },
+    { type: 'SSHKey', privateKey: 'synthetic-private-key' },
+    { type: 'Plain', password: 'synthetic-password' },
+    { type: 'Plain', password: '' },
+  ])('does not reject $type credentials with required fields present', async credential => {
+    const remote = await createLocalRemote();
+    await expect(remote.fetch([], { fetch: { credential: credential as any } })).resolves.toBeUndefined();
   });
 });

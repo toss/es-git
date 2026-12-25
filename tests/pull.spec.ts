@@ -9,6 +9,7 @@ import {
   type PullStrategy,
   type Repository,
 } from '../index';
+import { createGitHttpServer, hasGitHttpBackend } from './http-server';
 import { makeTmpDir } from './tmp';
 
 // Pull behaviour depends on git config, so keep the user's global config (pull.rebase, user.*) out.
@@ -343,6 +344,20 @@ describe('pull', () => {
     await expect(pulling).resolves.toMatchObject({ strategy: expected, status: expected });
   });
 
+  it.skipIf(!hasGitHttpBackend)('leaves the credentials of the remote URL out of the merge message', async () => {
+    const { remotePath, local, publish } = await setup();
+    const server = await createGitHttpServer(path.dirname(remotePath), { username: 'alice', password: 'secret' });
+    const url = `${server.url}/${path.basename(remotePath)}`;
+    local.config().setString('remote.origin.url', url.replace('http://', 'http://alice:secret@'));
+    await publish({ 'a.txt': 'a\n' }, 'remote');
+    await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+
+    const { status, head } = await local.pull({ strategy: 'Merge', signature: sig });
+
+    expect(status).toBe('Merge');
+    expect(local.getCommit(head).message()).toBe(`Merge branch 'main' of ${url}\n`);
+  });
+
   it('creates a merge commit for a fast-forward when pull.ff=false', async () => {
     const { local, publish } = await setup();
     const fetched = await publish({ 'a.txt': 'a\n' }, 'remote');
@@ -431,17 +446,5 @@ describe('pull', () => {
     expect(local.revparseSingle(`${result.head}^`)).toBe(fetched);
     expect(local.revparseSingle(`${fetched}^`)).toBe(shared);
     expect(await readFile(local, 'a.txt')).toBe('changed\n');
-  });
-
-  it('does nothing when the signal is already aborted', async () => {
-    const { local, publish } = await setup();
-    await publish({ 'a.txt': 'a\n' }, 'remote');
-    const head = headOf(local);
-    const tracking = local.getReference('refs/remotes/origin/main').target();
-
-    await expect(local.pull(undefined, AbortSignal.abort())).rejects.toThrow('AbortError');
-
-    expect(headOf(local)).toBe(head);
-    expect(local.getReference('refs/remotes/origin/main').target()).toBe(tracking);
   });
 });
