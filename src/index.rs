@@ -1,4 +1,5 @@
 use crate::repository::Repository;
+use crate::sync_callback::SyncCallback;
 use crate::util;
 use chrono::{DateTime, Utc};
 use napi::bindgen_prelude::*;
@@ -80,6 +81,35 @@ pub struct IndexOnMatchCallbackArgs {
   pub path: String,
   /// The patchspec that matched it.
   pub pathspec: String,
+}
+
+impl IndexOnMatchCallbackArgs {
+  fn new(path: &Path, pathspec: &[u8]) -> Self {
+    Self {
+      path: path.to_string_lossy().into_owned(),
+      pathspec: String::from_utf8_lossy(pathspec).into_owned(),
+    }
+  }
+}
+
+/// Returns the patterns to use when a callback is told which pattern matched.
+///
+/// libgit2 skips patterns such as `""` and `"/"`, and with none left it selects
+/// every file and reports a null pattern, which git2 dereferences. `"."`
+/// selects every file too.
+fn pathspecs_for_callback(mut pathspecs: Vec<String>) -> crate::Result<Vec<String>> {
+  // libgit2 reads past the end of an empty pattern that comes with other patterns.
+  pathspecs.retain(|pathspec| !pathspec.is_empty());
+  let matches_probe = |specs: &[String]| -> crate::Result<bool> {
+    Ok(git2::Pathspec::new(specs)?.matches_path(Path::new("a"), git2::PathspecFlags::DEFAULT))
+  };
+  // The first matching pattern decides, so a trailing exclusion of everything
+  // changes the answer only when libgit2 kept no pattern before it.
+  let with_exclusion = [pathspecs.as_slice(), &["!*".to_string()]].concat();
+  if matches_probe(&pathspecs)? && !matches_probe(&with_exclusion)? {
+    return Ok(vec![".".to_string()]);
+  }
+  Ok(pathspecs)
 }
 
 #[napi(object)]
@@ -184,6 +214,8 @@ pub struct IndexUpdateAllOptions {
 /// [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
 pub struct Index {
   pub(crate) inner: git2::Index,
+  /// The repository `inner` points back to without owning it, or `None` if there is none.
+  pub(crate) _repo: Option<Reference<Repository>>,
 }
 
 #[napi]
@@ -311,32 +343,21 @@ impl Index {
     pathspecs: Vec<String>,
     options: Option<IndexAddAllOptions>,
   ) -> crate::Result<()> {
-    let (flag, callback) = match options {
-      Some(opts) => {
-        let flag = opts.get_flag();
-        let callback = opts.on_match.and_then(|js_cb| js_cb.create_ref().ok()).map(|js_ref| {
-          move |args: IndexOnMatchCallbackArgs| {
-            js_ref
-              .borrow_back(&env)
-              .and_then(|callback| callback.call(args))
-              .unwrap()
-          }
-        });
-        (flag, callback)
-      }
-      None => (git2::IndexAddOption::DEFAULT, None),
-    };
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.add_all(&pathspecs, flag, Some(&mut git2_cb))?;
-    } else {
+    let flag = options
+      .as_ref()
+      .map_or(git2::IndexAddOption::DEFAULT, IndexAddAllOptions::get_flag);
+    let Some(on_match) = options.and_then(|x| x.on_match) else {
       self.inner.add_all(&pathspecs, flag, None)?;
-    }
-    Ok(())
+      return Ok(());
+    };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
+    let mut callback = SyncCallback::new(env, &on_match);
+    let result = self.inner.add_all(
+      &pathspecs,
+      flag,
+      Some(&mut |path: &Path, pathspec: &[u8]| callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec))),
+    );
+    callback.check(result)
   }
 
   #[napi]
@@ -451,28 +472,17 @@ impl Index {
     pathspecs: Vec<String>,
     options: Option<IndexRemoveAllOptions>,
   ) -> crate::Result<()> {
-    let callback = options
-      .and_then(|x| x.on_match)
-      .and_then(|x| x.create_ref().ok())
-      .map(|js_ref| {
-        move |args: IndexOnMatchCallbackArgs| {
-          js_ref
-            .borrow_back(&env)
-            .and_then(|callback| callback.call(args))
-            .unwrap()
-        }
-      });
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.remove_all(&pathspecs, Some(&mut git2_cb))?;
-    } else {
+    let Some(on_match) = options.and_then(|x| x.on_match) else {
       self.inner.remove_all(&pathspecs, None)?;
-    }
-    Ok(())
+      return Ok(());
+    };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
+    let mut callback = SyncCallback::new(env, &on_match);
+    let result = self.inner.remove_all(
+      &pathspecs,
+      Some(&mut |path: &Path, pathspec: &[u8]| callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec))),
+    );
+    callback.check(result)
   }
 
   #[napi]
@@ -502,28 +512,17 @@ impl Index {
     pathspecs: Vec<String>,
     options: Option<IndexUpdateAllOptions>,
   ) -> crate::Result<()> {
-    let callback = options
-      .and_then(|x| x.on_match)
-      .and_then(|x| x.create_ref().ok())
-      .map(|js_ref| {
-        move |args: IndexOnMatchCallbackArgs| {
-          js_ref
-            .borrow_back(&env)
-            .and_then(|callback| callback.call(args))
-            .unwrap()
-        }
-      });
-    if let Some(cb) = callback {
-      let mut git2_cb = move |path: &Path, data: &[u8]| -> i32 {
-        let path = path.to_string_lossy().to_string();
-        let pathspec = std::str::from_utf8(data).unwrap().to_string();
-        cb(IndexOnMatchCallbackArgs { path, pathspec })
-      };
-      self.inner.update_all(&pathspecs, Some(&mut git2_cb))?;
-    } else {
+    let Some(on_match) = options.and_then(|x| x.on_match) else {
       self.inner.update_all(&pathspecs, None)?;
-    }
-    Ok(())
+      return Ok(());
+    };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
+    let mut callback = SyncCallback::new(env, &on_match);
+    let result = self.inner.update_all(
+      &pathspecs,
+      Some(&mut |path: &Path, pathspec: &[u8]| callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec))),
+    );
+    callback.check(result)
   }
 
   #[napi]
@@ -642,9 +641,10 @@ impl Repository {
   /// ```
   ///
   /// @returns The index file for this repository.
-  pub fn index(&self) -> crate::Result<Index> {
+  pub fn index(&self, this: Reference<Repository>) -> crate::Result<Index> {
     Ok(Index {
       inner: self.inner.index()?,
+      _repo: Some(this),
     })
   }
 }

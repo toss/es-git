@@ -42,6 +42,8 @@ describe('lifetime', () => {
     'tagPeel',
     'branchRename',
     'branchUpstream',
+    'repositoryIndex',
+    'repositoryConfig',
     'reflogWrite',
   ])('values from %s stay valid after their native owner is freed or changed', async name => {
     const result = await runProbe(name);

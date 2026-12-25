@@ -1,6 +1,7 @@
 use crate::commit::Commit;
 use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
+use crate::sync_callback::SyncCallback;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::ops::Deref;
@@ -144,19 +145,15 @@ impl Tree {
   /// `libgit2` requires that the callback be an integer, where 0 indicates a successful visit,
   /// 1 skips the node, and -1 aborts the traversal completely.
   pub fn walk(&self, env: Env, mode: TreeWalkMode, callback: Function<'static, TreeEntry, i32>) -> crate::Result<()> {
-    let mut git2_cb = move |_: &str, git2_entry: &git2::TreeEntry<'_>| {
-      let entry = TreeEntry {
-        inner: TreeEntryInner::Owned(git2_entry.to_owned()),
-      };
-      callback
-        .create_ref()
-        .unwrap()
-        .borrow_back(&env)
-        .and_then(|callback| callback.call(entry))
-        .unwrap()
-    };
-    self.inner.walk(mode.into(), &mut git2_cb)?;
-    Ok(())
+    let mut callback = SyncCallback::new(env, &callback);
+    let result = self
+      .inner
+      .walk(mode.into(), |_: &str, git2_entry: &git2::TreeEntry<'_>| {
+        callback.call_for_number(TreeEntry {
+          inner: TreeEntryInner::Owned(git2_entry.to_owned()),
+        })
+      });
+    callback.check(result)
   }
 
   #[napi]

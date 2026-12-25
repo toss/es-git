@@ -102,6 +102,8 @@ impl Generator for ConfigEntries {
 #[napi]
 pub struct Config {
   pub(crate) inner: git2::Config,
+  /// The repository `inner` points back to without owning it, or `None` if there is none.
+  pub(crate) _repo: Option<Reference<Repository>>,
 }
 
 #[napi]
@@ -602,7 +604,7 @@ impl Config {
 /// @returns Config instance representing a git configuration key/value store.
 pub fn open_config(path: String) -> crate::Result<Config> {
   let inner = git2::Config::open(Path::new(&path))?;
-  Ok(Config { inner })
+  Ok(Config { inner, _repo: None })
 }
 
 #[napi]
@@ -621,7 +623,7 @@ pub fn open_config(path: String) -> crate::Result<Config> {
 /// @returns Config instance representing a git configuration key/value store.
 pub fn open_default_config() -> crate::Result<Config> {
   let inner = git2::Config::open_default()?;
-  Ok(Config { inner })
+  Ok(Config { inner, _repo: None })
 }
 
 #[napi]
@@ -748,8 +750,11 @@ impl Repository {
   /// @returns If a configuration file has not been set, the default config set for the
   /// repository will be returned, including global and system configurations
   /// (if they are available).
-  pub fn config(&self) -> crate::Result<Config> {
+  pub fn config(&self, this: Reference<Repository>) -> crate::Result<Config> {
     let inner = self.inner.config()?;
-    Ok(Config { inner })
+    Ok(Config {
+      inner,
+      _repo: Some(this),
+    })
   }
 }
