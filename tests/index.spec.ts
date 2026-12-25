@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { type Index, type IndexEntry, type IndexOnMatchCallbackArgs, openRepository, type Repository } from '../index';
 import { useFixture } from './fixtures';
+import { hasGit } from './git-server';
 
 function entryPath(entry: IndexEntry): string {
   return entry.path;
@@ -28,7 +29,7 @@ describe('index', () => {
     expect([...index.entries()].map(entryPath)).toEqual(['first', 'second']);
   });
 
-  it('exposes the path of an entry as text and as the stored bytes', async () => {
+  it('exposes the path of an entry as text and as the stored bytes', { skip: !hasGit }, async () => {
     const p = await useFixture('empty');
     const blob = '9c59e24b8393179a5d712de4f990178df5734d99';
     const paths = [Buffer.from('dir/\uD55C\uAE00'), Buffer.from('x\xfe', 'latin1'), Buffer.from('x\xff', 'latin1')];
