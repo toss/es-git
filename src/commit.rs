@@ -1,6 +1,6 @@
 use crate::object::GitObject;
 use crate::repository::Repository;
-use crate::signature::{to_git_signature, Signature, SignaturePayload};
+use crate::signature::{local_now, to_git_signature, Signature, SignaturePayload};
 use crate::tree::{Tree, TreeInner};
 use crate::util::share_owner;
 use chrono::{DateTime, Utc};
@@ -603,7 +603,14 @@ impl Repository {
   pub(crate) fn resolve_signature(&self, payload: Option<SignaturePayload>) -> crate::Result<git2::Signature<'static>> {
     match payload {
       Some(payload) => git2::Signature::try_from(payload),
-      None => self.inner.signature().map_err(|_| crate::Error::SignatureNotFound),
+      None => {
+        let configured = self.inner.signature().map_err(|_| crate::Error::SignatureNotFound)?;
+        match (configured.name(), configured.email()) {
+          (Some(name), Some(email)) => Ok(git2::Signature::new(name, email, &local_now())?),
+          // `git2::Signature::new` only takes UTF-8.
+          _ => Ok(configured),
+        }
+      }
     }
   }
 

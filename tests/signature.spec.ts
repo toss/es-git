@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
   createMailmapFromBuffer,
@@ -65,7 +67,8 @@ const writePaths: Record<string, WritePath> = {
     return repo.getNote(HEAD_COMMIT).committer();
   },
   'repo.deleteNote': (repo, signature) => {
-    repo.note(HEAD_COMMIT, 'note', { author: signature, committer: signature });
+    const noteAuthor = { name: 'Note Author', email: 'note@example.com' };
+    repo.note(HEAD_COMMIT, 'note', { author: noteAuthor, committer: noteAuthor });
     repo.deleteNote(HEAD_COMMIT, { author: signature, committer: signature });
     return repo.getCommit(repo.getReference(repo.noteDefaultRef()).target()!).author();
   },
@@ -116,21 +119,76 @@ describe('signature', () => {
     expect(repo.getCommit(oid).committer()).toEqual(original);
   });
 
-  it('defaults timestamp to now and offset to 0 when omitted', async () => {
+  const now = (): number => Math.floor(Date.now() / 1000);
+  const localOffset = (): number => 0 - new Date().getTimezoneOffset();
+
+  it.each<{ given: Partial<SignaturePayload>; timestamp: () => number; offset: () => number }>([
+    { given: {}, timestamp: now, offset: localOffset },
+    { given: { offset: 540 }, timestamp: now, offset: () => 540 },
+    { given: { timestamp: 1_700_000_000 }, timestamp: () => 1_700_000_000, offset: () => 0 },
+  ])('fills in what $given omits', async ({ given, timestamp, offset }) => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
-    const before = Math.floor(Date.now() / 1000);
+    const signature = { ...identity, ...given };
+    const earliest = timestamp();
     const oid = repo.commit(repo.head().peelToTree(), 'commit', {
-      author: identity,
-      committer: identity,
+      author: signature,
+      committer: signature,
       parents: [HEAD_COMMIT],
     });
-    const after = Math.ceil(Date.now() / 1000);
+    const latest = timestamp();
 
-    const committer = repo.getCommit(oid).committer();
-    expect(committer.offset).toBe(0);
-    expect(committer.timestamp).toBeGreaterThanOrEqual(before);
-    expect(committer.timestamp).toBeLessThanOrEqual(after);
+    for (const written of [repo.getCommit(oid).committer(), createSignature(signature)]) {
+      expect(written.offset).toBe(offset());
+      expect(written.timestamp).toBeGreaterThanOrEqual(earliest);
+      expect(written.timestamp).toBeLessThanOrEqual(latest + 1);
+    }
+  });
+
+  /** `UTC-5` with daylight saving time that starts two hours from now. */
+  const dstStartsSoon = () => {
+    const start = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    const day = Math.floor((start.getTime() - Date.UTC(start.getUTCFullYear(), 0, 1)) / (24 * 60 * 60 * 1000));
+    return `XST5XDT,${day}/${start.getUTCHours()}:${start.getUTCMinutes()},${(day + 60) % 365}/2`;
+  };
+
+  // Alpine has no tzdata, so these are POSIX strings instead of names. Windows ignores TZ.
+  it.skipIf(process.platform === 'win32').each([
+    { tz: 'KST-9', local: 540 },
+    { tz: 'IST-5:30', local: 330 },
+    { tz: 'MST7', local: -420 },
+    { tz: dstStartsSoon(), local: -300 },
+  ])('uses the offset of $tz only when time and offset are both omitted', async ({ tz, local }) => {
+    const p = await useFixture('commits');
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [path.join(__dirname, 'signature-timezone-probe.cjs'), p, HEAD_COMMIT],
+      { env: { ...process.env, TZ: tz } }
+    );
+
+    expect(JSON.parse(stdout)).toEqual({
+      noAuthor: local,
+      identityOnly: local,
+      created: local,
+      timestampOnly: 0,
+      offsetOnly: 60,
+    });
+  });
+
+  it.each(Object.keys(writePaths))('%s rejects the removed timeOptions property', async name => {
+    const p = await useFixture('commits');
+    const repo = await openRepository(p);
+    await fs.writeFile(path.join(p, 'untracked'), 'untracked');
+    const signature = { ...identity, timeOptions: { timestamp: 1_700_000_000, offset: 540 } };
+
+    expect(() => writePaths[name]!(repo, signature)).toThrow(/invalid signature: timeOptions .* timestamp and offset/);
+  });
+
+  it('accepts timeOptions when it is undefined', () => {
+    const written = { ...identity, timestamp: 1_700_000_000, offset: 540 };
+    const signature = { ...written, timeOptions: undefined };
+
+    expect(createSignature(signature)).toEqual(written);
   });
 
   it.each([

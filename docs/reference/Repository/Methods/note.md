@@ -50,7 +50,7 @@ class Repository {
           <li class="param-li">
             <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to <code>0</code>.</p>
+            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to the local timezone offset when <code>timestamp</code> is omitted too, and to <code>0</code> otherwise.</p>
           </li>
           <li class="param-li">
             <span class="param-name">timestamp</span><span class="param-type">number</span>
@@ -77,7 +77,7 @@ class Repository {
           <li class="param-li">
             <span class="param-name">offset</span><span class="param-type">number</span>
             <br>
-            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to <code>0</code>.</p>
+            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to the local timezone offset when <code>timestamp</code> is omitted too, and to <code>0</code> otherwise.</p>
           </li>
           <li class="param-li">
             <span class="param-name">timestamp</span><span class="param-type">number</span>

@@ -1,3 +1,5 @@
+use napi::bindgen_prelude::{FromNapiValue, ToNapiValue};
+use napi::sys;
 use napi_derive::napi;
 use std::ops::RangeInclusive;
 
@@ -41,11 +43,28 @@ impl<'a> TryFrom<git2::Signature<'a>> for Signature {
   }
 }
 
+#[derive(Clone)]
+/// Marks that a property was passed, whatever its value.
+pub struct Passed;
+
+impl FromNapiValue for Passed {
+  unsafe fn from_napi_value(_env: sys::napi_env, _value: sys::napi_value) -> napi::Result<Self> {
+    Ok(Self)
+  }
+}
+
+impl ToNapiValue for Passed {
+  unsafe fn to_napi_value(env: sys::napi_env, _value: Self) -> napi::Result<sys::napi_value> {
+    unsafe { <()>::to_napi_value(env, ()) }
+  }
+}
+
 #[napi(object)]
 #[derive(Clone)]
 /// A signature to write: who performs an action and when.
 ///
 /// `timestamp` and `offset` are optional; a `Signature` read from the repository is always a valid payload.
+/// When both are omitted, the signature has the current time in the local timezone.
 pub struct SignaturePayload {
   /// Name on the signature.
   pub name: String,
@@ -54,8 +73,21 @@ pub struct SignaturePayload {
   /// Seconds since the Unix epoch (UTC). Must be an integer from `0` to `4294967295`. Defaults to the current time.
   pub timestamp: Option<f64>,
   /// Timezone offset in minutes east of UTC, e.g. `540` for `+09:00` and `-300` for `-05:00`.
-  /// Must be an integer from `-899` to `899` (`-14:59` to `+14:59`). Defaults to `0`.
+  /// Must be an integer from `-899` to `899` (`-14:59` to `+14:59`).
+  /// Defaults to the local timezone offset when `timestamp` is omitted too, and to `0` otherwise.
   pub offset: Option<f64>,
+  #[napi(skip_typescript)]
+  /// Replaced by `timestamp` and `offset`. Rejected, because ignoring it would write the wrong time.
+  pub time_options: Option<Passed>,
+}
+
+/// The current time with the local timezone offset in effect at that time.
+///
+/// `git2::Signature::now` is not used because libgit2 can pick the offset from the other side of a
+/// daylight saving change that is only hours away.
+pub(crate) fn local_now() -> git2::Time {
+  let now = chrono::Local::now();
+  git2::Time::new(now.timestamp(), now.offset().local_minus_utc() / 60)
 }
 
 /// `value` as an integer, or `None` when it has a fractional part, is not finite, or lies outside `range`.
@@ -71,6 +103,14 @@ impl TryFrom<SignaturePayload> for git2::Signature<'static> {
   type Error = crate::Error;
 
   fn try_from(value: SignaturePayload) -> Result<Self, Self::Error> {
+    if value.time_options.is_some() {
+      return Err(crate::Error::InvalidSignature(
+        "timeOptions is not supported, set timestamp and offset on the signature itself".to_string(),
+      ));
+    }
+    if value.timestamp.is_none() && value.offset.is_none() {
+      return Ok(git2::Signature::new(&value.name, &value.email, &local_now())?);
+    }
     let timestamp = match value.timestamp {
       Some(timestamp) => checked_integer(timestamp, TIMESTAMP_RANGE).ok_or_else(|| {
         crate::Error::InvalidSignature(format!(
@@ -118,8 +158,9 @@ pub(crate) fn to_git_signature(payload: Option<SignaturePayload>) -> crate::Resu
 ///
 /// @param {SignaturePayload} payload - Name, email and optional time of the signature.
 ///
-/// @returns The signature, with `timestamp` defaulting to the current time and `offset` to `0`.
+/// @returns The signature. Without `timestamp` and `offset` it has the current time in the local timezone.
 /// @throws If `timestamp` is not an integer from `0` to `4294967295`, or `offset` is not an integer from `-899` to `899`.
+/// @throws If the payload has the removed `timeOptions` property.
 ///
 /// @example
 /// ```ts

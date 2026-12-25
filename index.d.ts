@@ -7417,8 +7417,9 @@ export interface CreateRemoteOptions {
  *
  * @param {SignaturePayload} payload - Name, email and optional time of the signature.
  *
- * @returns The signature, with `timestamp` defaulting to the current time and `offset` to `0`.
+ * @returns The signature. Without `timestamp` and `offset` it has the current time in the local timezone.
  * @throws If `timestamp` is not an integer from `0` to `4294967295`, or `offset` is not an integer from `-899` to `899`.
+ * @throws If the payload has the removed `timeOptions` property.
  *
  * @example
  * ```ts
@@ -9224,6 +9225,7 @@ export interface Signature {
  * A signature to write: who performs an action and when.
  *
  * `timestamp` and `offset` are optional; a `Signature` read from the repository is always a valid payload.
+ * When both are omitted, the signature has the current time in the local timezone.
  */
 export interface SignaturePayload {
   /** Name on the signature. */
@@ -9234,7 +9236,8 @@ export interface SignaturePayload {
   timestamp?: number
   /**
    * Timezone offset in minutes east of UTC, e.g. `540` for `+09:00` and `-300` for `-05:00`.
-   * Must be an integer from `-899` to `899` (`-14:59` to `+14:59`). Defaults to `0`.
+   * Must be an integer from `-899` to `899` (`-14:59` to `+14:59`).
+   * Defaults to the local timezone offset when `timestamp` is omitted too, and to `0` otherwise.
    */
   offset?: number
 }
