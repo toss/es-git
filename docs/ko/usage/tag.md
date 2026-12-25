@@ -17,7 +17,7 @@ console.log(tagNames); // ["v0", "v1", "v2"]
 ```ts
 const tags = [];
 repo.tagForeach((sha, name) => {
-  tags.push([name, sha]);
+  tags.push([sha, name]);
   return true;
 });
 console.log(tags);
@@ -28,7 +28,7 @@ console.log(tags);
 // 순회를 멈추고 싶다면 콜백에서 false를 반환하세요.
 const v0to1Tags = [];
 repo.tagForeach((sha, name) => {
-  v0to1Tags.push([name, sha]);
+  v0to1Tags.push([sha, name]);
   return name !== 'refs/tags/v1';
 });
 console.log(v0to1Tags);

@@ -372,6 +372,10 @@ impl Diff {
   /// headers (`@@ ... @@`), binary notices and `\ No newline at end of file`
   /// markers are emitted as-is.
   ///
+  /// Bytes that are not valid UTF-8, such as the contents of a Latin-1 or Shift-JIS
+  /// file, are replaced with U+FFFD. No line is dropped, but the original bytes are
+  /// lost, so such a patch may not apply.
+  ///
   /// @category Diff/Methods
   /// @signature
   /// ```ts
@@ -382,6 +386,7 @@ impl Diff {
   ///
   /// @param {DiffPrintOptions} [options] - Print options for diff.
   /// @returns Formatted text output. With the default `Patch` format, this is a unified patch like `git diff`.
+  /// @throws If the diff cannot be generated, for example because a file changed or was removed after the diff was created.
   /// @example
   /// ```ts
   /// const diff = repo.diffIndexToWorkdir();
@@ -394,24 +399,18 @@ impl Diff {
   /// // -A
   /// // +A modified
   /// ```
-  pub fn print(&self, options: Option<DiffPrintOptions>) -> String {
+  pub fn print(&self, options: Option<DiffPrintOptions>) -> crate::Result<String> {
     let format = options.and_then(|x| x.format).unwrap_or_default();
-    let mut lines: Vec<String> = vec![];
-    let _ = self.inner.print(format.into(), |_delta, _hunk, line| {
-      if let Ok(content) = std::str::from_utf8(line.content()) {
-        let origin = line.origin();
-        match origin {
-          ' ' | '+' | '-' => {
-            lines.push(format!("{}{}", origin, content));
-          }
-          _ => {
-            lines.push(content.to_string());
-          }
-        }
+    let mut output: Vec<u8> = vec![];
+    self.inner.print(format.into(), |_delta, _hunk, line| {
+      if let origin @ (' ' | '+' | '-') = line.origin() {
+        output.push(origin as u8);
       }
+      output.extend_from_slice(line.content());
       true
-    });
-    lines.join("")
+    })?;
+    // Decoded once at the end so that a character split across callbacks stays intact.
+    Ok(String::from_utf8_lossy(&output).into_owned())
   }
 
   #[napi]

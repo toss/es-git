@@ -95,6 +95,15 @@ export async function createRejectingServer(): Promise<AuthServer> {
   return { url, authorizations };
 }
 
+/** HTTP server that redirects every request to the same path on `target`. */
+export async function createRedirectingServer(target: string): Promise<string> {
+  return listen((req, res) => {
+    req.resume();
+    res.writeHead(302, { Location: `${target}${req.url}` });
+    res.end();
+  });
+}
+
 export const hasGitHttpBackend =
   spawnSync('git', ['http-backend'], { env: { ...process.env, REQUEST_METHOD: 'GET', PATH_INFO: '/' } }).status !==
   null;

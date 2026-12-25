@@ -28,7 +28,7 @@ const diff = repo.diffTreeToWorkdirWithIndex(headTree);
 const deltas = [...diff.deltas()];
 
 console.assert(deltas[0].status()); // "Added"
-console.assert(deltas[0].newFile().path()); // "newfile"
+console.assert(deltas[0].newFile().path()); // "newFile"
 ```
 
 ## 리모트 브랜치와 비교하기

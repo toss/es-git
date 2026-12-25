@@ -43,12 +43,12 @@ class Repository {
       <li class="param-li">
         <span class="param-name">includeUnreadable</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">읽을 수 없는 파일을 건너뛰지 않고 <code>wtUnreadable</code>로 알려줘요. <code>includeUnreadableAsUntracked</code>와 함께 쓸 수 없어요. 기본값: <code>false</code>.</p>
+        <p class="param-description">파일 정보(<code>stat</code>)를 읽을 수 없는 파일을 건너뛰지 않고 <code>wtUnreadable</code>로 알려줘요. 읽기 권한만 없는 파일에는 적용되지 않아요. 그런 파일의 내용을 비교해야 하면 에러가 나요. <code>includeUnreadableAsUntracked</code>와 함께 쓸 수 없어요. 기본값: <code>false</code>.</p>
       </li>
       <li class="param-li">
         <span class="param-name">includeUnreadableAsUntracked</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">읽을 수 없는 파일을 건너뛰지 않고 추적하지 않는 파일(<code>wtNew</code>)로 알려줘요. <code>includeUnreadable</code>과 함께 쓸 수 없어요. 기본값: <code>false</code>.</p>
+        <p class="param-description">파일 정보(<code>stat</code>)를 읽을 수 없는 파일을 건너뛰지 않고 추적하지 않는 파일(<code>wtNew</code>)로 알려줘요. <code>includeUnreadable</code>과 함께 쓸 수 없어요. 기본값: <code>false</code>.</p>
       </li>
       <li class="param-li">
         <span class="param-name">includeUntracked</span><span class="param-type">boolean</span>

@@ -1,6 +1,6 @@
 use crate::abort::{AbortSignal, AsyncTask};
 use crate::checkout::CheckoutOptions;
-use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
+use crate::remote::{configured_redirect, restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::repository::Repository;
 use crate::util;
 use crate::util::bitflags_contain;
@@ -304,6 +304,34 @@ pub struct SubmoduleUpdateOptions {
   pub allow_fetch: Option<bool>,
 }
 
+/// git2 sends fetch options for a submodule even if there are none, so the configured redirect policy is always set.
+/// libgit2 connects from the repository of the submodule, so its config decides once it exists.
+fn fetch_options<'a>(
+  submodule: &git2::Submodule<'_>,
+  fetch: Option<&'a FetchOptions>,
+  errors: &CallbackError,
+) -> Result<git2::FetchOptions<'a>> {
+  let follow_redirects = match fetch.and_then(|x| x.follow_redirects) {
+    Some(x) => x,
+    None => {
+      let config = match submodule.open() {
+        Ok(repo) => repo.config(),
+        Err(_) => git2::Config::open_default(),
+      }
+      .map_err(crate::Error::from)?;
+      configured_redirect(config)?
+    }
+  };
+  match fetch {
+    Some(fetch) => fetch.to_git2_fetch_options_with_redirect(None, follow_redirects, errors),
+    None => {
+      let mut options = git2::FetchOptions::new();
+      options.follow_redirects(follow_redirects.into());
+      Ok(options)
+    }
+  }
+}
+
 pub struct SubmoduleUpdateTask {
   inner: SharedReference<Repository, git2::Submodule<'static>>,
   init: bool,
@@ -320,12 +348,11 @@ impl Task for SubmoduleUpdateTask {
   fn compute(&mut self) -> Result<Self::Output> {
     let mut opts = git2::SubmoduleUpdateOptions::default();
     let callback_error = CallbackError::default();
+    let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
+    opts.fetch(fetch_options(&self.inner, fetch, &callback_error)?);
     if let Some(options) = &self.options {
       if let Some(checkout) = &options.checkout {
         opts.checkout(checkout.clone().into());
-      }
-      if let Some(fetch) = &options.fetch {
-        opts.fetch(fetch.to_git2_fetch_options(None, &callback_error)?);
       }
       if let Some(allow_fetch) = options.allow_fetch {
         opts.allow_fetch(allow_fetch);
@@ -334,7 +361,7 @@ impl Task for SubmoduleUpdateTask {
     let result = self
       .inner
       .update(self.init, Some(&mut opts))
-      .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e));
+      .map_err(|e| restore_fetch_callback_failure(fetch, e));
     callback_error.check(result)?;
     Ok(())
   }
@@ -359,12 +386,11 @@ impl Task for SubmoduleCloneTask {
   fn compute(&mut self) -> Result<Self::Output> {
     let mut opts = git2::SubmoduleUpdateOptions::default();
     let callback_error = CallbackError::default();
+    let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
+    opts.fetch(fetch_options(&self.inner, fetch, &callback_error)?);
     if let Some(options) = &self.options {
       if let Some(checkout) = &options.checkout {
         opts.checkout(checkout.clone().into());
-      }
-      if let Some(fetch) = &options.fetch {
-        opts.fetch(fetch.to_git2_fetch_options(None, &callback_error)?);
       }
       if let Some(allow_fetch) = options.allow_fetch {
         opts.allow_fetch(allow_fetch);
@@ -374,7 +400,7 @@ impl Task for SubmoduleCloneTask {
       .inner
       .deref_mut()
       .clone(Some(&mut opts))
-      .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e));
+      .map_err(|e| restore_fetch_callback_failure(fetch, e));
     let inner = callback_error.check(result)?;
     Ok(Repository { inner })
   }
