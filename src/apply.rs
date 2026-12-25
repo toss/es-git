@@ -98,6 +98,6 @@ impl Repository {
     let inner = self
       .inner
       .apply_to_tree(&tree.inner, &diff.inner, options.map(|x| x.into()).as_mut())?;
-    Ok(Index { inner })
+    Ok(Index { inner, _repo: None })
   }
 }

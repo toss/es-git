@@ -46,7 +46,7 @@ pub struct Status {
 
 impl From<git2::Status> for Status {
   fn from(value: git2::Status) -> Self {
-    let current = value.contains(git2::Status::CURRENT);
+    let current = value.is_empty();
     let index_new = value.contains(git2::Status::INDEX_NEW);
     let index_modified = value.contains(git2::Status::INDEX_MODIFIED);
     let index_deleted = value.contains(git2::Status::INDEX_DELETED);

@@ -1209,6 +1209,10 @@ export declare class Diff {
    * headers (`@@ ... @@`), binary notices and `\ No newline at end of file`
    * markers are emitted as-is.
    *
+   * Bytes that are not valid UTF-8, such as the contents of a Latin-1 or Shift-JIS
+   * file, are replaced with U+FFFD. No line is dropped, but the original bytes are
+   * lost, so such a patch may not apply.
+   *
    * @category Diff/Methods
    * @signature
    * ```ts
@@ -1219,6 +1223,7 @@ export declare class Diff {
    *
    * @param {DiffPrintOptions} [options] - Print options for diff.
    * @returns Formatted text output. With the default `Patch` format, this is a unified patch like `git diff`.
+   * @throws If the diff cannot be generated, for example because a file changed or was removed after the diff was created.
    * @example
    * ```ts
    * const diff = repo.diffIndexToWorkdir();
