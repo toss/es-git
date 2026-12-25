@@ -10,6 +10,7 @@ use napi_derive::napi;
 use std::ops::Deref;
 
 #[napi(string_enum)]
+#[derive(Clone, Copy)]
 pub enum FileFavor {
   /// When a region of a file is changed in both branches, a conflict will be
   /// recorded in the index so that git_checkout can produce a merge file with
@@ -41,6 +42,7 @@ impl From<FileFavor> for git2::FileFavor {
 }
 
 #[napi(object)]
+#[derive(Clone)]
 pub struct MergeOptions {
   /// Detect file renames
   pub find_renames: Option<bool>,

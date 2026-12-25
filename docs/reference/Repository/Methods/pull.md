@@ -7,8 +7,13 @@ The remote and branch default to the upstream of the current branch
 (`pull.ff`, `branch.<name>.rebase`, `pull.rebase`); with none of them set, only a
 fast-forward is allowed.
 
-A fast-forward never overwrites local changes: when the checkout would, it throws
-before the branch is moved. On a merge conflict, `MERGE_HEAD` and the conflicts in the
+A pull never overwrites local changes: when it would, it throws before the branch is moved.
+Like in git, a merge requires that nothing is staged, and ignored files are not protected: if
+the pull writes a file at the same path, it replaces the ignored one, also when a rebase
+replays a commit that stopped tracking the file. A pull that would have to delete a directory with untracked or ignored files in it, or a submodule that is
+checked out, throws instead.
+
+On a merge conflict, `MERGE_HEAD` and the conflicts in the
 index are left in place. On a rebase conflict, the rebase is left in progress so it can be
 continued with `openRebase()` or aborted. A rebase requires a clean working tree and
 index, and only replays local commits: the fork point is computed from the reflog of the
@@ -16,7 +21,11 @@ remote-tracking branch, so commits the upstream rewrote or dropped are not repla
 
 The work runs on a worker thread with its own handle to the repository; do not use
 this repository from JavaScript until the returned promise settles. The index of this
-`Repository` is re-read when it settles.
+`Repository` is re-read when it settles, so save changes to it with `Index.write()` first:
+`pull()` throws if it finds unsaved ones. It cannot find them if another process has written
+the index file in the meantime, and they are lost. With `index.skipHash` set, `pull()` also
+throws if another process has written the index file since this `Repository` read it; call
+`Index.read(true)` first.
 
 ## Signature
 
@@ -309,12 +318,12 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws without changing the local branch when the repository is bare, another<br>operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and<br> <code>remote</code>  or  <code>branch</code>  is missing, the current branch has no upstream,  <code>branch</code>  is not a valid<br>branch name,  <code>mergeOptions.failOnConflict</code>  is  <code>true</code> ,  <code>pull.rebase</code>  is  <code>merges</code>  or<br> <code>interactive</code> , the fetch fails, the branches have diverged with the  <code>FfOnly</code>  strategy, a<br>rebase is requested with uncommitted changes, a fast-forward would overwrite local changes,<br>or a signature is needed and none is configured.</p>
+    <p class="param-description">Throws without changing the local branch when the repository is bare, another<br>operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and<br> <code>remote</code>  or  <code>branch</code>  is missing, the current branch has no upstream,  <code>branch</code>  is not a valid<br>branch name,  <code>mergeOptions.failOnConflict</code>  is  <code>true</code> ,  <code>pull.rebase</code>  is  <code>merges</code>  or<br> <code>interactive</code> , the fetch fails, the branches have diverged with the  <code>FfOnly</code>  strategy, a<br>rebase is requested with uncommitted changes, a merge is needed and something is staged or<br>the histories have no common ancestor, local changes would be overwritten, a file that needs an<br>update is read-only, a conflict cannot be written because  <code>&lt;path&gt;.lock</code>  exists (such as<br> <code>Gemfile.lock</code>  for  <code>Gemfile</code> ), the index is locked or has unsaved changes, HEAD or its branch changes during the fetch, the repository was opened with<br> <code>fromEnv</code> , or a signature is needed and none is configured.</p>
   </li>
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws after something changed when a later step fails; nothing is rolled back and<br>the message says what is left: a rebase that stops with an error is still in progress, and a<br>merge whose commit cannot be created leaves  <code>MERGE_HEAD</code>  and the merged index in place.</p>
+    <p class="param-description">Throws after something changed when a later step fails; nothing is rolled back and<br>the message says what is left: a rebase that stops with an error is still in progress and<br>should be aborted, a checkout that fails halfway leaves some files changed, and a<br>merge whose commit cannot be created leaves  <code>MERGE_HEAD</code>  and the merged index in place.</p>
   </li>
 </ul>
 
