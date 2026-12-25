@@ -1,3 +1,4 @@
+use crate::abort::{AbortSignal, AsyncTask};
 use crate::checkout::CheckoutOptions;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::repository::Repository;

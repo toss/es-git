@@ -1,3 +1,4 @@
+use crate::abort::{AbortSignal, AsyncTask};
 use crate::js::{AwaitedAnswer, AwaitedCallback, WaitableCallback};
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;

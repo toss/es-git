@@ -1,3 +1,4 @@
+use crate::abort::{AbortSignal, AsyncTask};
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
