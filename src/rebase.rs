@@ -1,9 +1,11 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::checkout::CheckoutOptions;
 use crate::index::Index;
+use crate::iterable::{catch_next, throw_from_generator};
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
-use crate::signature::{Signature, SignaturePayload};
+use crate::signature::{explicit_signature, Signature, SignaturePayload};
+use crate::util::reject_nul;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -26,11 +28,13 @@ pub struct RebaseCommitOptions {
 /// (e.g., `for (const op of rebase) { ... }` or calling `next()`).
 pub struct Rebase {
   pub(crate) inner: SharedReference<Repository, git2::Rebase<'static>>,
+  /// libgit2 keeps pointers to the paths and labels of the checkout options until the rebase is freed.
+  _options: Option<git2::RebaseOptions<'static>>,
 }
 
 #[napi]
 impl Rebase {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the count of rebase operations that are to be applied.
   ///
   /// @category Rebase/Methods
@@ -46,7 +50,7 @@ impl Rebase {
     self.inner.len()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the original `HEAD` ref name for merge rebases.
   ///
   /// @category Rebase/Methods
@@ -62,7 +66,7 @@ impl Rebase {
     self.inner.orig_head_name().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the original `HEAD` id for merge rebases.
   ///
   /// @category Rebase/Methods
@@ -78,7 +82,7 @@ impl Rebase {
     self.inner.orig_head_id().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the index produced by the last operation, which is the result of
   /// `next()` and which will be committed by the next invocation of
   /// `commit()`. This is useful for resolving conflicts in an in-memory
@@ -103,7 +107,7 @@ impl Rebase {
     Ok(index)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Deprecated name of `inMemoryIndex()`.
   ///
   /// @deprecated Use `inMemoryIndex()` instead.
@@ -111,7 +115,7 @@ impl Rebase {
     self.in_memory_index()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Commits the current patch.  You must have resolved any conflicts that
   /// were introduced during the patch application from the rebase next
   /// invocation.
@@ -139,10 +143,7 @@ impl Rebase {
   /// }
   /// ```
   pub fn commit(&mut self, options: RebaseCommitOptions) -> crate::Result<String> {
-    let author = options
-      .author
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok());
+    let author = explicit_signature(options.author)?;
     let committer = Signature::try_from(options.committer).and_then(git2::Signature::try_from)?;
     let oid = self
       .inner
@@ -150,7 +151,7 @@ impl Rebase {
     Ok(oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Aborts a rebase that is currently in progress, resetting the repository
   /// and working directory to their state before rebase began.
   ///
@@ -166,7 +167,7 @@ impl Rebase {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Finishes a rebase that is currently in progress once all patches have
   /// been applied.
   ///
@@ -180,14 +181,12 @@ impl Rebase {
   ///
   /// @params {SignaturePayload | undefined | null} [signature] - The identity that is finishing the rebase
   pub fn finish(&mut self, signature: Option<SignaturePayload>) -> crate::Result<()> {
-    let signature = signature
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok());
+    let signature = explicit_signature(signature)?;
     self.inner.finish(signature.as_ref())?;
     Ok(())
   }
 
-  #[napi(js_name = "next")]
+  #[napi(js_name = "next", catch_unwind)]
   pub fn get_next(&mut self) -> crate::Result<Option<RebaseOperation>> {
     match self.inner.next() {
       Some(x) => {
@@ -198,7 +197,7 @@ impl Rebase {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns an iterator that performs the remaining rebase operations.
   ///
   /// Each step applies the next operation, exactly like `next()`: the
@@ -232,10 +231,10 @@ impl<'env> ScopedGenerator<'env> for RebaseIter {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    match self.rebase.get_next() {
+    catch_next(env, || match self.rebase.get_next() {
       Ok(operation) => operation,
-      Err(err) => crate::iterable::throw_from_generator(env, err),
-    }
+      Err(err) => throw_from_generator(env, err),
+    })
   }
 }
 
@@ -362,29 +361,31 @@ impl RebaseOptions {
   }
 }
 
-impl From<RebaseOptions> for git2::RebaseOptions<'_> {
-  fn from(value: RebaseOptions) -> Self {
+impl TryFrom<RebaseOptions> for git2::RebaseOptions<'_> {
+  type Error = crate::Error;
+
+  fn try_from(value: RebaseOptions) -> crate::Result<Self> {
     let mut builder = git2::RebaseOptions::new();
     if let Some(quiet) = value.quiet {
       builder.quiet(quiet);
     }
     builder.inmemory(value.is_in_memory());
     if let Some(rewrite_notes_ref) = value.rewrite_notes_ref {
-      builder.rewrite_notes_ref(&rewrite_notes_ref);
+      builder.rewrite_notes_ref(&reject_nul("rewriteNotesRef", rewrite_notes_ref)?);
     }
     if let Some(merge_options) = value.merge_options {
       builder.merge_options(git2::MergeOptions::from(merge_options));
     }
     if let Some(checkout_options) = value.checkout_options {
-      builder.checkout_options(git2::build::CheckoutBuilder::from(checkout_options));
+      builder.checkout_options(git2::build::CheckoutBuilder::try_from(checkout_options)?);
     }
-    builder
+    Ok(builder)
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Initializes a rebase operation to rebase the changes in `branch`
   /// relative to `upstream` onto another branch. To begin the rebase process,
   /// call iterator.
@@ -441,22 +442,26 @@ impl Repository {
     env: Env,
     this: Reference<Repository>,
   ) -> crate::Result<Rebase> {
-    let inner = this.share_with(env, move |repo| {
+    let mut options = options.map(git2::RebaseOptions::try_from).transpose()?;
+    let inner = this.share_with(env, |repo| {
       repo
         .inner
         .rebase(
           branch.map(|x| x.deref()),
           upstream.map(|x| x.deref()),
           onto.map(|x| x.deref()),
-          options.map(git2::RebaseOptions::from).as_mut(),
+          options.as_mut(),
         )
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
-    Ok(Rebase { inner })
+    Ok(Rebase {
+      inner,
+      _options: options,
+    })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Opens an existing rebase that was previously started by either an
   /// invocation of `rebase()` or by another client.
   ///
@@ -478,13 +483,17 @@ impl Repository {
     env: Env,
     this: Reference<Repository>,
   ) -> crate::Result<Rebase> {
-    let inner = this.share_with(env, move |repo| {
+    let mut options = options.map(git2::RebaseOptions::try_from).transpose()?;
+    let inner = this.share_with(env, |repo| {
       repo
         .inner
-        .open_rebase(options.map(git2::RebaseOptions::from).as_mut())
+        .open_rebase(options.as_mut())
         .map_err(crate::Error::from)
         .map_err(|e| e.into())
     })?;
-    Ok(Rebase { inner })
+    Ok(Rebase {
+      inner,
+      _options: options,
+    })
   }
 }

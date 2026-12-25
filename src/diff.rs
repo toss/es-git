@@ -1,8 +1,10 @@
 use crate::index::Index;
+use crate::iterable::catch_next;
 use crate::repository::Repository;
 use crate::tree::Tree;
-use crate::util::{bitflags_contain, path_to_string};
+use crate::util::{bitflags_contain, path_to_string, reject_nul};
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::ops::Deref;
 
@@ -19,7 +21,7 @@ pub enum DiffFlags {
   Exists = 8,
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Check diff flags contains given flags.
 ///
 /// @category Diff
@@ -287,7 +289,7 @@ pub struct Diff {
 
 #[napi]
 impl Diff {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Merge one diff into another.
   ///
   /// This merges items from the "from" list into the "self" list.  The
@@ -311,7 +313,7 @@ impl Diff {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns an iterator over the deltas in this diff.
   ///
   /// @category Diff/Methods
@@ -329,7 +331,7 @@ impl Diff {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if deltas are sorted case sensitively or insensitively.
   ///
   /// @category Diff/Methods
@@ -345,7 +347,7 @@ impl Diff {
     self.inner.is_sorted_icase()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Accumulate diff statistics for all patches.
   ///
   /// @category Diff/Methods
@@ -363,7 +365,7 @@ impl Diff {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Iterate over a diff generating formatted text output.
   ///
   /// The output follows `git diff`. For the `Patch` and `PatchId` formats, each
@@ -413,7 +415,7 @@ impl Diff {
     Ok(String::from_utf8_lossy(&output).into_owned())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Transform a diff marking file renames, copies, etc.
   ///
   /// This modifies a diff in place, replacing old entries that look like
@@ -446,7 +448,7 @@ pub struct DiffStats {
 
 #[napi]
 impl DiffStats {
-  #[napi(getter)]
+  #[napi(getter, catch_unwind)]
   /// Get the total number of files changed in a diff.
   ///
   /// @category Diff/DiffStats
@@ -462,7 +464,7 @@ impl DiffStats {
     self.inner.files_changed()
   }
 
-  #[napi(getter)]
+  #[napi(getter, catch_unwind)]
   /// Get the total number of insertions in a diff
   ///
   /// @category Diff/DiffStats
@@ -478,7 +480,7 @@ impl DiffStats {
     self.inner.insertions()
   }
 
-  #[napi(getter)]
+  #[napi(getter, catch_unwind)]
   /// Get the total number of deletions in a diff
   ///
   /// @category Diff/DiffStats
@@ -502,13 +504,13 @@ pub struct Deltas {
 }
 
 #[napi]
-impl Generator for Deltas {
+impl<'env> ScopedGenerator<'env> for Deltas {
   type Yield = DiffDelta;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().map(DiffDelta::from)
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || self.inner.next().map(DiffDelta::from))
   }
 }
 
@@ -539,7 +541,7 @@ impl From<git2::DiffDelta<'_>> for DiffDelta {
 
 #[napi]
 impl DiffDelta {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the flags on the delta.
   ///
   /// @category Diff/DiffDelta
@@ -563,7 +565,7 @@ impl DiffDelta {
     self.flags.bits()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the number of files in this delta.
   ///
   /// @category Diff/DiffDelta
@@ -579,7 +581,7 @@ impl DiffDelta {
     self.num_files as u32
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the status of this entry.
   ///
   /// @category Diff/DiffDelta
@@ -595,7 +597,7 @@ impl DiffDelta {
     self.status.into()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Return the file which represents the "from" side of the diff.
   ///
   /// What side this means depends on the function that was used to generate
@@ -614,7 +616,7 @@ impl DiffDelta {
     self.old_file.clone()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Return the file which represents the "to" side of the diff.
   ///
   /// What side this means depends on the function that was used to generate
@@ -707,7 +709,7 @@ impl From<git2::DiffFile<'_>> for DiffFile {
 
 #[napi]
 impl DiffFile {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the Oid of this item.
   ///
   /// If this entry represents an absent side of a diff (e.g. the `oldFile`
@@ -726,7 +728,7 @@ impl DiffFile {
     self.id.to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the path of the entry relative to the working directory of the
   /// repository.
   ///
@@ -743,7 +745,7 @@ impl DiffFile {
     self.path.clone()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the size of this entry, in bytes.
   ///
   /// @category Diff/DiffFile
@@ -759,7 +761,7 @@ impl DiffFile {
     self.size
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns `true` if file(s) are treated as binary data.
   ///
   /// @category Diff/DiffFile
@@ -775,7 +777,7 @@ impl DiffFile {
     self.is_binary
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns `true` if `id` value is known correct.
   ///
   /// @category Diff/DiffFile
@@ -791,7 +793,7 @@ impl DiffFile {
     self.is_valid_id
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns `true` if file exists at this side of the delta.
   ///
   /// @category Diff/DiffFile
@@ -807,7 +809,7 @@ impl DiffFile {
     self.exists
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns file mode.
   ///
   /// @category Diff/DiffFile
@@ -943,8 +945,10 @@ pub struct DiffOptions {
   pub pathspecs: Option<Vec<String>>,
 }
 
-impl From<DiffOptions> for git2::DiffOptions {
-  fn from(value: DiffOptions) -> Self {
+impl TryFrom<DiffOptions> for git2::DiffOptions {
+  type Error = crate::Error;
+
+  fn try_from(value: DiffOptions) -> crate::Result<Self> {
     let mut opts = git2::DiffOptions::new();
     if let Some(reverse) = value.reverse {
       opts.reverse(reverse);
@@ -1046,23 +1050,23 @@ impl From<DiffOptions> for git2::DiffOptions {
       opts.max_size(max_size);
     }
     if let Some(old_prefix) = value.old_prefix {
-      opts.old_prefix(old_prefix);
+      opts.old_prefix(reject_nul("oldPrefix", old_prefix)?);
     }
     if let Some(new_prefix) = value.new_prefix {
-      opts.new_prefix(new_prefix);
+      opts.new_prefix(reject_nul("newPrefix", new_prefix)?);
     }
     if let Some(pathspecs) = value.pathspecs {
       for pathspec in pathspecs {
-        opts.pathspec(pathspec);
+        opts.pathspec(reject_nul("pathspecs", pathspec)?);
       }
     }
-    opts
+    Ok(opts)
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a diff with the difference between two tree objects.
   ///
   /// This is equivalent to `git diff <old-tree> <new-tree>`.
@@ -1095,7 +1099,10 @@ impl Repository {
     new_tree: Option<&Tree>,
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
-    let mut opts: git2::DiffOptions = options.map(|x| x.into()).unwrap_or_default();
+    let mut opts = options
+      .map(git2::DiffOptions::try_from)
+      .transpose()?
+      .unwrap_or_default();
     let inner = this.share_with(env, |repo| {
       repo
         .inner
@@ -1110,7 +1117,7 @@ impl Repository {
     Ok(Diff { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a diff between two index objects.
   ///
   /// @category Repository/Methods
@@ -1138,7 +1145,10 @@ impl Repository {
     new_index: &Index,
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
-    let mut opts: git2::DiffOptions = options.map(|x| x.into()).unwrap_or_default();
+    let mut opts = options
+      .map(git2::DiffOptions::try_from)
+      .transpose()?
+      .unwrap_or_default();
     let inner = this.share_with(env, |repo| {
       repo
         .inner
@@ -1149,7 +1159,7 @@ impl Repository {
     Ok(Diff { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a diff between the repository index and the workdir directory.
   ///
   /// This matches the `git diff` command.  See the note below on
@@ -1181,7 +1191,10 @@ impl Repository {
     index: Option<&Index>,
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
-    let mut opts: git2::DiffOptions = options.map(|x| x.into()).unwrap_or_default();
+    let mut opts = options
+      .map(git2::DiffOptions::try_from)
+      .transpose()?
+      .unwrap_or_default();
     let inner = this.share_with(env, |repo| {
       repo
         .inner
@@ -1192,7 +1205,7 @@ impl Repository {
     Ok(Diff { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a diff between a tree and the working directory.
   ///
   /// The tree you provide will be used for the "oldFile" side of the delta,
@@ -1231,7 +1244,10 @@ impl Repository {
     old_tree: Option<&Tree>,
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
-    let mut opts: git2::DiffOptions = options.map(|x| x.into()).unwrap_or_default();
+    let mut opts = options
+      .map(git2::DiffOptions::try_from)
+      .transpose()?
+      .unwrap_or_default();
     let inner = this.share_with(env, |repo| {
       repo
         .inner
@@ -1242,7 +1258,7 @@ impl Repository {
     Ok(Diff { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a diff between a tree and the working directory using index data
   /// to account for staged deletes, tracked files, etc.
   ///
@@ -1272,7 +1288,10 @@ impl Repository {
     old_tree: Option<&Tree>,
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
-    let mut opts: git2::DiffOptions = options.map(|x| x.into()).unwrap_or_default();
+    let mut opts = options
+      .map(git2::DiffOptions::try_from)
+      .transpose()?
+      .unwrap_or_default();
     let inner = this.share_with(env, |repo| {
       repo
         .inner

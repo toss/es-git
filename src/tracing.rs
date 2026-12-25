@@ -58,7 +58,7 @@ fn tracing_callback(level: git2::TraceLevel, msg: &[u8]) {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Set the global subscriber called when libgit2 produces a tracing message.
 ///
 /// @category Tracing
@@ -82,7 +82,7 @@ pub fn trace_set(
   Ok(())
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Clear the global subscriber
 ///
 /// @category Tracing

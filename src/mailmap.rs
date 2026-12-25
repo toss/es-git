@@ -70,7 +70,7 @@ impl Mailmap {
   ///   addEntry(entry: AddMailmapEntryData): void;
   /// }
   /// ```
-  #[napi]
+  #[napi(catch_unwind)]
   pub fn add_entry(&mut self, entry: AddMailmapEntryData) -> crate::Result<()> {
     self.inner.add_entry(
       entry.real_name.as_deref(),
@@ -97,7 +97,7 @@ impl Mailmap {
   ///   resolveSignature(signature: SignaturePayload): Signature;
   /// }
   /// ```
-  #[napi]
+  #[napi(catch_unwind)]
   pub fn resolve_signature(&self, signature: SignaturePayload) -> crate::Result<Signature> {
     let git_signature = git2::Signature::try_from(Signature::try_from(signature)?)?;
 
@@ -112,7 +112,7 @@ impl Mailmap {
 
 #[napi]
 impl Commit {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the author of this commit, using the mailmap to map it to the canonical name and email.
   ///
   /// @category Commit/Methods
@@ -133,7 +133,7 @@ impl Commit {
     Ok(signature)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the committer of this commit, using the mailmap to map it to the canonical name and email.
   ///
   /// @category Commit/Methods
@@ -169,7 +169,7 @@ impl Repository {
   /// ```
   ///
   /// @returns The mailmap object if it exists, null otherwise
-  #[napi]
+  #[napi(catch_unwind)]
   pub fn mailmap(&self, this: Reference<Repository>, env: Env) -> Option<Mailmap> {
     let inner = this
       .share_with(env, |repo| {
@@ -201,7 +201,7 @@ impl Repository {
 /// ```ts
 /// function createMailmapFromBuffer(content: string): Mailmap;
 /// ```
-#[napi]
+#[napi(catch_unwind)]
 pub fn create_mailmap_from_buffer(content: String) -> crate::Result<Mailmap> {
   match git2::Mailmap::from_buffer(&content) {
     Ok(mailmap) => Ok(Mailmap {

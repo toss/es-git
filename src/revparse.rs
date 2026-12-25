@@ -14,7 +14,7 @@ pub enum RevparseMode {
   MergeBase = 4,
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Check revparse mode contains specific flags.
 ///
 /// @category Revparse
@@ -66,7 +66,7 @@ impl<'a> From<git2::Revspec<'a>> for Revspec {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Execute a rev-parse operation against the `spec` listed.
   ///
   /// The resulting revision specification is returned, or an error is
@@ -87,7 +87,7 @@ impl Repository {
     Ok(revspec.into())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find a single object, as specified by a revision string.
   ///
   /// @category Repository/Methods

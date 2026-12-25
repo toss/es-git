@@ -42,8 +42,10 @@ pub struct RevertOptions {
   pub checkout_options: Option<CheckoutOptions>,
 }
 
-impl From<RevertOptions> for git2::RevertOptions<'static> {
-  fn from(value: RevertOptions) -> Self {
+impl TryFrom<RevertOptions> for git2::RevertOptions<'static> {
+  type Error = crate::Error;
+
+  fn try_from(value: RevertOptions) -> crate::Result<Self> {
     let mut opts = git2::RevertOptions::new();
 
     if let Some(mainline) = value.mainline {
@@ -55,16 +57,16 @@ impl From<RevertOptions> for git2::RevertOptions<'static> {
     }
 
     if let Some(checkout_opts) = value.checkout_options {
-      opts.checkout_builder(checkout_opts.into());
+      opts.checkout_builder(checkout_opts.try_into()?);
     }
 
-    opts
+    Ok(opts)
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Reverts the given commit, applying the inverse of its changes to the
   /// HEAD commit and the working directory.
   ///
@@ -101,7 +103,7 @@ impl Repository {
   /// // repo.cleanupState();
   /// ```
   pub fn revert(&self, commit: &Commit, options: Option<RevertOptions>) -> crate::Result<()> {
-    let mut git_options = options.map(Into::into);
+    let mut git_options = options.map(git2::RevertOptions::try_from).transpose()?;
 
     self
       .inner
@@ -111,7 +113,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Reverts the given commit against the given "our" commit, producing an
   /// index that reflects the result of the revert.
   ///

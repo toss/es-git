@@ -1,9 +1,11 @@
 use crate::abort::{AbortSignal, AsyncTask};
 use crate::js::{AwaitedAnswer, AwaitedCallback, WaitableCallback};
 use crate::repository::Repository;
+use crate::util::{panic_message, reject_nul, reject_nul_in};
 use napi::bindgen_prelude::*;
 use napi::{JsValue, ValueType};
 use napi_derive::napi;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -718,15 +720,15 @@ pub struct ProxyOptions {
 }
 
 impl ProxyOptions {
-  pub(crate) fn to_git2_proxy_options(&self) -> git2::ProxyOptions<'static> {
+  pub(crate) fn to_git2_proxy_options(&self) -> Result<git2::ProxyOptions<'static>> {
     let mut proxy_options = git2::ProxyOptions::new();
     if let Some(true) = self.auto {
       proxy_options.auto();
     }
     if let Some(url) = &self.url {
-      proxy_options.url(url);
+      proxy_options.url(reject_nul("proxy.url", url)?);
     }
-    proxy_options
+    Ok(proxy_options)
   }
 }
 
@@ -1154,7 +1156,7 @@ impl<'a> FetchOptions {
     }
     fetch.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
-      fetch.proxy_options(proxy.to_git2_proxy_options());
+      fetch.proxy_options(proxy.to_git2_proxy_options()?);
     }
     if let Some(prune) = self.prune {
       fetch.prune(prune.into());
@@ -1170,7 +1172,7 @@ impl<'a> FetchOptions {
     }
     fetch.follow_redirects(follow_redirects.into());
     if let Some(custom_headers) = &self.custom_headers {
-      fetch.custom_headers(&custom_headers.iter().map(|x| x.as_str()).collect::<Vec<_>>());
+      fetch.custom_headers(&reject_nul_in("customHeaders", custom_headers)?);
     }
     Ok(fetch)
   }
@@ -1243,7 +1245,7 @@ impl<'a> PushOptions {
     }
     push.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
-      push.proxy_options(proxy.to_git2_proxy_options());
+      push.proxy_options(proxy.to_git2_proxy_options()?);
     }
     if let Some(pb_parallelism) = self.pb_parallelism {
       push.packbuilder_parallelism(pb_parallelism);
@@ -1254,10 +1256,10 @@ impl<'a> PushOptions {
     };
     push.follow_redirects(follow_redirects.into());
     if let Some(custom_headers) = &self.custom_headers {
-      push.custom_headers(&custom_headers.iter().map(|x| x.as_str()).collect::<Vec<_>>());
+      push.custom_headers(&reject_nul_in("customHeaders", custom_headers)?);
     }
     if let Some(remote_options) = &self.remote_options {
-      push.remote_push_options(&remote_options.iter().map(|x| x.as_str()).collect::<Vec<_>>());
+      push.remote_push_options(&reject_nul_in("remoteOptions", remote_options)?);
     }
     Ok(push)
   }
@@ -1475,6 +1477,8 @@ impl Remote {
   /// Run a network operation without holding the lock. libgit2 keeps the connection and the active
   /// refspecs in the remote, so two operations must never run on the same one.
   ///
+  /// A panic becomes an error, so that the caller can still pass the result through `CallbackError::check()`.
+  ///
   /// `updates_refspecs` tells whether success leaves the remote ready for `prune()` even if it was a copy.
   fn run<T>(
     &self,
@@ -1489,14 +1493,15 @@ impl Remote {
       };
       std::mem::replace(&mut *slot, copy)
     };
-    let result = operation(&mut taken.inner);
-    let updated = updates_refspecs && result.is_ok();
+    let result = catch_unwind(AssertUnwindSafe(|| operation(&mut taken.inner)));
+    let updated = updates_refspecs && matches!(result, Ok(Ok(_)));
     let mut slot = self.lock();
     if updated || (slot.is_copy && !taken.is_copy) {
       taken.is_copy = false;
       *slot = taken;
     }
-    result
+    drop(slot);
+    result.unwrap_or_else(|panic| Err(git2::Error::from_str(&panic_message(panic.as_ref()))))
   }
 
   fn repo_path(&self, env: Env) -> Result<PathBuf> {
@@ -1506,7 +1511,7 @@ impl Remote {
 
 #[napi]
 impl Remote {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the remote's name.
   ///
   /// @category Remote/Methods
@@ -1527,7 +1532,7 @@ impl Remote {
     Ok(name)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the remote's URL.
   ///
   /// @category Remote/Methods
@@ -1544,7 +1549,7 @@ impl Remote {
     Ok(url)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the remote's push URL.
   ///
   /// `pushurl()` is the deprecated name of this method.
@@ -1567,7 +1572,7 @@ impl Remote {
     Ok(push_url)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Deprecated name of `pushUrl()`.
   ///
   /// @deprecated Use `pushUrl()` instead.
@@ -1575,7 +1580,7 @@ impl Remote {
     self.push_url()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// List all refspecs.
   ///
   /// Filter refspec if has not valid `src` or `dst` with utf-8.
@@ -1617,7 +1622,7 @@ impl Remote {
       .collect::<Vec<_>>()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Download new data and update tips.
   ///
   /// Convenience function to connect to a remote, download the data, disconnect and update the remote-tracking branches.
@@ -1691,7 +1696,7 @@ impl Remote {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Perform a push.
   ///
   /// Perform all the steps for a push.
@@ -1755,7 +1760,7 @@ impl Remote {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Prune tracking refs that are no longer present on remote.
   ///
   /// @category Remote/Methods
@@ -1790,7 +1795,7 @@ impl Remote {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the remote’s default branch.
   ///
   /// The `fetch` operation from the remote is also performed.
@@ -1827,7 +1832,7 @@ impl Remote {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// List all remotes for a given repository
   ///
   /// @category Repository/Methods
@@ -1855,7 +1860,7 @@ impl Repository {
     Ok(remotes)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get remote from repository.
   ///
   /// @category Repository/Methods
@@ -1882,7 +1887,7 @@ impl Repository {
     Ok(remote)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find remote from repository.
   ///
   /// @category Repository/Methods
@@ -1898,7 +1903,7 @@ impl Repository {
     self.get_remote(this, env, name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add a remote with the default fetch refspec to the repository’s configuration.
   ///
   /// @category Repository/Methods

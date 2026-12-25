@@ -53,7 +53,7 @@ pub struct GitObject {
 
 #[napi]
 impl GitObject {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id (SHA1) of a repository object.
   ///
   /// @category GitObject/Methods
@@ -69,7 +69,7 @@ impl GitObject {
     self.inner.id().to_string()
   }
 
-  #[napi(js_name = "type")]
+  #[napi(js_name = "type", catch_unwind)]
   /// Get the object type of object.
   ///
   /// @category GitObject/Methods
@@ -85,7 +85,7 @@ impl GitObject {
     self.inner.kind().map(|x| x.into())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Recursively peel an object until an object of the specified type is met.
   ///
   /// @category GitObject/Methods
@@ -108,7 +108,7 @@ impl GitObject {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Recursively peel an object until a commit is found.
   ///
   /// @category GitObject/Methods
@@ -127,7 +127,7 @@ impl GitObject {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Recursively peel an object until a blob is found.
   ///
   /// @category GitObject/Methods
@@ -152,7 +152,7 @@ impl GitObject {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Attempt to view this object as a commit.
   ///
   /// @category GitObject/Methods
@@ -176,7 +176,7 @@ impl GitObject {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the objects in a repository.
   ///
   /// @category Repository/Methods
@@ -193,7 +193,7 @@ impl Repository {
     self.get_object(this, env, oid).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the objects in a repository.
   ///
   /// @category Repository/Methods

@@ -26,7 +26,7 @@ pub struct Blob {
 
 #[napi]
 impl Blob {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id (SHA1) of a repository blob.
   ///
   /// @category Blob/Methods
@@ -43,7 +43,7 @@ impl Blob {
     self.inner.id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Determine if the blob content is most certainly binary or not.
   ///
   /// @category Blob/Methods
@@ -60,7 +60,7 @@ impl Blob {
     self.inner.is_binary()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the content of this blob.
   ///
   /// @category Blob/Methods
@@ -77,7 +77,7 @@ impl Blob {
     self.inner.content().to_vec().into()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the size in bytes of the contents of this blob.
   ///
   /// @category Blob/Methods

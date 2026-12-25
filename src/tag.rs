@@ -1,8 +1,8 @@
 use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
-use crate::signature::{Signature, SignaturePayload};
+use crate::signature::{explicit_signature, Signature, SignaturePayload};
 use crate::sync_callback::SyncCallback;
-use crate::util::share_owner;
+use crate::util::{has_nul, share_owner};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -36,7 +36,7 @@ fn resolvable_tags<'repo>(
   }))
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Determine whether a tag name is valid, meaning that (when prefixed with refs/tags/) that
 /// it is a valid reference name, and that any additional tag name restrictions are imposed
 /// (eg, it cannot start with a -).
@@ -50,7 +50,7 @@ fn resolvable_tags<'repo>(
 /// @param {string} tagName - Tag name to check if it is valid.
 /// @returns Returns `true` if tag name is valid.
 pub fn is_valid_tag_name(tag_name: String) -> bool {
-  git2::Tag::is_valid_name(&tag_name)
+  !has_nul(&tag_name) && git2::Tag::is_valid_name(&tag_name)
 }
 
 #[napi]
@@ -63,7 +63,7 @@ pub struct Tag {
 
 #[napi]
 impl Tag {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id (SHA1) of a repository tag.
   ///
   /// @category Tag/Methods
@@ -79,7 +79,7 @@ impl Tag {
     self.inner.id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the message of a tag.
   ///
   /// @category Tag/Methods
@@ -99,7 +99,7 @@ impl Tag {
       .map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the name of a tag.
   ///
   /// @category Tag/Methods
@@ -117,7 +117,7 @@ impl Tag {
     Ok(name)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Recursively peel a tag until a non tag Git object is found.
   ///
   /// @category Tag/Methods
@@ -136,7 +136,7 @@ impl Tag {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the tagger (author) of a tag.
   ///
   /// @category Tag/Methods
@@ -152,7 +152,7 @@ impl Tag {
     self.inner.tagger().and_then(|x| Signature::try_from(x).ok())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the tagged object of a tag.
   ///
   /// This method performs a repository lookup for the given object and
@@ -174,7 +174,7 @@ impl Tag {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID of the tagged object of a tag.
   ///
   /// @category Tag/Methods
@@ -190,7 +190,7 @@ impl Tag {
     self.inner.target_id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the ObjectType of the tagged object of a tag.
   ///
   /// @category Tag/Methods
@@ -235,7 +235,7 @@ pub struct CreateLightweightTagOptions {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a tag object by prefix hash from the repository.
   ///
   /// @category Repository/Methods
@@ -252,7 +252,7 @@ impl Repository {
     self.get_tag(this, env, oid).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a tag object by prefix hash from the repository.
   ///
   /// @category Repository/Methods
@@ -276,7 +276,7 @@ impl Repository {
     Ok(Tag { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get a list with all the tags in the repository.
   ///
   /// Tags whose name is not valid utf8 are left out, and so are tags that do not resolve to an
@@ -298,7 +298,10 @@ impl Repository {
     Ok(names)
   }
 
-  #[napi(ts_args_type = "callback: (oid: string, name: string) => boolean | 'stop' | null | void")]
+  #[napi(
+    ts_args_type = "callback: (oid: string, name: string) => boolean | 'stop' | null | void",
+    catch_unwind
+  )]
   /// Iterate over all tags calling `callback` on each.
   /// The callback is provided the tag id and name.
   ///
@@ -343,7 +346,7 @@ impl Repository {
     callback.check(Ok(()))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Delete an existing tag reference.
   ///
   /// @category Repository/Methods
@@ -361,7 +364,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a new tag in the repository from an object.
   ///
   /// A new reference will also be created pointing to this tag object.
@@ -423,14 +426,13 @@ impl Repository {
   ) -> crate::Result<String> {
     let (tagger, force) = match options {
       Some(opts) => {
-        let tagger = opts.tagger.and_then(|x| Signature::try_from(x).ok());
+        let tagger = explicit_signature(opts.tagger)?;
         let force = opts.force.unwrap_or_default();
         (tagger, force)
       }
       None => (None, false),
     };
     let tagger = tagger
-      .and_then(|x| git2::Signature::try_from(x).ok())
       .or_else(|| self.inner.signature().ok())
       .ok_or(crate::Error::SignatureNotFound)?;
     let oid = self
@@ -440,7 +442,7 @@ impl Repository {
     Ok(oid)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a new tag in the repository from an object without creating a reference.
   ///
   /// The message will not be cleaned up.
@@ -475,10 +477,7 @@ impl Repository {
     message: String,
     options: Option<CreateAnnotationTagOptions>,
   ) -> crate::Result<String> {
-    let tagger = options
-      .and_then(|x| x.tagger)
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
+    let tagger = explicit_signature(options.and_then(|x| x.tagger))?
       .or_else(|| self.inner.signature().ok())
       .ok_or(crate::Error::SignatureNotFound)?;
     let oid = self
@@ -488,7 +487,7 @@ impl Repository {
     Ok(oid)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a new lightweight tag pointing at a target object.
   ///
   /// A new direct reference will be created pointing to this target object.

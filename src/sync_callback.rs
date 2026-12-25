@@ -4,8 +4,8 @@ use std::ffi::CString;
 use std::ptr;
 
 /// Return values that libgit2 traversals act on.
-const PROCEED: i32 = 0;
-const SKIP: i32 = 1;
+pub(crate) const PROCEED: i32 = 0;
+pub(crate) const SKIP: i32 = 1;
 const ABORT: i32 = -1;
 
 enum Failure {

@@ -36,6 +36,7 @@ pub mod signature;
 pub mod stash;
 pub mod status;
 pub mod submodule;
+mod submodule_list;
 mod sync_callback;
 pub mod tag;
 pub mod tracing;

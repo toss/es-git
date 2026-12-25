@@ -1,7 +1,9 @@
+use crate::iterable::catch_next;
 use crate::repository::Repository;
-use crate::signature::{Signature, SignaturePayload};
+use crate::signature::{explicit_signature, Signature, SignaturePayload};
 use git2::Oid;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 
 #[napi]
@@ -14,7 +16,7 @@ pub struct Note {
 
 #[napi]
 impl Note {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the note object's id
   ///
   /// @category Note/Methods
@@ -30,7 +32,7 @@ impl Note {
     self.inner.id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the note author
   ///
   /// @category Note/Methods
@@ -47,7 +49,7 @@ impl Note {
     Signature::try_from(sig)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the note committer
   ///
   /// @category Note/Methods
@@ -64,7 +66,7 @@ impl Note {
     Signature::try_from(sig)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the note message as a string.
   ///
   /// @category Note/Methods
@@ -142,16 +144,18 @@ pub struct NoteIterItem {
 }
 
 #[napi]
-impl Generator for Notes {
+impl<'env> ScopedGenerator<'env> for Notes {
   type Yield = NoteIterItem;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().and_then(|x| {
-      x.ok().map(|(note_id, annotated_id)| NoteIterItem {
-        note_id: note_id.to_string(),
-        annotated_id: annotated_id.to_string(),
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      self.inner.next().and_then(|x| {
+        x.ok().map(|(note_id, annotated_id)| NoteIterItem {
+          note_id: note_id.to_string(),
+          annotated_id: annotated_id.to_string(),
+        })
       })
     })
   }
@@ -159,7 +163,7 @@ impl Generator for Notes {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add a note for an object
   ///
   /// The `notesRef` argument is the canonical name of the reference to use,
@@ -181,16 +185,10 @@ impl Repository {
   pub fn note(&self, oid: String, note: String, options: Option<CreateNoteOptions>) -> crate::Result<String> {
     let opts = options.unwrap_or_default();
     let oid = Oid::from_str(&oid)?;
-    let author = opts
-      .author
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
+    let author = explicit_signature(opts.author)?
       .or_else(|| self.inner.signature().ok())
       .ok_or(crate::Error::SignatureNotFound)?;
-    let committer = opts
-      .committer
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
+    let committer = explicit_signature(opts.committer)?
       .or_else(|| self.inner.signature().ok())
       .ok_or(crate::Error::SignatureNotFound)?;
     let notes_ref = opts.notes_ref;
@@ -201,7 +199,7 @@ impl Repository {
     Ok(note_oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the default notes reference for this repository
   ///
   /// @category Repository/Methods
@@ -218,7 +216,7 @@ impl Repository {
     Ok(default_ref)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Creates a new iterator for notes in this repository.
   ///
   /// The `notesRef` argument is the canonical name of the reference to use,
@@ -257,7 +255,7 @@ impl Repository {
     Ok(Notes { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Read the note for an object.
   ///
   /// The `notesRef` argument is the canonical name of the reference to use,
@@ -297,7 +295,7 @@ impl Repository {
     Ok(Note { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Read the note for an object.
   ///
   /// The `notesRef` argument is the canonical name of the reference to use,
@@ -326,7 +324,7 @@ impl Repository {
     self.get_note(this, env, id, options).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove the note for an object.
   ///
   /// The `notesRef` argument is the canonical name of the reference to use,
@@ -347,16 +345,10 @@ impl Repository {
   pub fn delete_note(&self, id: String, options: Option<DeleteNoteOptions>) -> crate::Result<()> {
     let opts = options.unwrap_or_default();
     let id = Oid::from_str(&id)?;
-    let author = opts
-      .author
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
+    let author = explicit_signature(opts.author)?
       .or_else(|| self.inner.signature().ok())
       .ok_or(crate::Error::SignatureNotFound)?;
-    let committer = opts
-      .committer
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
+    let committer = explicit_signature(opts.committer)?
       .or_else(|| self.inner.signature().ok())
       .ok_or(crate::Error::SignatureNotFound)?;
     let notes_ref = opts.notes_ref;

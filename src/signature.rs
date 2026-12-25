@@ -1,3 +1,4 @@
+use crate::util::reject_nul;
 use napi_derive::napi;
 
 #[napi(object)]
@@ -43,7 +44,7 @@ pub struct SignatureTimeOptions {
   pub offset: Option<i32>,
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Create a new action signature.
 ///
 /// @category Signature
@@ -76,16 +77,19 @@ pub fn create_signature(
   email: String,
   time_options: Option<SignatureTimeOptions>,
 ) -> crate::Result<Signature> {
-  let git_signature = match time_options {
-    Some(opts) => git2::Signature::new(
-      &name,
-      &email,
-      &git2::Time::new(opts.timestamp, opts.offset.unwrap_or(0)),
-    ),
-    None => git2::Signature::now(&name, &email),
-  }?;
-  let signature = Signature::try_from(git_signature)?;
-  Ok(signature)
+  let payload = SignaturePayload {
+    name,
+    email,
+    time_options,
+  };
+  Signature::try_from(git2::Signature::try_from(payload)?)
+}
+
+/// Converts the identity in an option, or returns `None` if the option is not set.
+pub(crate) fn explicit_signature(payload: Option<SignaturePayload>) -> crate::Result<Option<git2::Signature<'static>>> {
+  payload
+    .map(|x| Signature::try_from(x).and_then(git2::Signature::try_from))
+    .transpose()
 }
 
 #[napi(object)]
@@ -110,13 +114,15 @@ impl TryFrom<SignaturePayload> for git2::Signature<'static> {
   type Error = crate::Error;
 
   fn try_from(value: SignaturePayload) -> Result<Self, Self::Error> {
+    let name = reject_nul("name", value.name)?;
+    let email = reject_nul("email", value.email)?;
     let signature = match value.time_options {
       Some(options) => git2::Signature::new(
-        &value.name,
-        &value.email,
+        &name,
+        &email,
         &git2::Time::new(options.timestamp, options.offset.unwrap_or(0)),
       ),
-      None => git2::Signature::now(&value.name, &value.email),
+      None => git2::Signature::now(&name, &email),
     }?;
     Ok(signature)
   }

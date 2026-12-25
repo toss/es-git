@@ -1,3 +1,4 @@
+use crate::iterable::{catch_next, throw_from_generator};
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
@@ -21,7 +22,7 @@ pub struct Revwalk {
 
 #[napi]
 impl Revwalk {
-  #[napi(js_name = "next")]
+  #[napi(js_name = "next", catch_unwind)]
   pub fn get_next(&mut self) -> crate::Result<Option<String>> {
     match self.inner.next() {
       Some(x) => {
@@ -32,7 +33,7 @@ impl Revwalk {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns an iterator over the commit IDs of this revwalk.
   ///
   /// The iterator advances this revwalk: `next()` and the iterator share the
@@ -62,7 +63,7 @@ impl Revwalk {
     RevwalkIter { revwalk: this }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Reset a revwalk to allow re-configuring it.
   ///
   /// The revwalk is automatically reset when iteration of its commits
@@ -80,7 +81,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the order in which commits are visited.
   ///
   /// @category Revwalk/Methods
@@ -121,7 +122,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Simplify the history by first-parent.
   ///
   /// No parents other than the first for each commit will be enqueued.
@@ -142,7 +143,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Mark a commit to start traversal from.
   ///
   /// The given OID must belong to a commitish on the walked repository.
@@ -168,7 +169,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Push the repository's HEAD.
   ///
   /// @category Revwalk/Methods
@@ -187,7 +188,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Push matching references.
   ///
   /// The OIDs pointed to by the references that match the given glob pattern
@@ -214,7 +215,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Push and hide the respective endpoints of the given range.
   ///
   /// @category Revwalk/Methods
@@ -237,7 +238,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Push the OID pointed to by a reference.
   ///
   /// @category Revwalk/Methods
@@ -258,7 +259,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Mark a commit as not of interest to this revwalk.
   ///
   /// @category Revwalk/Methods
@@ -278,7 +279,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Hide the repository's HEAD.
   ///
   /// @category Revwalk/Methods
@@ -297,7 +298,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Hide matching references.
   ///
   /// The OIDs pointed to by the references that match the given glob pattern
@@ -324,7 +325,7 @@ impl Revwalk {
     Ok(self)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Hide the OID pointed to by a reference.
   ///
   /// @category Revwalk/Methods
@@ -358,16 +359,16 @@ impl<'env> ScopedGenerator<'env> for RevwalkIter {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    match self.revwalk.get_next() {
+    catch_next(env, || match self.revwalk.get_next() {
       Ok(oid) => oid,
-      Err(err) => crate::iterable::throw_from_generator(env, err),
-    }
+      Err(err) => throw_from_generator(env, err),
+    })
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a revwalk that can be used to traverse the commit graph.
   ///
   /// @category Repository/Methods

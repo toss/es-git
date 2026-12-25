@@ -2,7 +2,7 @@ use crate::object::ObjectType;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
-#[napi]
+#[napi(catch_unwind)]
 /// Check if given string is valid Oid.
 ///
 /// @category Oid
@@ -18,7 +18,7 @@ pub fn is_valid_oid(value: String) -> bool {
   git2::Oid::from_str(&value).is_ok()
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Test if this Oid is all zeros.
 ///
 /// @category Oid
@@ -42,7 +42,7 @@ pub fn is_zero_oid(value: String) -> bool {
   false
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Creates an all zero Oid structure.
 ///
 /// @category Oid
@@ -56,7 +56,7 @@ pub fn zero_oid() -> String {
   git2::Oid::zero().to_string()
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Hashes the provided data as an object of the provided type, and returns
 /// an Oid corresponding to the result. This does not store the object
 /// inside any object database or repository.
@@ -75,7 +75,7 @@ pub fn hash_object_oid(obj_type: ObjectType, bytes: Buffer) -> crate::Result<Str
   Ok(oid.to_string())
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Hashes the content of the provided file as an object of the provided type,
 /// and returns an Oid corresponding to the result. This does not store the object
 /// inside any object database or repository.

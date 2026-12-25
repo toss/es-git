@@ -1,6 +1,8 @@
+use crate::iterable::catch_next;
 use crate::repository::Repository;
-use crate::signature::{Signature, SignaturePayload};
+use crate::signature::{explicit_signature, SignaturePayload};
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::ops::Deref;
 
@@ -121,7 +123,7 @@ pub struct StashEntry {
 
 #[napi]
 impl StashEntry {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the index of this stash entry.
   ///
   /// The index represents the position of this stash in the stash stack, where 0 is the most recent stash.
@@ -149,7 +151,7 @@ impl StashEntry {
     self.inner.index() as u32
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id (SHA1) of this stash entry.
   ///
   /// Each stash is stored as a commit object, and this returns the commit SHA.
@@ -177,7 +179,7 @@ impl StashEntry {
     self.inner.oid().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the message of this stash entry.
   ///
   /// Returns the message associated with the stash when it was created. If no custom message
@@ -234,7 +236,7 @@ pub struct StashList {
 
 #[napi]
 impl StashList {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets a stash entry from this list at the specified index.
   ///
   /// @category Stash/Methods
@@ -281,7 +283,7 @@ impl StashList {
       })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the count of stash entries in this list.
   ///
   /// @category Stash/Methods
@@ -297,7 +299,7 @@ impl StashList {
     self.inner.len() as u32
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if the stash list is empty.
   ///
   /// @category Stash/Methods
@@ -327,7 +329,7 @@ impl StashList {
     self.inner.is_empty()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns an iterator over the stash entries in this list.
   ///
   /// The iterator yields stash entries in order from newest (index 0) to oldest.
@@ -368,28 +370,30 @@ pub struct StashListIter {
 }
 
 #[napi]
-impl Generator for StashListIter {
+impl<'env> ScopedGenerator<'env> for StashListIter {
   type Yield = StashEntry;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    let current_index = self.index;
-    if current_index >= self.inner.len() {
-      return None;
-    }
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      let current_index = self.index;
+      if current_index >= self.inner.len() {
+        return None;
+      }
 
-    self.index += 1;
+      self.index += 1;
 
-    self.inner.get(current_index).map(|entry| StashEntry {
-      inner: StashEntryInner::Owned(entry.clone()),
+      self.inner.get(current_index).map(|entry| StashEntry {
+        inner: StashEntryInner::Owned(entry.clone()),
+      })
     })
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Save the local modifications to a new stash.
   ///
   /// This method saves your current working directory and index state to a new stash entry,
@@ -429,10 +433,7 @@ impl Repository {
   pub fn stash_save(&mut self, options: Option<StashSaveOptions>) -> crate::Result<String> {
     let options = options.unwrap_or_default();
 
-    let stasher = options
-      .stasher
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok())
+    let stasher = explicit_signature(options.stasher)?
       .or_else(|| self.inner.signature().ok())
       .ok_or(crate::Error::SignatureNotFound)?;
 
@@ -453,7 +454,7 @@ impl Repository {
     Ok(oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Apply a single stashed state from the stash list.
   ///
   /// This method applies the changes from a stash entry to your working directory.
@@ -498,7 +499,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove a single stashed state from the stash list.
   ///
   /// This permanently deletes a stash entry. The stash is removed from the list and
@@ -533,7 +534,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Apply a single stashed state from the stash list and remove it from the list if successful.
   ///
   /// This method combines `stashApply` and `stashDrop` into a single operation. It applies
@@ -578,7 +579,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the list of stash states in the repository.
   ///
   /// Returns a StashList object that provides access to all stashes in the repository.

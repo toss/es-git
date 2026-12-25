@@ -131,7 +131,7 @@ impl Task for PullTask {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Fetch a branch from a remote and integrate it into the current branch, like `git pull`.
   ///
   /// The remote and branch default to the upstream of the current branch

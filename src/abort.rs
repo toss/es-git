@@ -1,3 +1,4 @@
+use crate::util::catch_panic;
 use napi::bindgen_prelude::{
   AbortSignal as NapiAbortSignal, AsyncTask as NapiAsyncTask, FnArgs, FromNapiValue, Function, JsObjectValue, Object,
   ObjectRef, PromiseRaw, ToNapiValue, Unknown,
@@ -88,7 +89,7 @@ impl<T: Task> Task for AbortableTask<T> {
   type JsValue = T::JsValue;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    self.task.compute()
+    catch_panic(|| self.task.compute())
   }
 
   fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {

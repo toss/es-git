@@ -1,5 +1,7 @@
+use crate::iterable::catch_next;
 use git2::Oid;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi::Env;
 use napi_derive::napi;
 
@@ -28,7 +30,7 @@ impl From<&git2::ReflogEntry<'_>> for ReflogEntry {
 
 #[napi]
 impl ReflogEntry {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the committer of this reflog entry.
   ///
   /// @category ReflogEntry/Methods
@@ -45,7 +47,7 @@ impl ReflogEntry {
     Signature::try_from(self.committer.clone())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the new object ID (SHA1) of this reflog entry.
   ///
   /// `idNew()` is the deprecated name of this method.
@@ -64,7 +66,7 @@ impl ReflogEntry {
     self.id_new.to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Deprecated name of `newId()`.
   ///
   /// @deprecated Use `newId()` instead.
@@ -72,7 +74,7 @@ impl ReflogEntry {
     self.new_id()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the old object ID (SHA1) of this reflog entry.
   ///
   /// `idOld()` is the deprecated name of this method.
@@ -91,7 +93,7 @@ impl ReflogEntry {
     self.id_old.to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Deprecated name of `oldId()`.
   ///
   /// @deprecated Use `oldId()` instead.
@@ -99,7 +101,7 @@ impl ReflogEntry {
     self.old_id()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the message of this reflog entry.
   ///
   /// @category ReflogEntry/Methods
@@ -131,13 +133,13 @@ pub struct ReflogIter {
 }
 
 #[napi]
-impl Generator for ReflogIter {
+impl<'env> ScopedGenerator<'env> for ReflogIter {
   type Yield = ReflogEntry;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().map(|entry| ReflogEntry::from(&entry))
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || self.inner.next().map(|entry| ReflogEntry::from(&entry)))
   }
 }
 
@@ -149,7 +151,7 @@ pub struct Reflog {
 
 #[napi]
 impl Reflog {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Append a new entry to the reflog.
   ///
   /// @category Reflog/Methods
@@ -172,7 +174,7 @@ impl Reflog {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove an entry from the reflog.
   ///
   /// @category Reflog/Methods
@@ -192,7 +194,7 @@ impl Reflog {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get a reflog entry by index.
   ///
   /// @category Reflog/Methods
@@ -210,7 +212,7 @@ impl Reflog {
     self.inner.get(i as usize).map(|entry| ReflogEntry::from(&entry))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the number of entries in the reflog.
   ///
   /// @category Reflog/Methods
@@ -227,7 +229,7 @@ impl Reflog {
     self.inner.len() as u32
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if the reflog is empty.
   ///
   /// @category Reflog/Methods
@@ -244,7 +246,7 @@ impl Reflog {
     self.inner.is_empty()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create an iterator over the entries in the reflog.
   ///
   /// @category Reflog/Methods
@@ -263,7 +265,7 @@ impl Reflog {
     Ok(ReflogIter { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Write the reflog to disk.
   ///
   /// @category Reflog/Methods
@@ -283,7 +285,7 @@ impl Reflog {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reflog by its name.
   ///
   /// @category Repository/Methods
@@ -309,7 +311,7 @@ impl Repository {
     Ok(Reflog { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Rename a reflog.
   ///
   /// @category Repository/Methods
@@ -331,7 +333,7 @@ impl Repository {
       .map_err(crate::Error::from)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Delete a reflog.
   ///
   /// @category Repository/Methods

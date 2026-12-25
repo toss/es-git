@@ -1,6 +1,8 @@
+use crate::iterable::catch_next;
 use crate::repository::Repository;
 use crate::signature::Signature;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::collections::HashSet;
 use std::convert::TryFrom;
@@ -207,58 +209,62 @@ impl<'a> From<&git2::BlameHunk<'a>> for BlameHunk {
 }
 
 #[napi]
-impl Generator for BlameHunks {
+impl<'env> ScopedGenerator<'env> for BlameHunks {
   type Yield = BlameHunk;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    if self.current_index >= self.total_count {
-      return None;
-    }
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      if self.current_index >= self.total_count {
+        return None;
+      }
 
-    let result = self.inner.get_hunk_by_index(self.current_index).ok();
-    self.current_index += 1;
+      let result = self.inner.get_hunk_by_index(self.current_index).ok();
+      self.current_index += 1;
 
-    result
+      result
+    })
   }
 }
 
 #[napi]
-impl Generator for BlameHunksByLine {
+impl<'env> ScopedGenerator<'env> for BlameHunksByLine {
   type Yield = BlameHunk;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    if self.processed_hunks.len() >= self.total_hunk_count {
-      return None;
-    }
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      if self.processed_hunks.len() >= self.total_hunk_count {
+        return None;
+      }
 
-    while self.processed_hunks.len() < self.total_hunk_count {
-      if let Ok(hunk) = self.inner.get_hunk_by_line(self.current_line) {
-        let hunk_key = (hunk.final_start_line_number, hunk.lines_in_hunk);
+      while self.processed_hunks.len() < self.total_hunk_count {
+        if let Ok(hunk) = self.inner.get_hunk_by_line(self.current_line) {
+          let hunk_key = (hunk.final_start_line_number, hunk.lines_in_hunk);
 
-        if self.processed_hunks.insert(hunk_key) {
-          self.current_line = hunk.final_start_line_number + hunk.lines_in_hunk;
-          return Some(hunk);
+          if self.processed_hunks.insert(hunk_key) {
+            self.current_line = hunk.final_start_line_number + hunk.lines_in_hunk;
+            return Some(hunk);
+          }
+        }
+
+        self.current_line += 1;
+
+        if self.processed_hunks.len() >= self.total_hunk_count {
+          break;
         }
       }
 
-      self.current_line += 1;
-
-      if self.processed_hunks.len() >= self.total_hunk_count {
-        break;
-      }
-    }
-
-    None
+      None
+    })
   }
 }
 
 #[napi]
 impl Blame {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the number of hunks in the blame result
   ///
   /// @category Blame/Methods
@@ -274,7 +280,7 @@ impl Blame {
     self.inner.len() as u32
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Checks if the blame result is empty
   ///
   /// @category Blame/Methods
@@ -290,7 +296,7 @@ impl Blame {
     self.inner.is_empty()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets blame information for the specified index
   ///
   /// @category Blame/Methods
@@ -313,7 +319,7 @@ impl Blame {
     Ok(BlameHunk::from(&hunk))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets blame information for the specified line
   ///
   /// @category Blame/Methods
@@ -336,7 +342,7 @@ impl Blame {
     Ok(BlameHunk::from(&hunk))
   }
 
-  #[napi(iterator)]
+  #[napi(iterator, catch_unwind)]
   /// Gets all blame hunks as an iterator
   ///
   /// @category Blame/Methods
@@ -370,7 +376,7 @@ impl Blame {
     })
   }
 
-  #[napi(iterator)]
+  #[napi(iterator, catch_unwind)]
   /// Collects blame hunks by scanning file lines as an iterator
   ///
   /// @category Blame/Methods
@@ -405,7 +411,7 @@ impl Blame {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Generates blame information from an in-memory buffer
   ///
   /// @category Blame/Methods
@@ -445,7 +451,7 @@ impl Blame {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Creates a blame object for the file at the given path
   ///
   /// @category Repository/Methods
