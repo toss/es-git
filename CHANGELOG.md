@@ -1,5 +1,45 @@
 # Changelog
 
+## Version v0.8.0
+
+Released on December 25, 2026.
+
+- fix: stop pull() before it loses local changes (#267)
+- fix: keep files in place when a submodule update or clone fails (#266)
+- fix: throw errors instead of ending the process on bad input (#265)
+- chore!: declare package exports (#264)
+- feat: add clearer names for five methods and two options, and Index.writeTreeTo (#263)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 4 updates (#234)
+- feat: document shallow clone and add an unshallow fetch option (#262)
+- fix: handle lock reasons, stash messages and tag names that are not UTF-8 (#260)
+- feat: use one set of return values for iteration callbacks (#261)
+- feat: add a high-level pull API (#247)
+- fix: honor aborted and reused AbortSignals (#259)
+- fix: respect http.followRedirects when options are passed (#258)
+- fix: stop remote operations from hanging on exit and crashing when they overlap (#256)
+- feat: accept credential and certificate check callbacks for remotes (#245)
+- docs: document sync and async calls, unsupported features and field contracts (#255)
+- fix: throw callback errors instead of aborting the process (#254)
+- fix: stop Diff.print from returning incomplete patches (#253)
+- fix: regenerate declarations for Diff.print (#251)
+- fix: prepend line origin chars in diff.print() output (#213)
+- docs: generate llms.txt and llms-full.txt (#243)
+- docs: explain how to install binaries for several platforms (#242)
+- feat: accept options in statuses (#240)
+- fix: report transfer sizes above 4 GiB and reject when a remote callback throws (#239)
+- fix: make Revwalk and collections iterable as documented (#238)
+- fix: keep the owner alive for items yielded by iterators (#237)
+- fix(diff): honor renamesFromRewrites in findSimilar (#236)
+- chore(deps): bump the npm_and_yarn group across 2 directories with 12 updates (#228)
+- fix: generated declarations fail with skipLibCheck disabled (#227)
+- feat(repository)!: expose commit signing buffer APIs (#221)
+- fix: require Node.js 20 or later (#222)
+- fix: honor updateRef when creating signed commits (#225)
+- ci: automate the release and keep the generated binding in sync (#220)
+- docs: add missing docs (#210)
+
+We sincerely thank @GiHoon1123, @monotykamary, @poketopa, @xxxxxxjun for their contributions. We appreciate your great efforts!
+
 ## Version v0.7.0
 
 Released on May 17th, 2026.
