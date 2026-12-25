@@ -230,7 +230,7 @@ pub struct MergeAnalysisResult {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find a merge base between two commits
   ///
   /// @category Repository/Methods
@@ -249,7 +249,7 @@ impl Repository {
     Ok(merge_oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find a merge base given a list of commits
   ///
   /// This behaves similar to [`git merge-base`](https://git-scm.com/docs/git-merge-base#_discussion).
@@ -299,7 +299,7 @@ impl Repository {
     Ok(merge_oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find a merge base in preparation for an octopus merge.
   ///
   /// @category Repository/Methods
@@ -317,7 +317,7 @@ impl Repository {
     Ok(merge_oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find all merge bases between two commits
   ///
   /// @category Repository/Methods
@@ -341,7 +341,7 @@ impl Repository {
     Ok(oids)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find all merge bases given a list of commits
   ///
   /// @category Repository/Methods
@@ -364,7 +364,7 @@ impl Repository {
     Ok(oids)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Merges the given commit(s) into HEAD, writing the results into the
   /// working directory. Any changes are staged for commit and any conflicts
   /// are written to the index. Callers should inspect the repository's index
@@ -397,14 +397,16 @@ impl Repository {
   ) -> crate::Result<()> {
     let commits = annotated_commits.iter().map(|x| x.inner.deref()).collect::<Vec<_>>();
     let mut merge_opts = merge_options.map(git2::MergeOptions::from);
-    let mut checkout_opts = checkout_options.map(git2::build::CheckoutBuilder::from);
+    let mut checkout_opts = checkout_options
+      .map(git2::build::CheckoutBuilder::try_from)
+      .transpose()?;
     self
       .inner
       .merge(commits.as_slice(), merge_opts.as_mut(), checkout_opts.as_mut())?;
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Merge two commits, producing an index that reflects the result of
   /// the merge. The index may be written as-is to the working directory or
   /// checked out. If the index is to be converted to a tree, the caller
@@ -442,7 +444,7 @@ impl Repository {
     Ok(Index { inner, _repo: None })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Merge two trees, producing an index that reflects the result of
   /// the merge. The index may be written as-is to the working directory or
   /// checked out. If the index is to be converted to a tree, the caller
@@ -483,7 +485,7 @@ impl Repository {
     Ok(Index { inner, _repo: None })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Analyzes the given branch(es) and determines the opportunities for
   /// merging them into the HEAD of the repository.
   ///
@@ -506,7 +508,7 @@ impl Repository {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Analyzes the given branch(es) and determines the opportunities for
   /// merging them into a reference.
   ///

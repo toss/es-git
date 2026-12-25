@@ -1,8 +1,11 @@
 use crate::commit::Commit;
+use crate::iterable::catch_next;
 use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
 use crate::sync_callback::SyncCallback;
+use crate::util::has_nul;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::ops::Deref;
 use std::path::Path;
@@ -62,7 +65,7 @@ pub struct Tree {
 
 #[napi]
 impl Tree {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id (SHA1) of a repository object.
   ///
   /// @category Tree/Methods
@@ -78,7 +81,7 @@ impl Tree {
     self.inner.id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the number of entries listed in this tree.
   ///
   /// @category Tree/Methods
@@ -94,7 +97,7 @@ impl Tree {
     self.inner.len()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// @category Tree/Methods
   /// @signature
   /// ```ts
@@ -108,7 +111,7 @@ impl Tree {
     self.inner.is_empty()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns an iterator over the entries in this tree.
   ///
   /// @category Tree/Methods
@@ -125,7 +128,10 @@ impl Tree {
     Ok(TreeIter { inner })
   }
 
-  #[napi(ts_args_type = "mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void")]
+  #[napi(
+    ts_args_type = "mode: TreeWalkMode, callback: (entry: TreeEntry) => number | 'skip' | 'stop' | null | void",
+    catch_unwind
+  )]
   /// Traverse the entries in a tree and its subtrees in post or pre-order.
   ///
   /// @category Tree/Methods
@@ -161,7 +167,7 @@ impl Tree {
     callback.check(result)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a tree entry by SHA value.
   ///
   /// @category Tree/Methods
@@ -191,7 +197,7 @@ impl Tree {
     Ok(entry)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a tree entry by its position in the tree.
   ///
   /// @category Tree/Methods
@@ -220,7 +226,7 @@ impl Tree {
     Ok(entry)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a tree entry by its filename.
   ///
   /// @category Tree/Methods
@@ -235,6 +241,9 @@ impl Tree {
   ///
   /// @returns Tree entry.
   pub fn get_name(&self, this: Reference<Tree>, env: Env, filename: String) -> crate::Result<Option<TreeEntry>> {
+    if has_nul(&filename) {
+      return Ok(None);
+    }
     let entry = this
       .share_with(env, |tree| {
         tree
@@ -249,7 +258,7 @@ impl Tree {
     Ok(entry)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Retrieve a tree entry contained in a tree or in any of its subtrees,
   /// given its relative path.
   ///
@@ -280,7 +289,7 @@ impl Tree {
     Ok(entry)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Casts this Tree to be usable as an `GitObject`.
   ///
   /// @category Tree/Methods
@@ -306,14 +315,16 @@ pub struct TreeIter {
 }
 
 #[napi]
-impl Generator for TreeIter {
+impl<'env> ScopedGenerator<'env> for TreeIter {
   type Yield = TreeEntry;
   type Return = ();
   type Next = ();
 
-  fn next(&mut self, _value: Option<()>) -> Option<Self::Yield> {
-    self.inner.next().map(|e| TreeEntry {
-      inner: TreeEntryInner::Owned(e.to_owned()),
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      self.inner.next().map(|e| TreeEntry {
+        inner: TreeEntryInner::Owned(e.to_owned()),
+      })
     })
   }
 }
@@ -343,7 +354,7 @@ pub struct TreeEntry {
 
 #[napi]
 impl TreeEntry {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id of the object pointed by the entry.
   ///
   /// @category Tree/TreeEntry
@@ -359,7 +370,7 @@ impl TreeEntry {
     self.inner.id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the filename of a tree entry.
   ///
   /// @category Tree/TreeEntry
@@ -377,7 +388,7 @@ impl TreeEntry {
     Ok(name.to_string())
   }
 
-  #[napi(js_name = "type")]
+  #[napi(js_name = "type", catch_unwind)]
   /// Get the type of the object pointed by the entry.
   ///
   /// @category Tree/TreeEntry
@@ -393,7 +404,7 @@ impl TreeEntry {
     self.inner.kind().map(|x| x.into())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the UNIX file attributes of a tree entry.
   ///
   /// @category Tree/TreeEntry
@@ -409,7 +420,7 @@ impl TreeEntry {
     self.inner.filemode()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Convert a tree entry to the object it points to.
   ///
   /// @category Tree/TreeEntry
@@ -436,7 +447,7 @@ impl TreeEntry {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the objects in a repository.
   ///
   /// @category Repository/Methods
@@ -464,7 +475,7 @@ impl Repository {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the objects in a repository.
   ///
   /// @category Repository/Methods

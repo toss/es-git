@@ -3,6 +3,7 @@ use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::util;
+use crate::util::reject_nul;
 use crate::worktree::Worktree;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -122,8 +123,10 @@ pub struct RepositoryInitOptions {
   pub origin_url: Option<String>,
 }
 
-impl From<&RepositoryInitOptions> for git2::RepositoryInitOptions {
-  fn from(value: &RepositoryInitOptions) -> Self {
+impl TryFrom<&RepositoryInitOptions> for git2::RepositoryInitOptions {
+  type Error = crate::Error;
+
+  fn try_from(value: &RepositoryInitOptions) -> crate::Result<Self> {
     let mut opts = git2::RepositoryInitOptions::new();
     if let Some(bare) = value.bare {
       opts.bare(bare);
@@ -147,21 +150,21 @@ impl From<&RepositoryInitOptions> for git2::RepositoryInitOptions {
       opts.external_template(external_template);
     }
     if let Some(template_path) = &value.template_path {
-      opts.template_path(Path::new(template_path));
+      opts.template_path(Path::new(reject_nul("templatePath", template_path)?));
     }
     if let Some(workdir_path) = &value.workdir_path {
-      opts.workdir_path(Path::new(workdir_path));
+      opts.workdir_path(Path::new(reject_nul("workdirPath", workdir_path)?));
     }
     if let Some(description) = &value.description {
-      opts.description(description);
+      opts.description(reject_nul("description", description)?);
     }
-    if let Some(ref initial_head) = value.initial_head {
-      opts.initial_head(initial_head);
+    if let Some(initial_head) = &value.initial_head {
+      opts.initial_head(reject_nul("initialHead", initial_head)?);
     }
-    if let Some(ref origin_url) = value.origin_url {
-      opts.origin_url(origin_url);
+    if let Some(origin_url) = &value.origin_url {
+      opts.origin_url(reject_nul("originUrl", origin_url)?);
     }
-    opts
+    Ok(opts)
   }
 }
 
@@ -248,7 +251,7 @@ pub struct Repository {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Tests whether this repository is a bare repository or not.
   ///
   /// @category Repository/Methods
@@ -264,7 +267,7 @@ impl Repository {
     self.inner.is_bare()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Tests whether this repository is a shallow clone.
   ///
   /// @category Repository/Methods
@@ -280,7 +283,7 @@ impl Repository {
     self.inner.is_shallow()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Tests whether this repository is empty.
   ///
   /// @category Repository/Methods
@@ -296,7 +299,7 @@ impl Repository {
     Ok(self.inner.is_empty()?)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the path to the `.git` folder for normal repositories or the
   /// repository itself for bare repositories.
   ///
@@ -314,7 +317,7 @@ impl Repository {
     util::path_to_string(self.inner.path())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns the current state of this repository.
   ///
   /// @category Repository/Methods
@@ -340,7 +343,7 @@ impl Repository {
     self.inner.state().into()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the path of the working directory for this repository.
   ///
   /// @category Repository/Methods
@@ -358,7 +361,7 @@ impl Repository {
     self.inner.workdir().map(util::path_to_string)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Retrieve and resolve the reference pointed at by `HEAD`.
   ///
   /// @category Repository/Methods
@@ -378,7 +381,7 @@ impl Repository {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Make the repository `HEAD` point to the specified reference.
   ///
   /// If the provided reference points to a tree or a blob, the `HEAD` is
@@ -406,7 +409,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Determines whether the repository `HEAD` is detached.
   ///
   /// `headDetached()` is the deprecated name of this method.
@@ -424,7 +427,7 @@ impl Repository {
     Ok(self.inner.head_detached()?)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Deprecated name of `isHeadDetached()`.
   ///
   /// @deprecated Use `isHeadDetached()` instead.
@@ -432,7 +435,7 @@ impl Repository {
     self.is_head_detached()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Make the repository HEAD directly point to the commit.
   ///
   /// If the provided commitish cannot be found in the repository, the HEAD
@@ -459,7 +462,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Make the repository HEAD directly point to the commit.
   ///
   /// If the provided commitish cannot be found in the repository, the HEAD
@@ -485,7 +488,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Extract a signature from an object identified by its ID.
   ///
   /// This method can be used for any object that may be signed, such as commits or tags.
@@ -534,7 +537,7 @@ impl Repository {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove all the metadata associated with an ongoing command like merge,
   /// revert, cherry-pick, etc. For example: `MERGE_HEAD`, `MERGE_MSG`, etc.
   ///
@@ -564,7 +567,7 @@ impl Repository {
 
 fn update_submodules(repo: &git2::Repository) -> crate::Result<()> {
   fn add_subrepos(repo: &git2::Repository, list: &mut Vec<git2::Repository>) -> crate::Result<()> {
-    for mut subm in repo.submodules()? {
+    for mut subm in crate::submodule_list::submodules(repo)? {
       subm.update(true, None)?;
       list.push(subm.open()?);
     }
@@ -590,7 +593,7 @@ impl Task for InitRepositoryTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let inner = if let Some(opts) = &self.options {
-      git2::Repository::init_opts(&self.path, &opts.into())
+      git2::Repository::init_opts(&self.path, &opts.try_into()?)
     } else {
       git2::Repository::init(&self.path)
     }
@@ -603,7 +606,7 @@ impl Task for InitRepositoryTask {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Creates a new repository in the specified folder.
 ///
 /// @category Repository
@@ -673,7 +676,7 @@ impl Task for OpenRepositoryTask {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Attempt to open an already-existing repository at `path`.
 ///
 /// @category Repository
@@ -739,7 +742,7 @@ impl Task for DiscoverRepositoryTask {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Attempt to open an already-existing repository at or above `path`.
 ///
 /// This starts at `path` and looks up the filesystem hierarchy
@@ -779,7 +782,7 @@ impl Task for CloneRepositoryTask {
         builder.bare(bare);
       }
       if let Some(branch) = &opts.branch {
-        builder.branch(branch);
+        builder.branch(reject_nul("branch", branch)?);
       }
       if let Some(fetch) = &opts.fetch {
         let fetch_options = fetch.to_git2_fetch_options(None, &callback_error)?;
@@ -804,7 +807,7 @@ impl Task for CloneRepositoryTask {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Clone a remote repository.
 ///
 /// This will use the options configured so far to clone the specified URL
@@ -907,7 +910,7 @@ pub fn clone_repository(
   AsyncTask::with_optional_signal(CloneRepositoryTask { url, path, options }, signal)
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Open a repository from a worktree.
 ///
 /// This will open the repository associated with the given worktree.

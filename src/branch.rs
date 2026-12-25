@@ -1,10 +1,13 @@
 use crate::commit::Commit;
+use crate::iterable::catch_next;
 use crate::repository::Repository;
+use crate::util::has_nul;
 use crate::util::share_owner;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 
-#[napi]
+#[napi(catch_unwind)]
 /// Ensure the branch name is well-formed.
 ///
 /// @category Branch
@@ -16,6 +19,9 @@ use napi_derive::napi;
 /// @param {string} name - Branch name to check is valid.
 /// @returns Returns `true` if the given branch name is well-formed.
 pub fn is_valid_branch_name(name: String) -> crate::Result<bool> {
+  if has_nul(&name) {
+    return Ok(false);
+  }
   Ok(git2::Branch::name_is_valid(&name)?)
 }
 
@@ -44,21 +50,23 @@ pub struct BranchesItem {
 }
 
 #[napi]
-impl Generator for Branches {
+impl<'env> ScopedGenerator<'env> for Branches {
   type Yield = BranchesItem;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().and_then(|x| {
-      x.ok().and_then(|(branch, branch_type)| {
-        let kind = BranchType::from(branch_type);
-        branch
-          .name_bytes()
-          .ok()
-          .and_then(|x| std::str::from_utf8(x).ok())
-          .map(|x| x.to_string())
-          .map(|name| BranchesItem { kind, name })
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      self.inner.next().and_then(|x| {
+        x.ok().and_then(|(branch, branch_type)| {
+          let kind = BranchType::from(branch_type);
+          branch
+            .name_bytes()
+            .ok()
+            .and_then(|x| std::str::from_utf8(x).ok())
+            .map(|x| x.to_string())
+            .map(|name| BranchesItem { kind, name })
+        })
       })
     })
   }
@@ -99,7 +107,7 @@ pub struct BranchRenameOptions {
 
 #[napi]
 impl Branch {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID pointed to by a reference which is this branch.
   ///
   /// @category Branch/Methods
@@ -116,7 +124,7 @@ impl Branch {
     reference.target().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Delete an existing branch reference.
   ///
   /// @category Branch/Methods
@@ -131,7 +139,7 @@ impl Branch {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Determine if the current local branch is pointed at by `HEAD`.
   ///
   /// @category Branch/Methods
@@ -147,7 +155,7 @@ impl Branch {
     self.inner.is_head()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Move/rename an existing local branch reference.
   ///
   /// @category Branch/Methods
@@ -175,7 +183,7 @@ impl Branch {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Return the name of the given local or remote branch.
   ///
   /// @category Branch/Methods
@@ -193,7 +201,7 @@ impl Branch {
     Ok(name)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Return the reference supporting the remote tracking branch, given a
   /// local branch reference.
   ///
@@ -210,7 +218,7 @@ impl Branch {
     self.get_upstream(env).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Return the reference supporting the remote tracking branch, given a
   /// local branch reference.
   ///
@@ -231,7 +239,7 @@ impl Branch {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the upstream configuration for a given local branch.
   ///
   /// @category Branch/Methods
@@ -248,7 +256,7 @@ impl Branch {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Unset the upstream configuration for a given local branch.
   ///
   /// @category Branch/Methods
@@ -280,7 +288,7 @@ pub struct BranchesFilter {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a new branch pointing at a target commit
   ///
   /// A new direct reference will be created pointing to this target commit.
@@ -320,7 +328,7 @@ impl Repository {
     Ok(Branch { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a branch by its name in a repository.
   ///
   /// @category Repository/Methods
@@ -344,7 +352,7 @@ impl Repository {
     self.get_branch(name, branch_type, env, this).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a branch by its name in a repository.
   ///
   /// @category Repository/Methods
@@ -376,7 +384,7 @@ impl Repository {
     Ok(Branch { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create an iterator which loops over the requested branches.
   ///
   /// @category Repository/Methods

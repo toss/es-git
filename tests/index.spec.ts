@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { type Index, type IndexEntry, openRepository, type Repository } from '../index';
+import { type Index, type IndexEntry, type IndexOnMatchCallbackArgs, openRepository, type Repository } from '../index';
 import { useFixture } from './fixtures';
 
 function entryPath(entry: IndexEntry): string {
@@ -62,6 +62,29 @@ describe('index', () => {
     expect(index.count()).toBe(1);
     index.removeAll(['A']);
     expect(index.count()).toBe(0);
+  });
+
+  it('remove all asks for an entry that its callback replaced with another capitalization, but not for one it removed', async () => {
+    const p = await useFixture('empty');
+    const repo = await openRepository(p);
+    repo.config().setBool('core.ignorecase', true);
+    const index = repo.index();
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) {
+      await fs.writeFile(path.join(p, name), name);
+      index.addPath(name);
+    }
+    await fs.rename(path.join(p, 'b.txt'), path.join(p, 'B.txt'));
+
+    const asked: string[] = [];
+    const onMatch = (args: IndexOnMatchCallbackArgs) => {
+      asked.push(args.path);
+      index.removePath('b.txt');
+      index.addPath('B.txt');
+      index.removePath('c.txt');
+    };
+    index.removeAll(['*'], { onMatch });
+
+    expect(asked).toEqual(['a.txt', 'b.txt']);
   });
 
   it('update all with pathspecs', async () => {

@@ -1,6 +1,8 @@
+use crate::iterable::catch_next;
 use crate::repository::Repository;
 use crate::util::path_to_string;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::path::Path;
 
@@ -84,18 +86,20 @@ pub struct ConfigEntries {
 }
 
 #[napi]
-impl Generator for ConfigEntries {
+impl<'env> ScopedGenerator<'env> for ConfigEntries {
   type Yield = ConfigEntry;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self
-      .inner
-      .next()
-      .and_then(|x| x.ok())
-      .map(ConfigEntry::try_from)
-      .and_then(|x| x.ok())
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      self
+        .inner
+        .next()
+        .and_then(|x| x.ok())
+        .map(ConfigEntry::try_from)
+        .and_then(|x| x.ok())
+    })
   }
 }
 
@@ -120,7 +124,7 @@ pub struct Config {
 
 #[napi]
 impl Config {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Delete a config variable from the config file with the highest level
   /// (usually the local one).
   ///
@@ -138,7 +142,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove multivar config variables in the config file with the highest level (usually the
   /// local one).
   ///
@@ -157,7 +161,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of a boolean config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -179,7 +183,7 @@ impl Config {
     Ok(value)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of a boolean config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -200,7 +204,7 @@ impl Config {
     self.get_bool(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of an integer config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -222,7 +226,7 @@ impl Config {
     Ok(value)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of an integer config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -243,7 +247,7 @@ impl Config {
     self.get_i32(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of an integer config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -266,7 +270,7 @@ impl Config {
     Ok(value)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of an integer config variable.
   ///
   /// All config files will be looked into, in the order of their defined
@@ -288,7 +292,7 @@ impl Config {
     self.get_i64(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of a string config variable as a byte slice.
   ///
   /// @category Config/Methods
@@ -308,7 +312,7 @@ impl Config {
     Ok(value.to_vec().into())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of a string config variable as a byte slice.
   ///
   /// @category Config/Methods
@@ -325,7 +329,7 @@ impl Config {
     self.get_bytes(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of a string config variable as an owned string.
   ///
   /// All config files will be looked into, in the order of their
@@ -348,7 +352,7 @@ impl Config {
     Ok(value)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the value of a string config variable as an owned string.
   ///
   /// All config files will be looked into, in the order of their
@@ -369,7 +373,7 @@ impl Config {
     self.get_string(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the value of a path config variable.
   ///
   /// A leading '~' will be expanded to the global search path (which
@@ -397,7 +401,7 @@ impl Config {
     Ok(path_to_string(&value))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the entry for a config variable.
   ///
   /// @category Config/Methods
@@ -416,7 +420,7 @@ impl Config {
     Ok(entry)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find the entry for a config variable.
   ///
   /// @category Config/Methods
@@ -433,7 +437,7 @@ impl Config {
     self.get_entry(name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Iterate over all the config variables.
   ///
   /// @category Config/Methods
@@ -472,7 +476,7 @@ impl Config {
     Ok(ConfigEntries { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Iterate over the values of a multivar.
   ///
   /// @category Config/Methods
@@ -506,7 +510,7 @@ impl Config {
     Ok(ConfigEntries { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of a boolean config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -525,7 +529,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of an integer config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -545,7 +549,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of an integer config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -566,7 +570,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of an multivar config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -586,7 +590,7 @@ impl Config {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the value of a string config variable in the config file with the
   /// highest level (usually the local one).
   ///
@@ -606,7 +610,7 @@ impl Config {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Create a new config instance containing a single on-disk file
 ///
 /// @category Config
@@ -622,7 +626,7 @@ pub fn open_config(path: String) -> crate::Result<Config> {
   Ok(Config { inner, _repo: None })
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Open the global, XDG and system configuration files
 ///
 /// Utility wrapper that finds the global, XDG and system configuration
@@ -641,7 +645,7 @@ pub fn open_default_config() -> crate::Result<Config> {
   Ok(Config { inner, _repo: None })
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Locate the path to the global configuration file.
 ///
 /// The user or global configuration file is usually located in
@@ -665,7 +669,7 @@ pub fn find_global_config_path() -> Option<String> {
   git2::Config::find_global().ok().map(|x| path_to_string(&x))
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Locate the path to the system configuration file.
 ///
 /// If `/etc/gitconfig` doesn't exist, it will look for `%PROGRAMFILES%`.
@@ -681,7 +685,7 @@ pub fn find_system_config_path() -> Option<String> {
   git2::Config::find_system().ok().map(|x| path_to_string(&x))
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Locate the path to the global XDG compatible configuration file.
 ///
 /// The XDG compatible configuration file is usually located in
@@ -698,7 +702,7 @@ pub fn find_xdg_config_path() -> Option<String> {
   git2::Config::find_xdg().ok().map(|x| path_to_string(&x))
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Parse a string as a bool.
 ///
 /// @category Config
@@ -715,7 +719,7 @@ pub fn parse_config_bool(value: String) -> crate::Result<bool> {
   Ok(parsed)
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Parse a string as an i32; handles suffixes like k, M, or G, and
 /// multiplies by the appropriate power of 1024.
 ///
@@ -732,7 +736,7 @@ pub fn parse_config_i32(value: String) -> crate::Result<i32> {
   Ok(parsed)
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Parse a string as an i64; handles suffixes like k, M, or G, and
 /// multiplies by the appropriate power of 1024.
 ///
@@ -751,7 +755,7 @@ pub fn parse_config_i64(value: String) -> crate::Result<i64> {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the configuration file for this repository.
   ///
   /// @category Repository/Methods

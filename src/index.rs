@@ -1,10 +1,13 @@
+use crate::iterable::catch_next;
 use crate::repository::Repository;
-use crate::sync_callback::SyncCallback;
+use crate::sync_callback::{SyncCallback, PROCEED, SKIP};
 use crate::util;
 use chrono::{DateTime, Utc};
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
-use std::path::Path;
+use std::ops::Range;
+use std::path::{Component, Path, PathBuf};
 
 #[napi(object)]
 /// A file recorded in the index.
@@ -249,7 +252,7 @@ pub struct Index {
 
 #[napi]
 impl Index {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get index on-disk version.
   ///
   /// @category Index/Methods
@@ -268,7 +271,7 @@ impl Index {
     self.inner.version()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set index on-disk version.
   ///
   /// @category Index/Methods
@@ -288,7 +291,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get one of the entries in the index by its path.
   ///
   /// @category Index/Methods
@@ -303,13 +306,18 @@ impl Index {
   /// @param {IndexStage} [stage] - Git index stage states.
   /// @returns Index entry for the path.
   pub fn get_by_path(&self, path: String, stage: Option<IndexStage>) -> Option<IndexEntry> {
+    // git2 panics on a path that no index entry can have.
+    let is_relative = matches!(Path::new(&path).components().next(), Some(Component::Normal(_)));
+    if !is_relative || util::has_nul(&path) {
+      return None;
+    }
     self
       .inner
       .get_path(Path::new(&path), stage.unwrap_or_default().into())
       .and_then(|x| IndexEntry::try_from(x).ok())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add or update an index entry from a file on disk.
   ///
   /// This forces the file to be added to the index, not looking at gitignore
@@ -336,7 +344,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add or update index entries matching files in the working directory.
   ///
   /// @category Index/Methods
@@ -389,7 +397,7 @@ impl Index {
     callback.check(result)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Update the contents of an existing index object in memory by reading
   /// from the hard disk.
   ///
@@ -414,7 +422,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Write an existing index object from memory back to disk using an atomic
   /// file lock.
   ///
@@ -430,7 +438,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Write the index as a tree.
   ///
   /// This method will scan the index and write a representation of its
@@ -456,7 +464,7 @@ impl Index {
     Ok(id)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Write the index as a tree to the given repository.
   ///
   /// This is the same as `writeTree()`, except that the tree objects are
@@ -502,7 +510,7 @@ impl Index {
     Ok(id)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove an index entry corresponding to a file on disk.
   ///
   /// If this file currently is the result of a merge conflict, this file will
@@ -528,7 +536,7 @@ impl Index {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Remove all matching index entries.
   ///
   /// @category Index/Methods
@@ -547,6 +555,7 @@ impl Index {
     env: Env,
     pathspecs: Vec<String>,
     options: Option<IndexRemoveAllOptions>,
+    mut this: Reference<Index>,
   ) -> crate::Result<()> {
     let Some(on_match) = options.and_then(|x| x.on_match) else {
       self.inner.remove_all(&pathspecs, None)?;
@@ -554,14 +563,20 @@ impl Index {
     };
     let pathspecs = pathspecs_for_callback(pathspecs)?;
     let mut callback = SyncCallback::new(env, &on_match);
-    let result = self.inner.remove_all(
+    // libgit2 reads the entry again after the callback returns, when the callback may have removed it.
+    let mut matches = Vec::new();
+    self.inner.remove_all(
       &pathspecs,
-      Some(&mut |path: &Path, pathspec: &[u8]| callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec))),
-    );
+      Some(&mut |path: &Path, pathspec: &[u8]| {
+        matches.push((path.to_path_buf(), pathspec.to_vec()));
+        SKIP
+      }),
+    )?;
+    let result = Self::remove_matches(&mut this, &matches, &mut callback);
     callback.check(result)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Update all index entries to match the working directory.
   ///
   /// This scans the existing index entries and synchronizes them with the
@@ -601,7 +616,7 @@ impl Index {
     callback.check(result)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the count of entries currently in the index.
   ///
   /// @category Index/Methods
@@ -617,7 +632,7 @@ impl Index {
     self.inner.len() as u32
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Return `true` is there is no entry in the index.
   ///
   /// @category Index/Methods
@@ -633,7 +648,7 @@ impl Index {
     self.inner.is_empty()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the full path to the index file on disk.
   ///
   /// @category Index/Methods
@@ -649,7 +664,7 @@ impl Index {
     self.inner.path().map(util::path_to_string)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Does this index have conflicts?
   ///
   /// @category Index/Methods
@@ -665,7 +680,7 @@ impl Index {
     self.inner.has_conflicts()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get an iterator over the entries in this index.
   ///
   /// @category Index/Methods
@@ -677,32 +692,75 @@ impl Index {
   /// ```
   ///
   /// @returns An iterator over the entries in this index.
-  pub fn entries(&self, this: Reference<Index>, env: Env) -> crate::Result<IndexEntries> {
-    let inner = this.share_with(env, |index| Ok(index.inner.iter()))?;
-    Ok(IndexEntries { inner })
+  pub fn entries(&self, this: Reference<Index>) -> crate::Result<IndexEntries> {
+    Ok(IndexEntries {
+      positions: 0..self.inner.len(),
+      index: this,
+    })
+  }
+}
+
+impl Index {
+  /// Removes the entries of `matches` that `callback` accepts. An entry that is gone by its turn is passed over.
+  fn remove_matches(
+    this: &mut Reference<Index>,
+    matches: &[(PathBuf, Vec<u8>)],
+    callback: &mut SyncCallback,
+  ) -> std::result::Result<(), git2::Error> {
+    for (path, pathspec) in matches {
+      if !this.has_entry(path) {
+        continue;
+      }
+      match callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec)) {
+        PROCEED => this.inner.remove_path(path)?,
+        answer if answer < 0 => {
+          return Err(git2::Error::new(
+            git2::ErrorCode::GenericError,
+            git2::ErrorClass::Callback,
+            format!("callback returned {answer}"),
+          ))
+        }
+        _ => {}
+      }
+    }
+    Ok(())
+  }
+
+  /// Whether the index has an entry for `path` in any stage.
+  fn has_entry(&self, path: &Path) -> bool {
+    (0..=3).any(|stage| self.inner.get_path(path, stage).is_some())
   }
 }
 
 #[napi(iterator)]
 /// An iterator over the entries in an index.
 pub struct IndexEntries {
-  pub(crate) inner: SharedReference<Index, git2::IndexEntries<'static>>,
+  index: Reference<Index>,
+  positions: Range<usize>,
 }
 
 #[napi]
-impl Generator for IndexEntries {
+impl<'env> ScopedGenerator<'env> for IndexEntries {
   type Yield = IndexEntry;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().and_then(|x| IndexEntry::try_from(x).ok())
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || {
+      // `git2::IndexEntries` panics when entries were removed after it was created.
+      let entry = self.positions.next().and_then(|x| self.index.inner.get(x));
+      let entry = entry.and_then(|x| IndexEntry::try_from(x).ok());
+      if entry.is_none() {
+        self.positions = 0..0;
+      }
+      entry
+    })
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the Index file for this repository.
   ///
   /// If a custom index has not been set, the default index for the repository

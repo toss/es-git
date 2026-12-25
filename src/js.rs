@@ -192,7 +192,9 @@ impl<Args: Send + 'static, T: AwaitedAnswer> AwaitedCallback<Args, T> {
 /// only allows for objects and functions, and later turns any non-`Error` into
 /// a new `Error`. So the function is wrapped to rethrow anything that is not an
 /// `Error` as an `Error` whose message is the value as a string and whose
-/// `cause` is the value; an `Error` passes through unchanged.
+/// `cause` is the value; an `Error` passes through unchanged. A value whose chain
+/// of `cause` never ends or has a getter becomes an `Error` with the same message
+/// and no `cause`.
 pub struct WaitableCallback<Args: 'static + JsValuesTupleIntoVec> {
   callback: JsCallback<Args>,
   exiting: Arc<AtomicBool>,
@@ -435,13 +437,19 @@ unsafe extern "C" fn call_rethrowing_as_error(env: sys::napi_env, info: sys::nap
 unsafe fn as_error(env: sys::napi_env, thrown: sys::napi_value) -> sys::napi_value {
   let mut is_error = false;
   unsafe { sys::napi_is_error(env, thrown, &mut is_error) };
-  if is_error {
+  let keeps_cause = unsafe { has_finite_causes(env, thrown) };
+  if is_error && keeps_cause {
     return thrown;
   }
+  let mut text = thrown;
   let mut message = ptr::null_mut();
   let mut error = ptr::null_mut();
   unsafe {
-    if sys::napi_coerce_to_string(env, thrown, &mut message) != sys::Status::napi_ok {
+    if is_error && sys::napi_get_named_property(env, thrown, c"message".as_ptr(), &mut text) != sys::Status::napi_ok {
+      clear_pending_exception(env);
+      text = thrown;
+    }
+    if sys::napi_coerce_to_string(env, text, &mut message) != sys::Status::napi_ok {
       sys::napi_get_and_clear_last_exception(env, &mut message);
       sys::napi_create_string_utf8(
         env,
@@ -451,7 +459,56 @@ unsafe fn as_error(env: sys::napi_env, thrown: sys::napi_value) -> sys::napi_val
       );
     }
     sys::napi_create_error(env, ptr::null_mut(), message, &mut error);
-    sys::napi_set_named_property(env, error, c"cause".as_ptr(), thrown);
+    if keeps_cause {
+      sys::napi_set_named_property(env, error, c"cause".as_ptr(), thrown);
+    }
   }
   error
+}
+
+/// Longest chain of `cause` that is handed to napi-rs, which recurses once for each.
+const MAX_CAUSES: usize = 100;
+
+/// Whether the chain of `cause` from `thrown` can be read and ends within `MAX_CAUSES`. One with a cycle does not end.
+unsafe fn has_finite_causes(env: sys::napi_env, thrown: sys::napi_value) -> bool {
+  let mut value = thrown;
+  for _ in 0..=MAX_CAUSES {
+    match unsafe { read_cause(env, value) } {
+      Ok(Some(cause)) => value = cause,
+      Ok(None) => return true,
+      Err(_) => {
+        clear_pending_exception(env);
+        return false;
+      }
+    }
+  }
+  false
+}
+
+/// Returns the `cause` of `value`, if it is an object. Fails when a getter answers differently the second time, because
+/// napi-rs reads it again.
+unsafe fn read_cause(env: sys::napi_env, value: sys::napi_value) -> napi::Result<Option<sys::napi_value>> {
+  if !unsafe { is_object(env, value) }? {
+    return Ok(None);
+  }
+  let key = c"cause".as_ptr();
+  let mut cause = ptr::null_mut();
+  let mut cause_again = ptr::null_mut();
+  check_status!(unsafe { sys::napi_get_named_property(env, value, key, &mut cause) })?;
+  check_status!(unsafe { sys::napi_get_named_property(env, value, key, &mut cause_again) })?;
+  if !unsafe { is_object(env, cause)? || is_object(env, cause_again)? } {
+    return Ok(None);
+  }
+  let mut is_stable = false;
+  check_status!(unsafe { sys::napi_strict_equals(env, cause, cause_again, &mut is_stable) })?;
+  if !is_stable {
+    return Err(Error::from_reason("`cause` changes between reads"));
+  }
+  Ok(Some(cause))
+}
+
+unsafe fn is_object(env: sys::napi_env, value: sys::napi_value) -> napi::Result<bool> {
+  let mut value_type = sys::ValueType::napi_undefined;
+  check_status!(unsafe { sys::napi_typeof(env, value, &mut value_type) })?;
+  Ok(value_type == sys::ValueType::napi_object)
 }

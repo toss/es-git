@@ -1,6 +1,6 @@
 use crate::object::GitObject;
 use crate::repository::Repository;
-use crate::signature::{Signature, SignaturePayload};
+use crate::signature::{explicit_signature, Signature, SignaturePayload};
 use crate::tree::{Tree, TreeInner};
 use crate::util::share_owner;
 use chrono::{DateTime, Utc};
@@ -89,7 +89,7 @@ pub struct Commit {
 
 #[napi]
 impl Commit {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id (SHA1) of a repository commit
   ///
   /// @category Commit/Methods
@@ -106,7 +106,7 @@ impl Commit {
     self.inner.id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the author of this commit.
   ///
   /// @category Commit/Methods
@@ -124,7 +124,7 @@ impl Commit {
     Ok(signature)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the committer of this commit.
   ///
   /// @category Commit/Methods
@@ -142,7 +142,7 @@ impl Commit {
     Ok(signature)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the full message of a commit.
   ///
   /// The returned message will be slightly prettified by removing any
@@ -166,7 +166,7 @@ impl Commit {
     Ok(message)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the short "summary" of the git commit message.
   ///
   /// The returned message is the summary of the commit, comprising the first
@@ -193,7 +193,7 @@ impl Commit {
     Ok(summary)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the long "body" of the git commit message.
   ///
   /// The returned message is the body of the commit, comprising everything
@@ -221,7 +221,7 @@ impl Commit {
     Ok(body)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the commit time (i.e. committer time) of a commit.
   ///
   /// @category Commit/Methods
@@ -239,7 +239,7 @@ impl Commit {
     Ok(time)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the id of the tree pointed to by this commit.
   ///
   /// No attempts are made to fetch an object from the ODB.
@@ -258,7 +258,7 @@ impl Commit {
     self.inner.tree_id().to_string()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the tree pointed to by a commit.
   ///
   /// @category Commit/Methods
@@ -280,7 +280,7 @@ impl Commit {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Casts this Commit to be usable as an `GitObject`.
   ///
   /// @category Commit/Methods
@@ -300,7 +300,7 @@ impl Commit {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Amend this existing commit with all non-nullable values
   ///
   /// This creates a new commit that is exactly the same as the old commit,
@@ -322,14 +322,8 @@ impl Commit {
   pub fn amend(&self, options: Option<AmendOptions>, tree: Option<&Tree>) -> crate::Result<String> {
     let opts = options.unwrap_or_default();
     let update_ref = opts.update_ref;
-    let author = opts
-      .author
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok());
-    let committer = opts
-      .committer
-      .and_then(|x| Signature::try_from(x).ok())
-      .and_then(|x| git2::Signature::try_from(x).ok());
+    let author = explicit_signature(opts.author)?;
+    let committer = explicit_signature(opts.committer)?;
     let message = opts.message;
     let message_encoding = opts.message_encoding;
 
@@ -347,7 +341,7 @@ impl Commit {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the commits in a repository.
   ///
   /// Returns `null` if the commit does not exist.
@@ -366,7 +360,7 @@ impl Repository {
     self.get_commit(this, env, oid).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the commits in a repository.
   ///
   /// @category Repository/Methods
@@ -392,7 +386,7 @@ impl Repository {
     Ok(Commit { inner: commit })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create the raw content of a commit object for external signing.
   ///
   /// This creates unsigned commit content without writing it to the object database.
@@ -458,7 +452,7 @@ impl Repository {
     self.create_commit_content(tree, &message, &author, &committer, &parents)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create a signed commit from externally signed commit content.
   ///
   /// This writes the signed commit to the object database but does not update
@@ -506,7 +500,7 @@ impl Repository {
     Ok(oid.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Create new commit in the repository.
   ///
   /// If the `updateRef` is not `null`, name of the reference that will be

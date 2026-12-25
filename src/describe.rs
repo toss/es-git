@@ -1,5 +1,6 @@
 use crate::object::GitObject;
 use crate::repository::Repository;
+use crate::util::reject_nul;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::ops::Deref;
@@ -43,8 +44,10 @@ pub struct DescribeFormatOptions {
   pub dirty_suffix: Option<String>,
 }
 
-impl From<DescribeFormatOptions> for git2::DescribeFormatOptions {
-  fn from(value: DescribeFormatOptions) -> Self {
+impl TryFrom<DescribeFormatOptions> for git2::DescribeFormatOptions {
+  type Error = crate::Error;
+
+  fn try_from(value: DescribeFormatOptions) -> crate::Result<Self> {
     let mut opts = git2::DescribeFormatOptions::new();
     if let Some(size) = value.abbreviated_size {
       opts.abbreviated_size(size);
@@ -52,16 +55,16 @@ impl From<DescribeFormatOptions> for git2::DescribeFormatOptions {
     if let Some(long) = value.always_use_long_format {
       opts.always_use_long_format(long);
     }
-    if let Some(ref suffix) = value.dirty_suffix {
-      opts.dirty_suffix(suffix);
+    if let Some(suffix) = value.dirty_suffix {
+      opts.dirty_suffix(&reject_nul("dirtySuffix", suffix)?);
     }
-    opts
+    Ok(opts)
   }
 }
 
 #[napi]
 impl Describe {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Prints this describe result, returning the result as a string.
   ///
   /// @category Describe/Methods
@@ -76,8 +79,8 @@ impl Describe {
   /// @returns Formatted string for this describe.
   /// @throws Throws error if the name of the described tag or branch is not valid utf8.
   pub fn format(&self, options: Option<DescribeFormatOptions>) -> crate::Result<String> {
-    let opts = options.map(git2::DescribeFormatOptions::from);
-    // `git2::Describe::format` panics on a name that is not valid utf8, and an unwinding panic aborts the process.
+    let opts = options.map(git2::DescribeFormatOptions::try_from).transpose()?;
+    // `git2::Describe::format` panics on a name that is not valid utf8.
     let formatted = catch_unwind(AssertUnwindSafe(|| self.inner.format(opts.as_ref())))
       .map_err(|_| napi::Error::from_reason("the described name is not valid utf8"))?;
     Ok(formatted?)
@@ -105,8 +108,10 @@ pub struct DescribeOptions {
   pub pattern: Option<String>,
 }
 
-impl From<DescribeOptions> for git2::DescribeOptions {
-  fn from(value: DescribeOptions) -> Self {
+impl TryFrom<DescribeOptions> for git2::DescribeOptions {
+  type Error = crate::Error;
+
+  fn try_from(value: DescribeOptions) -> crate::Result<Self> {
     let mut opts = git2::DescribeOptions::new();
     if let Some(max) = value.max_candidates_tags {
       opts.max_candidates_tags(max);
@@ -123,16 +128,16 @@ impl From<DescribeOptions> for git2::DescribeOptions {
     if let Some(show) = value.show_commit_oid_as_fallback {
       opts.show_commit_oid_as_fallback(show);
     }
-    if let Some(ref pattern) = value.pattern {
-      opts.pattern(pattern);
+    if let Some(pattern) = value.pattern {
+      opts.pattern(&reject_nul("pattern", pattern)?);
     }
-    opts
+    Ok(opts)
   }
 }
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Describes a commit
   ///
   /// Performs a describe operation on the current commit and the worktree.
@@ -155,7 +160,10 @@ impl Repository {
     env: Env,
     options: Option<DescribeOptions>,
   ) -> crate::Result<Describe> {
-    let opts = options.map_or_else(git2::DescribeOptions::new, git2::DescribeOptions::from);
+    let opts = options
+      .map(git2::DescribeOptions::try_from)
+      .transpose()?
+      .unwrap_or_default();
     let inner = this.share_with(env, |repo| {
       repo
         .inner
@@ -171,7 +179,7 @@ impl Repository {
 
 #[napi]
 impl GitObject {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Describes a commit
   ///
   /// Performs a describe operation on this commitish object.
@@ -192,7 +200,10 @@ impl GitObject {
     env: Env,
     options: Option<DescribeOptions>,
   ) -> crate::Result<Describe> {
-    let opts = options.map_or_else(git2::DescribeOptions::new, git2::DescribeOptions::from);
+    let opts = options
+      .map(git2::DescribeOptions::try_from)
+      .transpose()?
+      .unwrap_or_default();
     let inner = this.share_with(env, |obj| {
       obj
         .inner

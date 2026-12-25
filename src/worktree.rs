@@ -126,7 +126,7 @@ pub struct Worktree {
 
 #[napi]
 impl Worktree {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the name of this worktree.
   ///
   /// @category Worktree/Methods
@@ -143,7 +143,7 @@ impl Worktree {
     self.inner.name().map(String::from)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the path of this worktree.
   ///
   /// @category Worktree/Methods
@@ -160,7 +160,7 @@ impl Worktree {
     path_to_string(self.inner.path())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Validate that the worktree is in a valid state.
   ///
   /// @category Worktree/Methods
@@ -177,7 +177,7 @@ impl Worktree {
     self.inner.validate().map_err(crate::Error::from)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lock the worktree.
   ///
   /// @category Worktree/Methods
@@ -195,7 +195,7 @@ impl Worktree {
     self.inner.lock(reason.as_deref()).map_err(crate::Error::from)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Unlock the worktree.
   ///
   /// @category Worktree/Methods
@@ -212,7 +212,7 @@ impl Worktree {
     self.inner.unlock().map_err(crate::Error::from)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if the worktree is locked.
   ///
   /// @category Worktree/Methods
@@ -230,7 +230,7 @@ impl Worktree {
     read_lock_status(&self.gitdir)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Prune the worktree.
   ///
   /// @category Worktree/Methods
@@ -252,7 +252,7 @@ impl Worktree {
       .map_err(crate::Error::from)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if the worktree is prunable.
   ///
   /// @category Worktree/Methods
@@ -278,7 +278,7 @@ impl Worktree {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add a new worktree to the repository.
   ///
   /// @category Repository/Methods
@@ -323,7 +323,7 @@ impl Repository {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// List all worktrees in the repository.
   ///
   /// @category Repository/Methods
@@ -346,7 +346,7 @@ impl Repository {
     Ok(worktree_names)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Tests whether this repository is a worktree.
   ///
   /// @category Repository/Methods
@@ -362,7 +362,7 @@ impl Repository {
     self.inner.is_worktree()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Find a worktree by name.
   ///
   /// @category Repository/Methods
@@ -386,7 +386,7 @@ impl Repository {
   }
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Open a worktree from a repository.
 ///
 /// This will open the worktree associated with the given repository if the

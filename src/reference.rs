@@ -1,5 +1,6 @@
 use crate::repository::Repository;
 use crate::tree::{Tree, TreeInner};
+use crate::util::has_nul;
 use napi::Env;
 use napi_derive::napi;
 
@@ -37,7 +38,7 @@ pub struct Reference {
   pub(crate) inner: napi::bindgen_prelude::SharedReference<Repository, git2::Reference<'static>>,
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Ensure the reference name is well-formed.
 ///
 /// Validation is performed as if `ReferenceFormat.AllowOnelevel`
@@ -65,7 +66,7 @@ pub struct Reference {
 /// console.assert(!isValidReferenceName("foo//bar"));
 /// ```
 pub fn is_valid_reference_name(refname: String) -> bool {
-  git2::Reference::is_valid_name(&refname)
+  !has_nul(&refname) && git2::Reference::is_valid_name(&refname)
 }
 
 #[napi]
@@ -90,7 +91,7 @@ pub enum ReferenceFormat {
   RefspecShorthand = 4,
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Normalize reference name and check validity.
 ///
 /// This will normalize the reference name by collapsing runs of adjacent
@@ -169,7 +170,7 @@ pub struct RenameReferenceOptions {
 
 #[napi]
 impl Reference {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Delete an existing reference.
   ///
   /// This method works for both direct and symbolic references. The reference
@@ -190,7 +191,7 @@ impl Reference {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if a reference is a local branch.
   ///
   /// @category Reference/Methods
@@ -206,7 +207,7 @@ impl Reference {
     self.inner.is_branch()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if a reference is a note.
   ///
   /// @category Reference/Methods
@@ -222,7 +223,7 @@ impl Reference {
     self.inner.is_note()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if a reference is a remote tracking branch.
   ///
   /// @category Reference/Methods
@@ -238,7 +239,7 @@ impl Reference {
     self.inner.is_remote()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Check if a reference is a tag.
   ///
   /// @category Reference/Methods
@@ -254,7 +255,7 @@ impl Reference {
     self.inner.is_tag()
   }
 
-  #[napi(js_name = "type")]
+  #[napi(js_name = "type", catch_unwind)]
   /// Get the reference type of a reference.
   ///
   /// @category Reference/Methods
@@ -270,7 +271,7 @@ impl Reference {
     self.inner.kind().map(|x| x.into())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the full name of a reference.
   ///
   /// @category Reference/Methods
@@ -288,7 +289,7 @@ impl Reference {
     Ok(name)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the full shorthand of a reference.
   ///
   /// This will transform the reference name into a name "human-readable"
@@ -309,7 +310,7 @@ impl Reference {
     Ok(shorthand)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID pointed to by a direct reference.
   ///
   /// Only available if the reference is direct (i.e. an object id reference,
@@ -328,7 +329,7 @@ impl Reference {
     self.inner.target().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Return the peeled OID target of this reference.
   ///
   /// This peeled OID only applies to direct references that point to a hard
@@ -347,7 +348,7 @@ impl Reference {
     self.inner.target_peel().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Peel a reference to a tree.
   ///
   /// This method recursively peels the reference until it reaches
@@ -374,7 +375,7 @@ impl Reference {
     })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get full name to the reference pointed to by a symbolic reference.
   ///
   /// Only available if the reference is symbolic.
@@ -395,7 +396,7 @@ impl Reference {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Resolve a symbolic reference to a direct reference.
   ///
   /// This method iteratively peels a symbolic reference until it resolves to
@@ -420,7 +421,7 @@ impl Reference {
     Ok(Self { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Rename an existing reference.
   ///
   /// This method works for both direct and symbolic references.
@@ -459,7 +460,7 @@ impl Reference {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the objects in a repository.
   ///
   /// @category Repository/Methods
@@ -492,7 +493,7 @@ impl Repository {
     self.get_reference(this, env, name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup a reference to one of the objects in a repository.
   ///
   /// @category Repository/Methods

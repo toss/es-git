@@ -1,6 +1,9 @@
 use crate::diff::DiffDelta;
+use crate::iterable::catch_next;
 use crate::repository::Repository;
+use crate::util::reject_nul;
 use napi::bindgen_prelude::*;
+use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::path::Path;
 
@@ -219,7 +222,7 @@ impl TryFrom<StatusOptions> for git2::StatusOptions {
     }
     if let Some(pathspecs) = value.pathspecs {
       for pathspec in pathspecs {
-        opts.pathspec(&pathspec);
+        opts.pathspec(reject_nul("pathspecs", pathspec)?);
       }
     }
     if let Some(include_unmodified) = value.include_unmodified {
@@ -288,7 +291,7 @@ pub struct Statuses {
 
 #[napi]
 impl Statuses {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets a status entry from this list at the specified index.
   ///
   /// @category Status/Statuses
@@ -306,7 +309,7 @@ impl Statuses {
     self.inner.get(index as usize).map(StatusEntry::from)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gets the count of status entries in this list.
   ///
   /// @category Status/Statuses
@@ -323,7 +326,7 @@ impl Statuses {
     self.inner.len()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// @category Status/Statuses
   /// @signature
   /// ```ts
@@ -337,7 +340,7 @@ impl Statuses {
     self.inner.is_empty()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Returns an iterator over the statuses in this list.
   pub fn iter(&self, this: Reference<Statuses>, env: Env) -> crate::Result<StatusesIter> {
     let inner = this.share_with(env, move |statuses| Ok(statuses.inner.iter()))?;
@@ -351,13 +354,13 @@ pub struct StatusesIter {
 }
 
 #[napi]
-impl Generator for StatusesIter {
+impl<'env> ScopedGenerator<'env> for StatusesIter {
   type Yield = StatusEntry;
   type Next = ();
   type Return = ();
 
-  fn next(&mut self, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    self.inner.next().map(StatusEntry::from)
+  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
+    catch_next(env, || self.inner.next().map(StatusEntry::from))
   }
 }
 
@@ -384,7 +387,7 @@ impl From<git2::StatusEntry<'_>> for StatusEntry {
 
 #[napi]
 impl StatusEntry {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Access this entry's path name as a string.
   ///
   /// @category Status/StatusEntry
@@ -401,7 +404,7 @@ impl StatusEntry {
     Ok(path.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Access the status for this file.
   ///
   /// @category Status/StatusEntry
@@ -417,7 +420,7 @@ impl StatusEntry {
     Status::from(self.status)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Access detailed information about the differences between the file in
   /// `HEAD` and the file in the index.
   ///
@@ -434,7 +437,7 @@ impl StatusEntry {
     self.head_to_index.clone()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Access detailed information about the differences between the file in
   /// the index and the file in the working directory.
   ///
@@ -454,7 +457,7 @@ impl StatusEntry {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Test if the ignore rules apply to a given file.
   ///
   /// This function checks the ignore rules to see if they would apply to the
@@ -478,7 +481,7 @@ impl Repository {
     Ok(self.inner.status_should_ignore(Path::new(&path))?)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get file status for a single file.
   ///
   /// This tries to get status for the filename that you give. If no files
@@ -512,7 +515,7 @@ impl Repository {
     Ok(status)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get file status for a single file.
   ///
   /// This tries to get status for the filename that you give. If no files
@@ -544,7 +547,7 @@ impl Repository {
     self.get_status_file(path).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Gather file status information and populate the returned structure.
   ///
   /// Note that if a pathspec is given in the options to filter the

@@ -160,7 +160,7 @@ pub enum SubmoduleStatus {
   WDUntracked = 8192,
 }
 
-#[napi]
+#[napi(catch_unwind)]
 /// Check submodule status contains given value.
 ///
 /// @category Submodule
@@ -352,7 +352,7 @@ impl Task for SubmoduleUpdateTask {
     opts.fetch(fetch_options(&self.inner, fetch, &callback_error)?);
     if let Some(options) = &self.options {
       if let Some(checkout) = &options.checkout {
-        opts.checkout(checkout.clone().into());
+        opts.checkout(checkout.clone().try_into()?);
       }
       if let Some(allow_fetch) = options.allow_fetch {
         opts.allow_fetch(allow_fetch);
@@ -390,7 +390,7 @@ impl Task for SubmoduleCloneTask {
     opts.fetch(fetch_options(&self.inner, fetch, &callback_error)?);
     if let Some(options) = &self.options {
       if let Some(checkout) = &options.checkout {
-        opts.checkout(checkout.clone().into());
+        opts.checkout(checkout.clone().try_into()?);
       }
       if let Some(allow_fetch) = options.allow_fetch {
         opts.allow_fetch(allow_fetch);
@@ -412,7 +412,7 @@ impl Task for SubmoduleCloneTask {
 
 #[napi]
 impl Submodule {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the name for the submodule.
   ///
   /// @category Submodule/Methods
@@ -428,7 +428,7 @@ impl Submodule {
     Ok(name)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the submodule's branch.
   ///ule/Methods
   /// @signature
@@ -449,7 +449,7 @@ impl Submodule {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the submodule's URL.
   ///
   /// @category Submodule/Methods
@@ -471,7 +471,7 @@ impl Submodule {
     }
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the path for the submodule.
   ///
   /// @category Submodule/Methods
@@ -487,7 +487,7 @@ impl Submodule {
     util::path_to_string(self.inner.path())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID for the submodule in the current `HEAD` tree.
   ///
   /// @category Submodule/Methods
@@ -503,7 +503,7 @@ impl Submodule {
     self.inner.head_id().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID for the submodule in the index.
   ///
   /// @category Submodule/Methods
@@ -519,7 +519,7 @@ impl Submodule {
     self.inner.index_id().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the OID for the submodule in the current working directory.
   ///
   /// This returns the OID that corresponds to looking up `HEAD` in the
@@ -539,7 +539,7 @@ impl Submodule {
     self.inner.workdir_id().map(|x| x.to_string())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the ignore rule that will be used for the submodule.
   ///
   /// @category Submodule/Methods
@@ -555,7 +555,7 @@ impl Submodule {
     self.inner.ignore_rule().into()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the update rule that will be used for the submodule.
   ///
   /// @category Submodule/Methods
@@ -571,7 +571,7 @@ impl Submodule {
     self.inner.update_strategy().into()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Copy submodule info into ".git/config" file.
   ///
   /// Just like "git submodule init", this copies information about the
@@ -612,7 +612,7 @@ impl Submodule {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set up the subrepository for a submodule in preparation for clone.
   ///
   /// This function can be called to init and set up a submodule repository
@@ -650,7 +650,7 @@ impl Submodule {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Open the repository for a submodule.
   ///
   /// This will only work if the submodule is checked out into the working
@@ -671,7 +671,7 @@ impl Submodule {
     Ok(AsyncTask::with_optional_signal(SubmoduleOpenTask { inner }, signal))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Reread submodule info from config, index, and `HEAD`.
   ///
   /// Call this to reread cached submodule information for this submodule if
@@ -707,7 +707,7 @@ impl Submodule {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Copy submodule remote info into submodule repo.
   ///
   /// This copies the information about the submodules URL into the checked
@@ -729,7 +729,7 @@ impl Submodule {
     Ok(AsyncTask::with_optional_signal(SubmoduleSyncTask { inner }, signal))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Add current submodule HEAD commit to index of superproject.
   ///
   /// @category Submodule/Methods
@@ -747,7 +747,7 @@ impl Submodule {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Resolve the setup of a new git submodule.
   ///
   /// This should be called on a submodule once you have called add setup and
@@ -767,7 +767,7 @@ impl Submodule {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Update submodule.
   ///
   /// This will clone a missing submodule and check out the subrepository to
@@ -814,7 +814,7 @@ impl Submodule {
     ))
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Perform the clone step for a newly created submodule.
   ///
   /// This performs the necessary `git clone` to setup a newly-created submodule.
@@ -854,7 +854,7 @@ impl Submodule {
 
 #[napi]
 impl Repository {
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set up a new git submodule for checkout.
   ///
   /// This does "git submodule add" up to the fetch and checkout of the
@@ -904,7 +904,7 @@ impl Repository {
     Ok(Submodule { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Load all submodules for this repository and return them.
   ///
   /// @category Repository/Methods
@@ -918,7 +918,7 @@ impl Repository {
   /// @returns for this repository.
   pub fn submodules(&self, this: Reference<Repository>, env: Env) -> crate::Result<Vec<Submodule>> {
     let mut submodules = vec![];
-    for sub in self.inner.submodules()? {
+    for sub in crate::submodule_list::submodules(&self.inner)? {
       if let Ok(name) = std::str::from_utf8(sub.name_bytes()) {
         if let Some(submodule) = self.find_submodule(this.clone(env)?, env, name.to_string()) {
           submodules.push(submodule);
@@ -928,7 +928,7 @@ impl Repository {
     Ok(submodules)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup submodule information by name or path.
   ///
   /// Given either the submodule name or path (they are usually the same),
@@ -956,7 +956,7 @@ impl Repository {
     Ok(Submodule { inner })
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Lookup submodule information by name or path.
   ///
   /// Given either the submodule name or path (they are usually the same),
@@ -976,7 +976,7 @@ impl Repository {
     self.get_submodule(this, env, name).ok()
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Get the status for a submodule.
   ///
   /// This looks at a submodule and tries to determine the status.  It
@@ -1010,7 +1010,7 @@ impl Repository {
     Ok(status)
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the ignore rule for the submodule in the configuration
   ///
   /// This does not affect any currently-loaded instances.
@@ -1030,7 +1030,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the update rule for the submodule in the configuration
   ///
   /// This setting won't affect any existing instances.
@@ -1050,7 +1050,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the URL for the submodule in the configuration
   ///
   /// After calling this, you may wish to call `Submodule#sync()` to write
@@ -1071,7 +1071,7 @@ impl Repository {
     Ok(())
   }
 
-  #[napi]
+  #[napi(catch_unwind)]
   /// Set the branch for the submodule in the configuration
   ///
   /// After calling this, you may wish to call `Submodule#sync()` to write
