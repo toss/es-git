@@ -46,12 +46,12 @@ class Repository {
       <li class="param-li">
         <span class="param-name">includeUnreadable</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Report files that cannot be read, as <code>wtUnreadable</code>, instead of skipping them. Cannot be combined with <code>includeUnreadableAsUntracked</code>. Default: <code>false</code>.</p>
+        <p class="param-description">Report files whose information (<code>stat</code>) cannot be read, as <code>wtUnreadable</code>, instead of skipping them. This does not cover files that only lack read permission: if the content of one has to be compared, the call throws. Cannot be combined with <code>includeUnreadableAsUntracked</code>. Default: <code>false</code>.</p>
       </li>
       <li class="param-li">
         <span class="param-name">includeUnreadableAsUntracked</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Report files that cannot be read as untracked (<code>wtNew</code>) instead of skipping them. Cannot be combined with <code>includeUnreadable</code>. Default: <code>false</code>.</p>
+        <p class="param-description">Report files whose information (<code>stat</code>) cannot be read as untracked (<code>wtNew</code>) instead of skipping them. Cannot be combined with <code>includeUnreadable</code>. Default: <code>false</code>.</p>
       </li>
       <li class="param-li">
         <span class="param-name">includeUntracked</span><span class="param-type">boolean</span>

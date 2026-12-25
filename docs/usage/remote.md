@@ -50,7 +50,7 @@ await remote.fetch(['main']);
 // Providing an empty array fetches data using the default Refspec configured for the remote
 await remote.fetch([]);
 
-// Fetching the default branch from the remote repository also performs a fetch operation
+// Ask the remote for its default branch. This connects to the remote but fetches no data
 const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```

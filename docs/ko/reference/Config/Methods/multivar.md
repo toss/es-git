@@ -21,7 +21,7 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-name">regexp</span><span class="param-type">string | null</span>
     <br>
-    <p class="param-description"><code>regexp</code>가 제공되면, 반복자는 패턴과 일치하는 값만 반복해요. 정규 표현식은 변수 이름의 정규화된 형식에 대해 대소문자를 구분하여 적용돼요: 섹션과 변수 부분은 소문자로 변환돼요. 하위 섹션은 변경되지 않아요.</p>
+    <p class="param-description"><code>regexp</code>가 제공되면, 반복자는 패턴과 일치하는 값만 반복해요. 정규 표현식은 값에 적용되고 대소문자를 구분해요.</p>
   </li>
 </ul>
 

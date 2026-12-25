@@ -12,6 +12,7 @@ await fs.writeFile('README.md', 'Hello World!', 'utf8');
 
 const index = repo.index();
 index.addPath('README.md');
+index.write();
 
 const treeOid = index.writeTree();
 const tree = repo.getTree(treeOid);
@@ -27,6 +28,13 @@ const oid = repo.commit(tree, 'added new file', {
 const commit = repo.getCommit(oid);
 console.log(commit.summary()); // "added new file"
 ```
+
+`updateRef` and `parents` have no defaults:
+
+- Without `updateRef`, the commit is written but no branch moves to it. `HEAD` stays where it was.
+- Without `parents`, the commit is a root commit with no history. With `updateRef: 'HEAD'` on a branch that already has commits, this throws.
+
+Changes to the index stay in memory until you call `write()`. If you skip it, the commit is still correct, but `git status` then shows the committed files as changed.
 
 If you want to stage all files in the staging area, similar to the `git add *` command, you can use [`addAll()`](../reference/Index/Methods/addAll.md).
 

@@ -6,7 +6,7 @@
 
 ```ts
 class Statuses {
-  len(): number;
+  len(): bigint;
 }
 ```
 

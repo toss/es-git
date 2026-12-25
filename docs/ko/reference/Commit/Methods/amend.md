@@ -99,7 +99,7 @@ class Commit {
       <li class="param-li">
         <span class="param-name">updateRef</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">NULL이 아니면 이 커밋을 가리키도록 업데이트할 참조 이름이에요. 참조가 직접 참조가 아니면 직접 참조로 해석돼요. 현재 브랜치의 HEAD를 이 커밋을 가리키도록 업데이트하려면 &quot;HEAD&quot;를 사용해요. 참조가 아직 없으면 새로 만들어지고, 이미 있으면 이 브랜치의 최신 커밋이 첫 번째 부모여야 해요.</p>
+        <p class="param-description">새 커밋을 가리키도록 옮길 참조 이름이에요. 현재 브랜치를 옮기려면 <code>HEAD</code>를 사용해요. 이미 있는 참조여야 하고, 수정할 커밋이 그 참조의 최신 커밋이어야 해요. 생략하면 어떤 참조도 옮기지 않아서 현재 브랜치는 이전 커밋에 그대로 있어요.</p>
       </li>
     </ul>
   </li>
