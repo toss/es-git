@@ -17,7 +17,7 @@ To get both the tag names and the associated tag hashes, you can iterate through
 ```ts
 const tags = [];
 repo.tagForeach((sha, name) => {
-  tags.push([name, sha]);
+  tags.push([sha, name]);
   return true;
 });
 console.log(tags);
@@ -28,7 +28,7 @@ console.log(tags);
 // If you wish to stop iteration, return `false` in the callback.
 const v0to1Tags = [];
 repo.tagForeach((sha, name) => {
-  v0to1Tags.push([name, sha]);
+  v0to1Tags.push([sha, name]);
   return name !== 'refs/tags/v1';
 });
 console.log(v0to1Tags);

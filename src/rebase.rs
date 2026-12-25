@@ -37,7 +37,7 @@ impl Rebase {
   /// @signature
   /// ```ts
   /// class Rebase {
-  ///   len(): number;
+  ///   len(): bigint;
   /// }
   /// ```
   ///

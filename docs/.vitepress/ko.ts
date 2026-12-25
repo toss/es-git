@@ -54,6 +54,8 @@ function sidebar(): DefaultTheme.Sidebar {
             { text: '커밋 히스토리', link: '/ko/usage/history' },
             { text: '커밋하기', link: '/ko/usage/commit' },
             { text: '태그', link: '/ko/usage/tag' },
+            { text: '동기와 비동기 호출', link: '/ko/usage/async' },
+            { text: '지원하지 않는 기능', link: '/ko/usage/limitations' },
           ],
         },
       ],

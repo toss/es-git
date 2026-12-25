@@ -24,6 +24,6 @@ function parseConfigI64(value: string): number;
   <li class="param-li param-li-root">
     <span class="param-type">number</span>
     <br>
-    <p class="param-description">파싱된 i64 값.</p>
+    <p class="param-description">파싱된 i64 값. <code>Number.MAX_SAFE_INTEGER</code>를 벗어나면 반올림돼요.</p>
   </li>
 </ul>

@@ -7,17 +7,38 @@ use napi_derive::napi;
 use std::path::Path;
 
 #[napi(object)]
+/// A file recorded in the index.
+///
+/// `ctime`, `mtime`, `dev`, `ino`, `uid`, `gid` and `fileSize` are a copy of the file's
+/// `stat` data from when it was staged or last refreshed. Git uses them to notice
+/// changes without reading the file. They are not the current state of the file, and
+/// are zero for entries not made from a file, such as the sides of a conflict.
 pub struct IndexEntry {
+  /// Time of the last change to the file's metadata, as recorded.
   pub ctime: DateTime<Utc>,
+  /// Time of the last change to the file's content, as recorded.
   pub mtime: DateTime<Utc>,
+  /// Device number, cut to 32 bits.
   pub dev: u32,
+  /// Inode number, cut to 32 bits.
   pub ino: u32,
+  /// Type and permission: `0o100644` (file), `0o100755` (executable file),
+  /// `0o120000` (symbolic link) or `0o160000` (submodule). Other permission bits are
+  /// not stored.
   pub mode: u32,
+  /// User ID of the file's owner.
   pub uid: u32,
+  /// Group ID of the file's owner.
   pub gid: u32,
+  /// Size in bytes, cut to 32 bits: wrong for files of 4 GiB or more.
   pub file_size: u32,
+  /// ID(SHA1) of the staged blob. For a submodule, ID of its commit.
   pub id: String,
+  /// Bit field. `(flags & 0x3000) >> 12` is the conflict stage: 0 normal, 1 ancestor,
+  /// 2 ours, 3 theirs. `0x8000` is set by `git update-index --assume-unchanged`.
   pub flags: u16,
+  /// Bit field. `0x4000` is set by `git update-index --skip-worktree` and `0x2000` by
+  /// `git add --intent-to-add`.
   pub flags_extended: u16,
   /// The path of this index entry as a byte vector. Regardless of the
   /// current platform, the directory separator is an ASCII forward slash

@@ -50,7 +50,7 @@ await remote.fetch(['main']);
 // 빈 배열을 입력하면 리모트에 설정된 기본 Refspec 으로 데이터를 가져와요
 await remote.fetch([]);
 
-// 리모트 리포지토리의 기본 브래치를 불러올 때 fetch 동작도 같이 수행돼요
+// 리모트에 기본 브랜치를 물어봐요. 리모트에 연결하지만 데이터를 가져오지는 않아요
 const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
