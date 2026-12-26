@@ -95,17 +95,20 @@ pub struct RepositoryInitOptions {
   pub mode: Option<u32>,
   /// Enable or disable using external templates.
   ///
-  /// If enabled, then the `template_path` option will be queried first, then
+  /// If enabled, then the `templatePath` option will be queried first, then
   /// `init.templatedir` from the global config, and finally
-  /// `/usr/share/git-core-templates` will be used (if it exists).
+  /// `/usr/share/git-core/templates` (on Windows, the templates of an installed
+  /// Git) will be used (if it exists).
+  ///
+  /// If disabled, `templatePath` is still used when it is set.
   ///
   /// Defaults to `true`.
   pub external_template: Option<bool>,
-  /// When the `externalTemplate` option is set, this is the first location
-  /// to check for the template directory.
+  /// The first location to check for the template directory, also when
+  /// `externalTemplate` is `false`.
   ///
-  /// If this is not configured, then the default locations will be searched
-  /// instead.
+  /// If this is not set, the default locations are searched, unless
+  /// `externalTemplate` is `false`.
   pub template_path: Option<String>,
   /// The path to the working directory.
   ///
@@ -314,6 +317,10 @@ impl Repository {
 
   #[napi(catch_unwind)]
   /// Tests whether this repository is empty.
+  ///
+  /// An empty repository has no references, and HEAD points to the default
+  /// branch: `init.defaultBranch` in the git config, or `master`. A new
+  /// repository with another `initialHead` is therefore not empty.
   ///
   /// @category Repository/Methods
   /// @signature
@@ -692,6 +699,15 @@ fn update_submodules(repo: &git2::Repository) -> crate::Result<()> {
   Ok(())
 }
 
+/// Replaces a symbolic link too, instead of the file it points to.
+fn replace_file(path: &Path, content: &str) -> std::io::Result<()> {
+  match std::fs::remove_file(path) {
+    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+    _ => {}
+  }
+  std::fs::write(path, content)
+}
+
 pub struct InitRepositoryTask {
   path: String,
   options: Option<RepositoryInitOptions>,
@@ -703,13 +719,40 @@ impl Task for InitRepositoryTask {
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let inner = if let Some(opts) = &self.options {
-      git2::Repository::init_opts(&self.path, &opts.try_into()?)
-    } else {
-      git2::Repository::init(&self.path)
+    let Some(options) = &self.options else {
+      return Ok(git2::Repository::init(&self.path).map_err(crate::Error::from)?);
+    };
+    let git_options = options.try_into()?;
+    let no_search = git2::RepositoryOpenFlags::NO_SEARCH;
+    let is_missing = || {
+      let existing = git2::Repository::open_ext(&self.path, no_search, std::iter::empty::<&Path>());
+      existing.is_err_and(|e| e.code() == git2::ErrorCode::NotFound)
+    };
+    // libgit2 creates `missing` in `missing/../repo`, and only then does the path lead to a repository that is there.
+    let is_reachable = || {
+      let mut parents = Path::new(&self.path).ancestors().filter(|x| x.ends_with(".."));
+      parents.all(Path::exists)
+    };
+    let description = options.description.as_ref().filter(|_| is_reachable() && is_missing());
+    let has_description = |x: &PathBuf| std::fs::symlink_metadata(x.join("description")).is_ok();
+    let existing: Vec<_> = [PathBuf::from(&self.path), Path::new(&self.path).join(".git")]
+      .into_iter()
+      .filter(has_description)
+      .filter_map(|x| std::fs::canonicalize(x).ok())
+      .collect();
+    // A description that was there before does not come from the template.
+    let had_description = |x: &Path| std::fs::canonicalize(x).is_ok_and(|x| existing.contains(&x));
+    let repo = git2::Repository::init_opts(&self.path, &git_options).map_err(crate::Error::from)?;
+    // A template can have a `.git` file that leads to another repository.
+    let is_in_place = || {
+      let git_dir = std::fs::canonicalize(repo.path());
+      let target = std::fs::canonicalize(&self.path);
+      git_dir.is_ok_and(|x| target.is_ok_and(|target| x == target || x == target.join(".git")))
+    };
+    if let Some(description) = description.filter(|_| is_in_place() && !had_description(repo.path())) {
+      replace_file(&repo.path().join("description"), description)?;
     }
-    .map_err(crate::Error::from)?;
-    Ok(inner)
+    Ok(repo)
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {

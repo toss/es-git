@@ -193,7 +193,7 @@ getByPath(path: string, stage?: IndexStage | null | undefined): IndexEntry | nul
       <li class="param-li">
         <span class="param-name">dev</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
         <br>
-        <p class="param-description">장치 번호예요. 32비트까지만 저장해요.</p>
+        <p class="param-description">장치 번호예요. 32비트까지만 저장해요. es-git은 일반 파일에 0을 기록하고, git은 파일이 있는 장치의 번호를 기록해요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">fileSize</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>

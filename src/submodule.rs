@@ -1,5 +1,5 @@
 use crate::abort::{check_aborted, stop_checkout_when_aborted, stoppable, AbortSignal, AsyncTask};
-use crate::checkout::CheckoutOptions;
+use crate::checkout::{CheckoutOptions, DryRunDirectory};
 use crate::handle::{find, Parked, Shared};
 use crate::options::{FormerBooleanArg, FormerSignalArg, NoOptions, OptionsArg};
 use crate::remote::{configured_redirect, default_fetch_options, CallbackError, FetchOptions};
@@ -672,10 +672,12 @@ fn checkout_tree(
   repo: &git2::Repository,
   commit: &git2::Commit<'_>,
   mut builder: CheckoutBuilder<'static>,
+  options: Option<&CheckoutOptions>,
 ) -> GitResult<()> {
   // libgit2 does not notify about files it only removes.
   check_aborted()?;
   stop_checkout_when_aborted(&mut builder);
+  let _dry_run = DryRunDirectory::redirect(repo, options, &mut builder).map_err(io_error)?;
   stoppable(|| repo.checkout_tree(commit.as_object(), Some(&mut builder)))
 }
 
@@ -692,7 +694,7 @@ fn checkout_first(
   let checkout = options.and_then(|x| x.checkout.as_ref());
   let is_set = |x: Option<bool>| x == Some(true);
   if checkout.is_some_and(|x| is_set(x.force)) {
-    return checkout_tree(repo, commit, builder);
+    return checkout_tree(repo, commit, builder, checkout);
   }
   let allow_conflicts = checkout.is_some_and(|x| is_set(x.allow_conflicts));
   let target_dir = checkout.and_then(|x| x.target_dir.as_deref());
@@ -736,6 +738,7 @@ fn checkout_first(
       is_accepted
     });
   check_aborted()?;
+  let _dry_run = DryRunDirectory::redirect(repo, checkout, &mut builder).map_err(io_error)?;
   let result = stoppable(|| repo.checkout_tree(commit.as_object(), Some(&mut builder)));
   drop(builder);
   if is_stopped {
@@ -1135,7 +1138,7 @@ fn update_existing(
   if is_unborn(repo)? {
     checkout_first(repo, commit, checkout, options)?;
   } else {
-    checkout_tree(repo, commit, checkout)?;
+    checkout_tree(repo, commit, checkout, options.and_then(|x| x.checkout.as_ref()))?;
   }
   drop(transaction);
   repo.set_head_detached(commit.id())
@@ -1605,6 +1608,9 @@ impl Submodule {
   /// Like `git submodule update --checkout`, this always checks out the commit,
   /// whatever `updateStrategy()` returns. It also updates a submodule whose
   /// strategy is `None`.
+  ///
+  /// With `options.checkout.dryRun`, it still creates the repository of a submodule that has none, and moves the HEAD of
+  /// the submodule. Only the submodule's files stay as they are.
   ///
   /// @category Submodule/Methods
   /// @signature

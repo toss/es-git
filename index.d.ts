@@ -3288,6 +3288,8 @@ export declare class Repository {
    * write the files that differ between the two commits, unless `force` is set; `recreateMissing` writes only the
    * missing ones. To switch branches, call `checkoutTree()` with the new commit before `setHead()`.
    *
+   * With `force`, a staged change stays in the index if the file in the working directory already equals the one in HEAD.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -3656,8 +3658,7 @@ export declare class Repository {
    * then an empty tree is used.
    * @param {DiffOptions} [options] - Describing options about how the diff should be executed.
    *
-   * @returns {Diff} Diff between two tree objects.
-   * @throws Throws error if the `oldTree` and `newTree` is `null`.
+   * @returns {Diff} Diff between two tree objects. It is empty if you pass neither tree.
    */
   diffTreeToTree(oldTree?: Tree | undefined | null, newTree?: Tree | undefined | null, options?: DiffOptions | undefined | null): Diff
   /**
@@ -4628,6 +4629,10 @@ export declare class Repository {
   isShallow(): boolean
   /**
    * Tests whether this repository is empty.
+   *
+   * An empty repository has no references, and HEAD points to the default
+   * branch: `init.defaultBranch` in the git config, or `master`. A new
+   * repository with another `initialHead` is therefore not empty.
    *
    * @category Repository/Methods
    * @signature
@@ -6896,6 +6901,9 @@ export declare class Submodule {
    * whatever `updateStrategy()` returns. It also updates a submodule whose
    * strategy is `None`.
    *
+   * With `options.checkout.dryRun`, it still creates the repository of a submodule that has none, and moves the HEAD of
+   * the submodule. Only the submodule's files stay as they are.
+   *
    * @category Submodule/Methods
    * @signature
    * ```ts
@@ -7661,8 +7669,14 @@ export interface CertificateCheckArgs {
 
 export interface CheckoutOptions {
   /**
-   * Indicate that this checkout should perform a dry run by checking for
-   * conflicts but not make any actual changes.
+   * Do not change any file in the working directory.
+   *
+   * `merge()`, `cherrypick()` and `revert()` still change the repository with
+   * this option: conflicts in the paths of the checkout go into the index unless `updateIndex` is `false`
+   * or `skipUnmerged` is `true`, and `state()` changes until
+   * `cleanupState()`. Use `mergeCommits()`, `cherrypickCommit()` or
+   * `revertCommit()` to compute the result without a change to the working
+   * directory, the index or the state. They can still write objects.
    */
   dryRun?: boolean
   /**
@@ -9103,7 +9117,10 @@ export interface IndexEntry {
   ctime: Date
   /** Time of the last change to the file's content, as recorded. */
   mtime: Date
-  /** Device number, cut to 32 bits. */
+  /**
+   * Device number, cut to 32 bits. es-git records 0 for ordinary files, while
+   * git records the device that holds the file.
+   */
   dev: number
   /** Inode number, cut to 32 bits. */
   ino: number
@@ -9461,7 +9478,11 @@ export interface MergeOptions {
    * resolving conflicts
    */
   failOnConflict?: boolean
-  /** Do not write the REUC extension on the generated index */
+  /**
+   * Do not write the REUC extension on the generated index.
+   *
+   * This has no effect at the moment.
+   */
   skipReuc?: boolean
   /**
    * If the commits being merged have multiple merge bases, do not build a
@@ -10101,6 +10122,9 @@ export interface RebaseOptions {
    * `GIT_CHECKOUT_SAFE` is defaulted in `init` and `next`, and a minimum
    * strategy of `GIT_CHECKOUT_FORCE` is defaulted in `abort` to match git
    * semantics.
+   *
+   * `dryRun` works only in `rebase()` with `inMemory`. Otherwise it throws an `InvalidArg` error, because each step
+   * needs the files of the one before.
    */
   checkoutOptions?: CheckoutOptions
 }
@@ -10352,19 +10376,22 @@ export interface RepositoryInitOptions {
   /**
    * Enable or disable using external templates.
    *
-   * If enabled, then the `template_path` option will be queried first, then
+   * If enabled, then the `templatePath` option will be queried first, then
    * `init.templatedir` from the global config, and finally
-   * `/usr/share/git-core-templates` will be used (if it exists).
+   * `/usr/share/git-core/templates` (on Windows, the templates of an installed
+   * Git) will be used (if it exists).
+   *
+   * If disabled, `templatePath` is still used when it is set.
    *
    * Defaults to `true`.
    */
   externalTemplate?: boolean
   /**
-   * When the `externalTemplate` option is set, this is the first location
-   * to check for the template directory.
+   * The first location to check for the template directory, also when
+   * `externalTemplate` is `false`.
    *
-   * If this is not configured, then the default locations will be searched
-   * instead.
+   * If this is not set, the default locations are searched, unless
+   * `externalTemplate` is `false`.
    */
   templatePath?: string
   /**

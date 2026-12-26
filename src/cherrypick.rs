@@ -1,4 +1,4 @@
-use crate::checkout::CheckoutOptions;
+use crate::checkout::{checkout_builder, CheckoutOptions};
 use crate::commit::Commit;
 use crate::handle::Shared;
 use crate::index::Index;
@@ -11,6 +11,7 @@ use napi_derive::napi;
 
 /// Options for cherrypick behavior.
 #[napi(object)]
+#[derive(Default)]
 pub struct CherrypickOptions {
   /// Parent number for merge commits (1-based).
   ///
@@ -23,21 +24,17 @@ pub struct CherrypickOptions {
   pub checkout_options: Option<CheckoutOptions>,
 }
 
-impl TryFrom<CherrypickOptions> for git2::CherrypickOptions<'static> {
-  type Error = crate::Error;
-
-  fn try_from(value: CherrypickOptions) -> crate::Result<Self> {
-    let mut git2_cherrypick_options = git2::CherrypickOptions::new();
+impl From<CherrypickOptions> for git2::CherrypickOptions<'static> {
+  /// Leaves out `checkout_options`, which need the repository.
+  fn from(value: CherrypickOptions) -> Self {
+    let mut options = git2::CherrypickOptions::new();
     if let Some(mainline) = value.mainline {
-      git2_cherrypick_options.mainline(mainline);
+      options.mainline(mainline);
     }
-    if let Some(merge_opts) = value.merge_options {
-      git2_cherrypick_options.merge_opts(merge_opts.into());
+    if let Some(merge_options) = value.merge_options {
+      options.merge_opts(merge_options.into());
     }
-    if let Some(checkout_opts) = value.checkout_options {
-      git2_cherrypick_options.checkout_builder(checkout_opts.try_into()?);
-    }
-    Ok(git2_cherrypick_options)
+    options
   }
 }
 
@@ -104,9 +101,14 @@ impl Repository {
   pub fn cherrypick(&self, commit: &Commit, options: Option<CherrypickOptions>) -> crate::Result<()> {
     let repo = self.inner.get()?;
     ensure_not_sparse(&repo, "cherrypick")?;
-    let mut git2_cherrypick_options = options.map(git2::CherrypickOptions::try_from).transpose()?;
+    let mut options = options.unwrap_or_default();
+    let (checkout, _dry_run) = checkout_builder(&repo, options.checkout_options.take())?;
+    let mut git_options = git2::CherrypickOptions::from(options);
+    if let Some(checkout) = checkout {
+      git_options.checkout_builder(checkout);
+    }
     let _index = self.inner.change_index()?;
-    repo.cherrypick(&*commit.inner.get()?, git2_cherrypick_options.as_mut())?;
+    repo.cherrypick(&*commit.inner.get()?, Some(&mut git_options))?;
     Ok(())
   }
 

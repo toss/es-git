@@ -25,6 +25,32 @@ describe('Repository', () => {
     expect(repo.isEmpty()).toBe(true);
   });
 
+  it.each(['description', 'other'])('init writes the description with a template that has the file %s', async file => {
+    const templatePath = await makeTmpDir('template');
+    await fs.writeFile(path.join(templatePath, file), 'from the template');
+    const p = await makeTmpDir('repository');
+
+    const repo = await initRepository(p, { templatePath, description: 'mine' });
+    const read = () => fs.readFile(path.join(repo.path(), 'description'), 'utf8');
+    expect(await read()).toBe('mine');
+
+    await initRepository(p, { templatePath, description: 'again' });
+    expect(await read()).toBe('mine');
+  });
+
+  it.each([
+    { bare: true, file: 'description' },
+    { bare: false, file: '.git/description' },
+  ])('init with a description keeps the file $file that was there before', async ({ bare, file }) => {
+    const p = await makeTmpDir('repository');
+    await fs.mkdir(path.dirname(path.join(p, file)), { recursive: true });
+    await fs.writeFile(path.join(p, file), 'own');
+
+    await initRepository(p, { bare, description: 'mine' });
+
+    expect(await fs.readFile(path.join(p, file), 'utf8')).toBe('own');
+  });
+
   it('init git repository with options', async () => {
     const p = await useFixture('notgit');
     const repo = await initRepository(p, { bare: true, initialHead: 'my-branch' });
@@ -91,6 +117,30 @@ describe('Repository', () => {
     };
     expect(await init('default', {})).toBe(true);
     expect(await init('off', { externalTemplate: false })).toBe(false);
+  });
+
+  it('init keeps the description of a repository that the path reaches through a missing directory', async () => {
+    const p = await makeTmpDir('init');
+    const existing = await initRepository(path.join(p, 'project'), { description: 'kept' });
+
+    await initRepository(`${p}/missing/../project`, { description: 'new' });
+
+    expect(await fs.readFile(path.join(existing.path(), 'description'), 'utf8')).toBe('kept');
+  });
+
+  it.each([
+    true,
+    false,
+  ])('init keeps the description of a repository that the template links to, bare=%s', async bare => {
+    const p = await makeTmpDir('init');
+    const other = await initRepository(path.join(p, 'other'), { description: 'kept' });
+    const templatePath = path.join(p, 'template');
+    await fs.mkdir(templatePath);
+    await fs.writeFile(path.join(templatePath, '.git'), `gitdir: ${other.path()}\n`);
+
+    await initRepository(path.join(p, 'new'), { bare, templatePath, description: 'new' });
+
+    expect(await fs.readFile(path.join(other.path(), 'description'), 'utf8')).toBe('kept');
   });
 
   it('init writes the description, the remote and the initial head', async () => {

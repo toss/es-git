@@ -6,13 +6,20 @@ use crate::sparse_checkout::{
 };
 use crate::util::reject_nul;
 use napi_derive::napi;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 #[napi(object)]
 #[derive(Clone)]
 pub struct CheckoutOptions {
-  /// Indicate that this checkout should perform a dry run by checking for
-  /// conflicts but not make any actual changes.
+  /// Do not change any file in the working directory.
+  ///
+  /// `merge()`, `cherrypick()` and `revert()` still change the repository with
+  /// this option: conflicts in the paths of the checkout go into the index unless `updateIndex` is `false`
+  /// or `skipUnmerged` is `true`, and `state()` changes until
+  /// `cleanupState()`. Use `mergeCommits()`, `cherrypickCommit()` or
+  /// `revertCommit()` to compute the result without a change to the working
+  /// directory, the index or the state. They can still write objects.
   pub dry_run: Option<bool>,
   /// Take any action necessary to get the working directory to match the
   /// target including potentially discarding modified files.
@@ -197,6 +204,83 @@ impl TryFrom<CheckoutOptions> for git2::build::CheckoutBuilder<'static> {
   }
 }
 
+/// The directory that a dry run changes instead of the working directory. It is removed when this is dropped.
+///
+/// In a dry run libgit2 still writes files with conflicts, and still removes files with `force`,
+/// `removeUntracked` and `removeIgnored`.
+pub(crate) struct DryRunDirectory(PathBuf);
+
+impl DryRunDirectory {
+  /// Makes `builder` use a new directory if `options` ask for a dry run. Keep the result until the checkout is done.
+  pub(crate) fn redirect(
+    repo: &git2::Repository,
+    options: Option<&CheckoutOptions>,
+    builder: &mut git2::build::CheckoutBuilder<'_>,
+  ) -> std::io::Result<Option<Self>> {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let Some(options) = options.filter(|x| x.dry_run == Some(true)) else {
+      return Ok(None);
+    };
+    let can_check_out = match &options.target_dir {
+      Some(target) => is_or_can_be_directory(Path::new(target)),
+      None => !repo.is_bare(),
+    };
+    if !can_check_out {
+      // libgit2 rejects the target before it changes anything, but only if it is not replaced here.
+      return Ok(None);
+    }
+    let directory = loop {
+      let count = COUNT.fetch_add(1, Ordering::Relaxed);
+      let name = format!("es-git-dry-run-{}-{count}", std::process::id());
+      let directory = repo.path().join(name);
+      match std::fs::create_dir(&directory) {
+        Ok(()) => break directory,
+        // Left by a process that crashed.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+      }
+    };
+    builder.target_dir(&directory);
+    Ok(Some(Self(directory)))
+  }
+}
+
+/// Whether libgit2 can use `path` as the target directory. It creates the last part if that is missing.
+fn is_or_can_be_directory(path: &Path) -> bool {
+  if path.is_dir() {
+    return true;
+  }
+  // Without a slash at the end, which would follow a symbolic link.
+  let path = path.components().as_path();
+  let is_missing = path
+    .symlink_metadata()
+    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+  is_missing && path.parent().is_some_and(|x| x.as_os_str().is_empty() || x.is_dir())
+}
+
+impl Drop for DryRunDirectory {
+  #[expect(
+    clippy::let_underscore_must_use,
+    reason = "the checkout is done, and a directory that is left behind in the git directory does no harm"
+  )]
+  fn drop(&mut self) {
+    let _ = std::fs::remove_dir_all(&self.0);
+  }
+}
+
+/// Keep the returned directory until the checkout is done.
+pub(crate) fn checkout_builder(
+  repo: &git2::Repository,
+  options: Option<CheckoutOptions>,
+) -> crate::Result<(Option<git2::build::CheckoutBuilder<'static>>, Option<DryRunDirectory>)> {
+  let Some(options) = options else {
+    return Ok((None, None));
+  };
+  let mut builder = git2::build::CheckoutBuilder::try_from(options.clone())?;
+  let directory = DryRunDirectory::redirect(repo, Some(&options), &mut builder)?;
+  Ok((Some(builder), directory))
+}
+
 fn ensure_checkout_allowed(
   repo: &git2::Repository,
   operation: &str,
@@ -227,6 +311,8 @@ impl Repository {
   /// write the files that differ between the two commits, unless `force` is set; `recreateMissing` writes only the
   /// missing ones. To switch branches, call `checkoutTree()` with the new commit before `setHead()`.
   ///
+  /// With `force`, a staged change stays in the index if the file in the working directory already equals the one in HEAD.
+  ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
@@ -243,7 +329,7 @@ impl Repository {
     ensure_checkout_allowed(&repo, "checkoutHead with force or recreateMissing", options.as_ref())?;
     let _index = self.inner.change_index()?;
     guard_index(&self.inner, index_use(options.as_ref()))?;
-    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
+    let (mut builder, _dry_run) = checkout_builder(&repo, options)?;
     repo.checkout_head(builder.as_mut())?;
     Ok(())
   }
@@ -290,7 +376,7 @@ impl Repository {
       "checkoutIndex of an index",
     )?;
     drop(given);
-    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
+    let (mut builder, _dry_run) = checkout_builder(&repo, options)?;
     let _index = match index {
       Some(index) if index.inner.is_index_of(&self.inner) => None,
       _ => Some(self.inner.change_index()?),
@@ -330,7 +416,7 @@ impl Repository {
       options.as_ref(),
       "checkoutTree of a tree",
     )?;
-    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
+    let (mut builder, _dry_run) = checkout_builder(&repo, options)?;
     repo.checkout_tree(&*treeish.inner.get()?, builder.as_mut())?;
     Ok(())
   }

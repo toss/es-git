@@ -664,6 +664,18 @@ pub struct DiffFile {
   mode: std::result::Result<git2::FileMode, String>,
 }
 
+/// The mode in git2's panic message, if one side of the delta is a symbolic link and the other a file.
+///
+/// Without trust in file modes, libgit2 combines the type of the file in the working directory with the permissions of
+/// the other side, and a link has none.
+fn replaced_link_mode(message: &str) -> Option<git2::FileMode> {
+  match message.strip_prefix("unknown mode: ")?.parse::<u32>().ok()? {
+    0o120644 | 0o120755 => Some(git2::FileMode::Link),
+    0o100000 => Some(git2::FileMode::Blob),
+    _ => None,
+  }
+}
+
 impl From<git2::DiffFile<'_>> for DiffFile {
   fn from(file: git2::DiffFile<'_>) -> Self {
     Self {
@@ -674,7 +686,10 @@ impl From<git2::DiffFile<'_>> for DiffFile {
       is_binary: file.is_binary(),
       is_valid_id: file.is_valid_id(),
       exists: file.exists(),
-      mode: catch_unwind(AssertUnwindSafe(|| file.mode())).map_err(|panic| panic_message(panic.as_ref())),
+      mode: catch_unwind(AssertUnwindSafe(|| file.mode())).or_else(|panic| {
+        let message = panic_message(panic.as_ref());
+        replaced_link_mode(&message).ok_or(message)
+      }),
     }
   }
 }
@@ -1066,8 +1081,7 @@ impl Repository {
   /// then an empty tree is used.
   /// @param {DiffOptions} [options] - Describing options about how the diff should be executed.
   ///
-  /// @returns {Diff} Diff between two tree objects.
-  /// @throws Throws error if the `oldTree` and `newTree` is `null`.
+  /// @returns {Diff} Diff between two tree objects. It is empty if you pass neither tree.
   pub fn diff_tree_to_tree(
     &self,
     old_tree: Option<&Tree>,

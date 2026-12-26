@@ -363,6 +363,9 @@ pub struct RebaseOptions {
   /// `GIT_CHECKOUT_SAFE` is defaulted in `init` and `next`, and a minimum
   /// strategy of `GIT_CHECKOUT_FORCE` is defaulted in `abort` to match git
   /// semantics.
+  ///
+  /// `dryRun` works only in `rebase()` with `inMemory`. Otherwise it throws an `InvalidArg` error, because each step
+  /// needs the files of the one before.
   pub checkout_options: Option<CheckoutOptions>,
 }
 
@@ -380,7 +383,8 @@ impl TryFrom<RebaseOptions> for git2::RebaseOptions<'_> {
     if let Some(quiet) = value.quiet {
       builder.quiet(quiet);
     }
-    builder.inmemory(value.is_in_memory());
+    let is_in_memory = value.is_in_memory();
+    builder.inmemory(is_in_memory);
     if let Some(rewrite_notes_ref) = value.rewrite_notes_ref {
       builder.rewrite_notes_ref(&reject_nul("rewriteNotesRef", rewrite_notes_ref)?);
     }
@@ -388,6 +392,10 @@ impl TryFrom<RebaseOptions> for git2::RebaseOptions<'_> {
       builder.merge_options(git2::MergeOptions::from(merge_options));
     }
     if let Some(checkout_options) = value.checkout_options {
+      if checkout_options.dry_run == Some(true) && !is_in_memory {
+        let message = "`checkoutOptions.dryRun` works only in `rebase()` with `inMemory`";
+        return Err(napi::Error::new(napi::Status::InvalidArg, message).into());
+      }
       builder.checkout_options(git2::build::CheckoutBuilder::try_from(checkout_options)?);
     }
     Ok(builder)
@@ -496,8 +504,12 @@ impl Repository {
   /// @throws Throws if sparse checkout is enabled, because continuing or aborting a rebase does not respect it.
   /// Call `sparseCheckoutDisable()` first.
   pub fn open_rebase(&self, options: Option<RebaseOptions>) -> crate::Result<Rebase> {
-    // libgit2 opens the rebase on disk even if `inMemory` is set.
     ensure_not_sparse(&*self.inner.get()?, "openRebase")?;
+    // libgit2 opens the rebase on disk even if `inMemory` is set.
+    let options = options.map(|x| RebaseOptions {
+      in_memory: Some(false),
+      ..x
+    });
     let mut options = options.map(git2::RebaseOptions::try_from).transpose()?;
     let inner = self.inner.derive(|repo| repo.open_rebase(options.as_mut()))?;
     Ok(Rebase::new(inner, options))

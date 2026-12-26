@@ -133,7 +133,7 @@ clone(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+            <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -647,6 +647,9 @@ Like `git submodule update --checkout`, this always checks out the commit,
 whatever `updateStrategy()` returns. It also updates a submodule whose
 strategy is `None`.
 
+With `options.checkout.dryRun`, it still creates the repository of a submodule that has none, and moves the HEAD of
+the submodule. Only the submodule's files stay as they are.
+
 ```ts
 update(
   options?: SubmoduleUpdateOptions | null | undefined,
@@ -710,7 +713,7 @@ update(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+            <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>

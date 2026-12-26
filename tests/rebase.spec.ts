@@ -152,4 +152,17 @@ describe('rebase', () => {
     expect(messages).toEqual(['feature-2', 'feature-1']);
     expect(repo.revparseSingle('feature~2')).toBe(main);
   });
+
+  it('accepts dryRun only in rebase() with inMemory', async () => {
+    const repo = await openRepository(await useFixture('commits'));
+    const options = { checkoutOptions: { dryRun: true } };
+    const invalid = expect.objectContaining({ code: 'InvalidArg' });
+    const head = repo.getAnnotatedCommit(repo.getCommit(repo.head().target()!));
+
+    expect(() => repo.rebase(head, head, undefined, options)).toThrowError(invalid);
+    expect(() => repo.openRebase(options)).toThrowError(invalid);
+    expect(() => repo.openRebase({ ...options, inMemory: true })).toThrowError(invalid);
+    expect(repo.state()).toBe('Clean');
+    expect(repo.rebase(head, head, undefined, { ...options, inMemory: true }).len()).toBe(0);
+  });
 });

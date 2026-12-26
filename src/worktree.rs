@@ -177,7 +177,15 @@ impl Worktree {
   /// @param {string} [reason] - Optional reason for locking the worktree.
   /// @throws Throws error if locking fails.
   pub fn lock(&self, reason: Option<String>) -> crate::Result<()> {
-    self.inner.lock(reason.as_deref()).map_err(crate::Error::from)
+    match self.inner.lock(reason.as_deref()) {
+      // libgit2 sets no message here and would report the last one it set.
+      Err(e) if e.code() == git2::ErrorCode::Locked => {
+        let name = self.gitdir.file_name().unwrap_or_default().to_string_lossy();
+        let message = format!("worktree '{name}' is already locked");
+        Err(git2::Error::new(e.code(), git2::ErrorClass::Worktree, message).into())
+      }
+      result => Ok(result?),
+    }
   }
 
   #[napi(catch_unwind)]
