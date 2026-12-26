@@ -19,6 +19,14 @@ function writeUnknownFileMode({ dir }) {
   fs.writeFileSync(indexPath, Buffer.concat([content, createHash('sha1').update(content).digest()]));
 }
 
+function errorOf(call) {
+  try {
+    return call();
+  } catch (e) {
+    return [e.code, e.message];
+  }
+}
+
 function addOtherFile(index, dir) {
   fs.writeFileSync(path.join(dir, 'other.txt'), '');
   index.addPath('other.txt');
@@ -143,15 +151,19 @@ const cases = {
   pushCustomHeaders: ({ remote }) => remote.push([], { customHeaders: [NUL] }),
   pushRemoteOptions: ({ remote }) => remote.push([], { remoteOptions: [NUL] }),
 
-  statusesGet: context => {
+  statusesUnknownFileMode: context => {
     writeUnknownFileMode(context);
-    return context.repo.statuses().get(0);
+    const statuses = context.repo.statuses();
+    const paths = [statuses.get(0), ...statuses].map(entry => entry.path());
+    return [paths, errorOf(() => statuses.get(0).headToIndex().newFile().mode())];
   },
-  diffDeltasIterator: async context => {
+  deltasUnknownFileMode: async context => {
     const index = context.repo.index();
     writeUnknownFileMode(context);
     const changed = await git.openRepository(context.dir);
-    return [...changed.diffIndexToIndex(index, changed.index()).deltas()];
+    const deltas = [...changed.diffIndexToIndex(index, changed.index()).deltas()];
+    const [delta] = deltas;
+    return [deltas.map(x => x.newFile().path()), delta.oldFile().mode(), errorOf(() => delta.newFile().mode())];
   },
   indexIteratorAfterRemove: ({ repo, dir }) => {
     const index = repo.index();

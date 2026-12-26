@@ -77,8 +77,6 @@ describe('calls that git2 panics on', () => {
   });
 
   it.each([
-    ['statusesGet', 'a method', 'GenericFailure', 'unknown mode'],
-    ['diffDeltasIterator', 'an iterator', 'GenericFailure', 'unknown mode'],
     ['pushCallback', 'a callback of an async operation', 'GenericError', 'Utf8Error'],
   ])('%s turns a panic in %s into an error', async (name, _, code, message) => {
     expect(await runProbe(name)).toEqual({
@@ -86,6 +84,15 @@ describe('calls that git2 panics on', () => {
       message: expect.stringContaining(message),
       head: true,
     });
+  });
+
+  it('only reading the mode fails for a file mode that git does not know', async () => {
+    const error = ['GenericFailure', 'unknown mode: 33152'];
+    expect(await runProbe('statusesUnknownFileMode')).toEqual({
+      value: [['file.txt', 'file.txt'], error],
+      head: true,
+    });
+    expect(await runProbe('deltasUnknownFileMode')).toEqual({ value: [['file.txt'], 'Blob', error], head: true });
   });
 
   it('an index iterator ends for good when its entries were removed', async () => {

@@ -220,12 +220,7 @@ impl Tree {
   /// @returns Tree entry.
   pub fn get_path(&self, path: String) -> crate::Result<Option<TreeEntry>> {
     let tree = self.inner.get()?;
-    Ok(
-      tree
-        .get_path(Path::new(&path))
-        .ok()
-        .map(|x| TreeEntry { inner: x.to_owned() }),
-    )
+    Ok(tree.get_path(Path::new(&path)).ok().map(|inner| TreeEntry { inner }))
   }
 
   #[napi(catch_unwind)]

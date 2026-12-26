@@ -3,10 +3,12 @@ use crate::index::Index;
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::tree::Tree;
+use crate::util::panic_message;
 use crate::util::{bitflags_contain, path_to_string, reject_nul};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 #[napi]
 #[repr(u32)]
@@ -693,7 +695,8 @@ pub struct DiffFile {
   is_binary: bool,
   is_valid_id: bool,
   exists: bool,
-  mode: git2::FileMode,
+  /// The message of git2's panic for a mode it does not know.
+  mode: std::result::Result<git2::FileMode, String>,
 }
 
 impl From<git2::DiffFile<'_>> for DiffFile {
@@ -705,7 +708,7 @@ impl From<git2::DiffFile<'_>> for DiffFile {
       is_binary: file.is_binary(),
       is_valid_id: file.is_valid_id(),
       exists: file.exists(),
-      mode: file.mode(),
+      mode: catch_unwind(AssertUnwindSafe(|| file.mode())).map_err(|panic| panic_message(panic.as_ref())),
     }
   }
 }
@@ -824,8 +827,8 @@ impl DiffFile {
   /// ```
   ///
   /// @returns
-  pub fn mode(&self) -> FileMode {
-    self.mode.into()
+  pub fn mode(&self) -> napi::Result<FileMode> {
+    self.mode.clone().map(FileMode::from).map_err(napi::Error::from_reason)
   }
 }
 
