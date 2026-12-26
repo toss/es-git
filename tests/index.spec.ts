@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { type Index, type IndexEntry, type IndexOnMatchCallbackArgs, openRepository, type Repository } from '../index';
 import { useFixture } from './fixtures';
-import { hasGit } from './git-server';
+import { hasGit } from './http-server';
 
 function entryPath(entry: IndexEntry): string {
   return entry.path;
@@ -49,7 +49,7 @@ describe('index', () => {
     const index = repo.index();
     await fs.writeFile(path.join(p, 'A'), 'A');
     index.addPath('A');
-    expect([...index.entries()].map(entryPath)).toContain('A');
+    expect([...index.entries()].map(entryPath)).toEqual(['A']);
   });
 
   it('add all with pathspecs', async () => {
@@ -60,10 +60,7 @@ describe('index', () => {
     await fs.writeFile(path.join(p, 'B'), 'B');
     const onMatch = vi.fn().mockReturnValue(0);
     index.addAll(['*'], { onMatch });
-    const entryPaths = [...index.entries()].map(entryPath);
-    expect(entryPaths).toContain('A');
-    expect(entryPaths).toEqual(expect.arrayContaining(['A', 'B']));
-    expect(index.count()).toBe(2);
+    expect([...index.entries()].map(entryPath)).toEqual(['A', 'B']);
     expect(onMatch).toHaveBeenCalledTimes(2);
     const calls = onMatch.mock.calls;
     expect(calls).toEqual(expect.arrayContaining([[{ path: 'A', pathspec: '*' }], [{ path: 'B', pathspec: '*' }]]));

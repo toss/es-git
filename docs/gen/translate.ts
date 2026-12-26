@@ -3,7 +3,7 @@ import type { ReferenceDoc } from './doc';
 import type { Language } from './lang';
 
 interface Options {
-  /** @defaultValue 'gpt-4o' */
+  /** @defaultValue 'gpt-5.2' */
   model?: OpenAI.ChatModel;
   baseUrl?: string;
 }

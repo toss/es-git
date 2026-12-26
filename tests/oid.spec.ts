@@ -1,7 +1,8 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hashFileOid, hashObjectOid, isValidOid, isZeroOid, zeroOid } from '../index';
-import { useFixture } from './fixtures';
+import { makeTmpDir } from './tmp';
 
 describe('oid', () => {
   it('check is valid oid', () => {
@@ -27,11 +28,12 @@ describe('oid', () => {
   });
 
   it('get hash object oid', () => {
-    expect(hashObjectOid('Blob', Buffer.from('hello world'))).toHaveLength(40);
+    expect(hashObjectOid('Blob', Buffer.from('hello world'))).toEqual('95d09f2b10159347eece71399a7e2e907ea3df4f');
   });
 
   it('get hash file oid', async () => {
-    const p = await useFixture('commits');
-    expect(hashFileOid('Blob', path.join(p, 'first'))).toHaveLength(40);
+    const file = path.join(await makeTmpDir('oid'), 'file');
+    await fs.writeFile(file, 'hello world');
+    expect(hashFileOid('Blob', file)).toEqual('95d09f2b10159347eece71399a7e2e907ea3df4f');
   });
 });

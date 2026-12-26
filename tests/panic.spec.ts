@@ -1,29 +1,16 @@
-import { execFile } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { openRepository, type Repository } from '../index';
 import { useFixture } from './fixtures';
+import { runProbe } from './probe';
 import { makeTmpDir } from './tmp';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROBE = path.join(__dirname, 'panic-probe.cjs');
 const NUL = 'a\0b';
 const SIGNATURE = { name: 'es-git', email: 'es-git@example.com' };
 const IDENTITIES = { author: SIGNATURE, committer: SIGNATURE };
 
 const headCommit = (repo: Repository) => repo.getCommit(repo.head().target()!);
 
-async function runProbe(name: string) {
-  const dir = await makeTmpDir('panic');
-  try {
-    const { stdout } = await promisify(execFile)(process.execPath, [PROBE, name, dir]);
-    return JSON.parse(stdout) as unknown;
-  } catch (e: any) {
-    throw new Error(`probe "${name}" exited with code ${e.code}, signal ${e.signal}\n${e.stderr}`);
-  }
-}
+const runPanicProbe = async (name: string) => runProbe('panic-probe.cjs', [name, await makeTmpDir('panic')]);
 
 describe('calls that git2 panics on', () => {
   it.each([
@@ -37,7 +24,7 @@ describe('calls that git2 panics on', () => {
     ['indexGetByPathParentDir', null],
     ['indexGetByPathAbsolute', null],
   ])('%s returns %s', async (name, value) => {
-    expect(await runProbe(name)).toEqual({ value, head: true });
+    expect(await runPanicProbe(name)).toEqual({ value, head: true });
   });
 
   it.each([
@@ -69,55 +56,59 @@ describe('calls that git2 panics on', () => {
     ['pushCustomHeaders', 'customHeaders'],
     ['pushRemoteOptions', 'remoteOptions'],
   ])('%s fails with InvalidArg naming %s', async (name, option) => {
-    expect(await runProbe(name)).toEqual({
+    expect(await runPanicProbe(name)).toEqual({
       code: 'InvalidArg',
       message: `\`${option}\` must not contain a NUL character`,
       head: true,
     });
   });
 
-  it.each([
-    ['pushCallback', 'a callback of an async operation', 'GenericError', 'Utf8Error'],
-  ])('%s turns a panic in %s into an error', async (name, _, code, message) => {
-    expect(await runProbe(name)).toEqual({
-      code,
-      message: expect.stringContaining(message),
+  it('turns a panic in a callback of an async operation into an error', async () => {
+    expect(await runPanicProbe('pushCallback')).toEqual({
+      code: 'GenericError',
+      message: expect.stringContaining('Utf8Error'),
       head: true,
     });
   });
 
   it('only reading the mode fails for a file mode that git does not know', async () => {
     const error = ['GenericFailure', 'unknown mode: 33152'];
-    expect(await runProbe('statusesUnknownFileMode')).toEqual({
+    expect(await runPanicProbe('statusesUnknownFileMode')).toEqual({
       value: [['file.txt', 'file.txt'], error],
       head: true,
     });
-    expect(await runProbe('deltasUnknownFileMode')).toEqual({ value: [['file.txt'], 'Blob', error], head: true });
+    expect(await runPanicProbe('deltasUnknownFileMode')).toEqual({ value: [['file.txt'], 'Blob', error], head: true });
   });
 
   it('an index iterator ends for good when its entries were removed', async () => {
-    expect(await runProbe('indexIteratorAfterRemove')).toEqual({ value: [{ done: true }, { done: true }], head: true });
+    expect(await runPanicProbe('indexIteratorAfterRemove')).toEqual({
+      value: [{ done: true }, { done: true }],
+      head: true,
+    });
   });
 
   it('a remote can still prune after a panic in a push', async () => {
-    expect(await runProbe('pruneAfterPushCallback')).toEqual({
+    expect(await runPanicProbe('pruneAfterPushCallback')).toEqual({
       value: expect.stringContaining('Utf8Error'),
       head: true,
     });
   });
 
   it('a push rejects with what a callback threw before the panic', async () => {
-    expect(await runProbe('pushCallbackAfterThrow')).toEqual({ value: true, head: true });
+    expect(await runPanicProbe('pushCallbackAfterThrow')).toEqual({ value: true, head: true });
   });
 
   it('removeAll asks once per entry when its callback changes the index', async () => {
-    expect(await runProbe('removeAllCallbackReadsIndex')).toEqual({ value: ['file.txt', 'other.txt'], head: true });
+    expect(await runPanicProbe('removeAllCallbackReadsIndex')).toEqual({
+      value: ['file.txt', 'other.txt'],
+      head: true,
+    });
   });
 });
 
 describe('calls that end the process inside libgit2 or napi-rs', () => {
   it('a rebase uses its checkout paths after the call that started it', async () => {
-    expect(await runProbe('rebaseKeepsCheckoutPath')).toEqual({
+    expect(await runPanicProbe('rebaseKeepsCheckoutPath')).toEqual({
       value: ['Pick', ['branch.txt'], 'Clean'],
       head: true,
     });
@@ -125,7 +116,7 @@ describe('calls that end the process inside libgit2 or napi-rs', () => {
 
   it('describe rejects an object that does not lead to a commit', async () => {
     const message = expect.stringContaining('can not be successfully peeled into a commit');
-    expect(await runProbe('describeNotACommit')).toEqual({ value: [message, message], head: true });
+    expect(await runPanicProbe('describeNotACommit')).toEqual({ value: [message, message], head: true });
   });
 
   it('submodules leaves out a section that is not a submodule', async () => {
@@ -133,14 +124,14 @@ describe('calls that end the process inside libgit2 or napi-rs', () => {
       ['named', 'lib'],
       ['unlisted', 'unlisted'],
     ];
-    expect(await runProbe('submodulesWithStraySection')).toEqual({ value, head: true });
+    expect(await runPanicProbe('submodulesWithStraySection')).toEqual({ value, head: true });
   });
 
   it.each([
     ['a path', 'submodulesWithStraySectionAndSharedPath', "'lib'"],
     ['a path that is not UTF-8', 'submodulesWithStraySectionAndSharedNonUtf8Path', "'l\uFFFD'"],
   ])('submodules rejects %s that two sections share, next to a section that is not a submodule', async (_, name, path) => {
-    expect(await runProbe(name)).toEqual({
+    expect(await runPanicProbe(name)).toEqual({
       code: 'GenericError',
       message: expect.stringContaining(`duplicated submodule path ${path}`),
       head: true,
@@ -151,7 +142,7 @@ describe('calls that end the process inside libgit2 or napi-rs', () => {
     ['form a cycle', 'updateTipsThrowsCyclicCause'],
     ['change when read again', 'updateTipsThrowsChangingCause'],
   ])('a remote callback can throw an error whose causes %s', async (_, name) => {
-    expect(await runProbe(name)).toEqual({ message: 'stop', head: true });
+    expect(await runPanicProbe(name)).toEqual({ message: 'stop', head: true });
   });
 
   it.each([
@@ -159,7 +150,7 @@ describe('calls that end the process inside libgit2 or napi-rs', () => {
     ['a cause that is NaN', 'updateTipsThrowsNaNCause'],
     ['a getter for its cause', 'updateTipsThrowsCauseGetter'],
   ])('an operation rejects with the thrown error itself when it has %s', async (_, name) => {
-    expect(await runProbe(name)).toEqual({ value: true, head: true });
+    expect(await runPanicProbe(name)).toEqual({ value: true, head: true });
   });
 });
 

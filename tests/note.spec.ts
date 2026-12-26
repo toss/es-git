@@ -45,15 +45,17 @@ describe('note', () => {
   it('iterate notes', async () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
-    repo.note('a01e9888e46729ef4aa68953ba19b02a7a64eb82', 'note1', {
+    const first = repo.note('a01e9888e46729ef4aa68953ba19b02a7a64eb82', 'note1', {
       author: signature,
       committer: signature,
     });
-    repo.note('b33e0101b828225f77eeff4dfa31259dcf379002', 'note2', {
+    const second = repo.note('b33e0101b828225f77eeff4dfa31259dcf379002', 'note2', {
       author: signature,
       committer: signature,
     });
-    const result = [...repo.notes()];
-    expect(result).toHaveLength(2);
+    expect([...repo.notes()]).toEqual([
+      { noteId: first, annotatedId: 'a01e9888e46729ef4aa68953ba19b02a7a64eb82' },
+      { noteId: second, annotatedId: 'b33e0101b828225f77eeff4dfa31259dcf379002' },
+    ]);
   });
 });

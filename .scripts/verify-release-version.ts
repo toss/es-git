@@ -57,7 +57,6 @@ function comparePrerelease(a: string[], b: string[]): number {
     const left = a[index];
     const right = b[index];
     if (left == null || right == null) {
-      // Whichever ran out of identifiers first has lower precedence.
       return left == null ? -1 : 1;
     }
     const leftIsNumeric = /^\d+$/.test(left);
@@ -81,7 +80,7 @@ function comparePrerelease(a: string[], b: string[]): number {
 /**
  * Look up the version the `latest` dist-tag currently points at, or `null` when nothing is published.
  */
-export async function fetchPublishedVersion(name: string): Promise<string | null> {
+async function fetchPublishedVersion(name: string): Promise<string | null> {
   const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/latest`);
   if (response.status === 404) {
     return null;

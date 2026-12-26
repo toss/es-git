@@ -1,165 +1,125 @@
 import { describe, expect, it } from 'vitest';
-import { type BlameHunk, openRepository } from '../index';
+import { type Blame, type BlameOptions, openRepository } from '../index';
 import { useFixture } from './fixtures';
 
+const FIRST = '31592cf12bf62547f7650d494a21ef13ec948726';
+const SECOND = 'a4187e439680498bd49c7d1623b345853b315d24';
+const THIRD = 'bf919193432351369043c79546ebef2f2c0ae88c';
+const FOURTH = 'e4ef0685ef71b4a7902b17bc1e2386413520af52';
+const NOT_COMMITTED = '0'.repeat(40);
+
+async function openFixture() {
+  return openRepository(await useFixture('blame'));
+}
+
+/** The commit, first line and number of lines of each hunk. */
+function summarize(hunks: ReturnType<Blame['iter' | 'iterByLine']>) {
+  return [...hunks].map(hunk => [hunk.finalCommitId, hunk.finalStartLineNumber, hunk.linesInHunk]);
+}
+
 describe('blame', () => {
-  it('should retrieve basic blame information', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
+  it.each(['iter', 'iterByLine'] as const)('%s() yields every hunk of a file once', async method => {
+    const blame = (await openFixture()).blameFile('blame');
 
-    const blame = repo.blameFile('blame');
-    const hunks = [...blame.iter()];
-    expect(hunks.length).toBeGreaterThan(0);
-  });
-
-  it('should retrieve blame hunk by line number', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-    const blame = repo.blameFile('blame');
-
-    const line1Hunk = blame.getHunkByLine(1);
-    expect(line1Hunk.finalCommitId).toBeTruthy();
-    expect(line1Hunk.finalStartLineNumber).toBe(1);
-    expect(line1Hunk.finalSignature?.name).toBe('Seokju Na');
-    expect(line1Hunk.finalSignature?.email).toBe('seokju.na@gmail.com');
-
-    const line2Hunk = blame.getHunkByLine(2);
-    expect(line2Hunk.finalSignature?.name).toBe('Seokju Me');
-    expect(line2Hunk.finalSignature?.email).toBe('seokju.na@toss.im');
-  });
-
-  it('should retrieve blame hunk by index', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-    const blame = repo.blameFile('blame');
-
-    const hunkByIndex = blame.getHunkByIndex(0);
-    expect(hunkByIndex.finalCommitId).toBeTruthy();
-  });
-
-  it('should create blame from buffer', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-    const blame = repo.blameFile('blame');
-
-    const buffer = Buffer.from('Line 1\nLine 2\nLine 3\n');
-    const bufferBlame = blame.buffer(buffer);
-    expect(bufferBlame.getHunkCount()).toBeGreaterThan(0);
-  });
-
-  it('should handle empty files', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-
-    const emptyBlame = repo.blameFile('empty_file');
-    expect(emptyBlame.getHunkCount()).toBe(1);
-    expect(() => emptyBlame.getHunkByLine(1)).toThrow();
-  });
-
-  it('should handle binary files', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-
-    const binaryBlame = repo.blameFile('binary_file');
-    expect(binaryBlame.getHunkCount()).toBeGreaterThan(0);
-  });
-
-  it('should throw appropriate errors for invalid inputs', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-    const blame = repo.blameFile('blame');
-
-    expect(() => blame.getHunkByLine(0)).toThrow();
-    expect(() => blame.getHunkByLine(9999)).toThrow();
-    expect(() => blame.getHunkByIndex(9999)).toThrow();
-    expect(() => repo.blameFile('non_existent_file')).toThrow();
-  });
-
-  it('should handle special buffer content', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-    const blame = repo.blameFile('blame');
-
-    const specialBuffer = Buffer.from('Line 1\nblah blah blah\nLine 3\nLine 4\n');
-    const specialBlame = blame.buffer(specialBuffer);
-
-    const zeroCommitHunk = specialBlame.getHunkByIndex(1);
-    expect(zeroCommitHunk.finalCommitId).toBe('0000000000000000000000000000000000000000');
-    expect(zeroCommitHunk.finalSignature).toBeUndefined();
-    expect(zeroCommitHunk.origSignature).toBeUndefined();
-  });
-
-  it('should support line-specific blame options', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-
-    const lineBlame = repo.blameFile('blame', { minLine: 2, maxLine: 2 });
-    expect(lineBlame.getHunkCount()).toBe(1);
-    const hunk = lineBlame.getHunkByIndex(0);
-    expect(hunk.finalStartLineNumber).toBe(2);
-    expect(hunk.finalSignature?.name).toBe('Seokju Me');
-    expect([...lineBlame.iterByLine()].map(x => x.finalStartLineNumber)).toEqual([2]);
-  });
-
-  it('should support range-specific blame options', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-
-    const rangeBlame = repo.blameFile('blame', { minLine: 1, maxLine: 3 });
-    const rangeHunks = [...rangeBlame.iter()];
-    expect(rangeHunks.length).toBeGreaterThan(0);
-    expect(rangeHunks.length).toBeLessThanOrEqual(3);
-    expect(() => rangeBlame.getHunkByLine(4)).toThrow();
-  });
-
-  it('should support advanced blame options', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-
-    const advancedBlame = repo.blameFile('blame', {
-      minLine: 1,
-      maxLine: 5,
-      firstParent: true,
-      ignoreWhitespace: true,
-      trackCopiesAnyCommitCopies: true,
-      useMailmap: true,
-    });
-    expect(advancedBlame.getHunkCount()).toBeGreaterThan(0);
-  });
-
-  it('should check if blame is empty', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-    const blame = repo.blameFile('blame');
-
+    expect(summarize(blame[method]())).toEqual([
+      [FIRST, 1, 1],
+      [SECOND, 2, 1],
+      [FIRST, 3, 3],
+      [THIRD, 6, 1],
+      [FOURTH, 7, 1],
+      [THIRD, 8, 1],
+      [FOURTH, 9, 1],
+      [THIRD, 10, 1],
+    ]);
+    expect(blame.getHunkCount()).toBe(8);
     expect(blame.isEmpty()).toBe(false);
   });
 
-  it('should create blame from empty buffer', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-    const blame = repo.blameFile('blame');
+  it('gets a hunk by index and by any of its lines', async () => {
+    const blame = (await openFixture()).blameFile('blame');
 
-    const buffer = Buffer.from(' ');
-    const emptyBlame = blame.buffer(buffer);
-    expect(emptyBlame.getHunkCount()).toBeGreaterThan(0);
+    const hunk = blame.getHunkByIndex(2);
+
+    const author = { name: 'Seokju Na', email: 'seokju.na@gmail.com', timestamp: 1744631447, offset: 540 };
+    expect(hunk).toEqual({
+      finalCommitId: FIRST,
+      finalStartLineNumber: 3,
+      linesInHunk: 3,
+      finalSignature: author,
+      origCommitId: FIRST,
+      origStartLineNumber: 3,
+      origSignature: author,
+      path: 'blame',
+      isBoundary: true,
+    });
+    const summaryOfLine = (line: number) => {
+      const { finalStartLineNumber, finalSignature } = blame.getHunkByLine(line);
+      return [finalStartLineNumber, finalSignature?.name, finalSignature?.email];
+    };
+    const na = ['Seokju Na', 'seokju.na@gmail.com'];
+    const me = ['Seokju Me', 'seokju.na@toss.im'];
+    expect([1, 2, 3, 5, 6, 7].map(summaryOfLine)).toEqual([
+      [1, ...na],
+      [2, ...me],
+      [3, ...na],
+      [3, ...na],
+      [6, ...na],
+      [7, ...me],
+    ]);
+    expect(blame.getHunkByLine(5)).toEqual(hunk);
   });
 
-  it('should iterate blame hunks by line', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
-    const blame = repo.blameFile('blame');
+  it('gives lines that a buffer changes to no commit', async () => {
+    const blame = (await openFixture()).blameFile('blame');
 
-    const lineHunks = [...blame.iterByLine()];
-    expect(lineHunks.length).toBeGreaterThan(0);
+    const buffer = blame.buffer(Buffer.from('Line 1\nblah blah blah\nLine 3\nLine 4\n'));
+
+    expect(summarize(buffer.iter())).toEqual([
+      [FIRST, 1, 1],
+      [NOT_COMMITTED, 2, 1],
+      [FIRST, 3, 2],
+    ]);
+    const changed = buffer.getHunkByIndex(1);
+    expect(changed.finalSignature).toBeUndefined();
+    expect(changed.origSignature).toBeUndefined();
   });
 
-  it('should iterate all blame hunks', async () => {
-    const p = await useFixture('blame');
-    const repo = await openRepository(p);
+  it('gives an empty file one hunk without lines', async () => {
+    const blame = (await openFixture()).blameFile('empty_file');
+    expect(blame.getHunkCount()).toBe(1);
+    expect(blame.getHunkByIndex(0).linesInHunk).toBe(0);
+    expect(() => blame.getHunkByLine(1)).toThrow('No blame hunk found for line 1');
+  });
+
+  it('blames a binary file', async () => {
+    const blame = (await openFixture()).blameFile('binary_file');
+    expect(summarize(blame.iter())).toEqual([['1eff732219cdb670957086ef0a9ce3b5dfb3e5ed', 1, 3]]);
+  });
+
+  it('throws for a line, an index or a file that does not exist', async () => {
+    const repo = await openFixture();
     const blame = repo.blameFile('blame');
 
-    const collectedHunks: BlameHunk[] = [...blame.iter()];
-    expect(collectedHunks.length).toBe(blame.getHunkCount());
+    expect(() => blame.getHunkByLine(0)).toThrow('No blame hunk found for line 0');
+    expect(() => blame.getHunkByLine(11)).toThrow('No blame hunk found for line 11');
+    expect(() => blame.getHunkByIndex(8)).toThrow('No blame hunk found at index 8');
+    expect(() => repo.blameFile('non_existent_file')).toThrow(expect.objectContaining({ code: 'NotFound' }));
+  });
+
+  it.each<{ options: BlameOptions; hunks: ReturnType<typeof summarize> }>([
+    { options: { minLine: 2, maxLine: 2 }, hunks: [[SECOND, 2, 1]] },
+    {
+      options: { minLine: 1, maxLine: 3 },
+      hunks: [
+        [FIRST, 1, 1],
+        [SECOND, 2, 1],
+        [FIRST, 3, 1],
+      ],
+    },
+  ])('blames only the lines in $options', async ({ options, hunks }) => {
+    const blame = (await openFixture()).blameFile('blame', options);
+    expect(summarize(blame.iter())).toEqual(hunks);
+    expect(summarize(blame.iterByLine())).toEqual(hunks);
+    expect(() => blame.getHunkByLine(4)).toThrow('No blame hunk found for line 4');
   });
 });

@@ -1,7 +1,5 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
   createMailmapFromBuffer,
@@ -12,6 +10,7 @@ import {
   type SignaturePayload,
 } from '../index';
 import { useFixture } from './fixtures';
+import { runProbe } from './probe';
 
 const HEAD_COMMIT = 'a01e9888e46729ef4aa68953ba19b02a7a64eb82';
 const PARENT_COMMIT = 'b33e0101b828225f77eeff4dfa31259dcf379002';
@@ -160,13 +159,9 @@ describe('signature', () => {
     { tz: dstStartsSoon(), local: -300 },
   ])('uses the offset of $tz only when time and offset are both omitted', async ({ tz, local }) => {
     const p = await useFixture('commits');
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      [path.join(__dirname, 'signature-timezone-probe.cjs'), p, HEAD_COMMIT],
-      { env: { ...process.env, TZ: tz } }
-    );
+    const env = { ...process.env, TZ: tz };
 
-    expect(JSON.parse(stdout)).toEqual({
+    expect(await runProbe('signature-timezone-probe.cjs', [p, HEAD_COMMIT], { env })).toEqual({
       noAuthor: local,
       identityOnly: local,
       created: local,

@@ -1,8 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import fs from 'node:fs/promises';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -16,10 +14,8 @@ import {
   type Repository,
 } from '../index';
 import { useFixture } from './fixtures';
-import { hasGit, serveGitRepositories } from './git-server';
+import { hasGit, listen, packet, serveGitRepositories } from './http-server';
 import { makeTmpDir } from './tmp';
-
-const pkt = (data: string) => `${(Buffer.byteLength(data) + 4).toString(16).padStart(4, '0')}${data}`;
 
 /** A server that answers a fetch with progress messages and never sends the pack. */
 async function useEndlessServer() {
@@ -28,28 +24,21 @@ async function useEndlessServer() {
   const requested = new Promise<void>(resolve => {
     onRequest = resolve;
   });
-  const server = http.createServer((req, res) => {
+  const { url, close } = await listen((req, res) => {
     if (req.method === 'GET') {
       res.setHeader('Content-Type', 'application/x-git-upload-pack-advertisement');
       const refs = [`${oid} HEAD\0side-band-64k ofs-delta symref=HEAD:refs/heads/main\n`, `${oid} refs/heads/main\n`];
-      res.end(`${pkt('# service=git-upload-pack\n')}0000${refs.map(pkt).join('')}0000`);
+      const flush = Buffer.from('0000');
+      res.end(Buffer.concat([packet('# service=git-upload-pack\n'), flush, ...refs.map(packet), flush]));
       return;
     }
     res.setHeader('Content-Type', 'application/x-git-upload-pack-result');
-    res.write(pkt('NAK\n'));
-    const timer = setInterval(() => res.write(pkt('\x02Counting objects\n')), 5);
+    res.write(packet('NAK\n'));
+    const timer = setInterval(() => res.write(packet('\x02Counting objects\n')), 5);
     res.on('close', () => clearInterval(timer));
     onRequest();
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/repo.git`,
-    requested,
-    close: () => {
-      server.closeAllConnections();
-      server.close();
-    },
-  };
+  return { url: `${url}/repo.git`, requested, close };
 }
 
 /** Keep every libuv thread busy with a clone that does not end, so that a task started next stays queued until `release`. */
@@ -332,12 +321,8 @@ describe('AbortSignal', () => {
     it('lets a push finish once all objects are sent', { skip: !hasGit }, async () => {
       const root = await makeTmpDir('abort');
       const target = await initRepository(path.join(root, 'repo.git'), { bare: true });
-      target.config().setBool('http.receivepack', true);
-      const server = await serveGitRepositories(root);
-      const remote = (await openRepository(await useFixture('commits'))).createRemote(
-        'origin',
-        `${server.url}/repo.git`
-      );
+      const url = await serveGitRepositories(root);
+      const remote = (await openRepository(await useFixture('commits'))).createRemote('origin', `${url}/repo.git`);
       const controller = new AbortController();
       let hasWaited = false;
       const callbacks = {
@@ -356,17 +341,15 @@ describe('AbortSignal', () => {
       expect(hasWaited).toBe(true);
       expect(references).toEqual([{ refname: 'refs/heads/main', status: null }]);
       expect(target.findReference('refs/heads/main')).not.toBeNull();
-      await server.close();
     });
 
     it('keeps an error that the abort did not cause', { skip: !hasGit }, async () => {
       const root = await makeTmpDir('abort');
       const target = await initRepository(path.join(root, 'repo.git'), { bare: true });
-      target.config().setBool('http.receivepack', true);
       target.config().setString('transfer.hideRefs', 'refs/heads/main');
-      const server = await serveGitRepositories(root);
+      const url = await serveGitRepositories(root);
       const repo = await openRepository(await useFixture('commits'));
-      const remote = repo.createRemote('origin', `${server.url}/repo.git`);
+      const remote = repo.createRemote('origin', `${url}/repo.git`);
       const controller = new AbortController();
       const callbacks = { pushUpdateReference: () => controller.abort() };
 
@@ -374,7 +357,6 @@ describe('AbortSignal', () => {
         code: 'PushRejected',
       });
       expect(controller.signal.aborted).toBe(true);
-      await server.close();
     });
 
     it.each(['transferProgress', 'packProgress'])('keeps what %s throws after it aborts', async name => {
@@ -414,9 +396,9 @@ describe('AbortSignal', () => {
         author: signature,
         committer: signature,
       });
-      const server = await serveGitRepositories(root);
+      const url = await serveGitRepositories(root);
       const repo = await initRepository(await makeTmpDir('abort'));
-      const remote = repo.createRemote('origin', `${server.url}/repo/.git`);
+      const remote = repo.createRemote('origin', `${url}/repo/.git`);
       const controller = new AbortController();
       const reason = new Error('no longer needed');
       const callbacks = {
@@ -436,7 +418,6 @@ describe('AbortSignal', () => {
       await remote.fetch([]);
       await remote.prune();
       expect(repo.findReference('refs/remotes/origin/main')).not.toBeNull();
-      await server.close();
     });
 
     describe('that asks for a credential', () => {
@@ -449,24 +430,21 @@ describe('AbortSignal', () => {
         const reason = new Error('no longer needed');
         const controller = new AbortController();
         const abort = () => controller.abort(reason);
-        const server = http.createServer((req, res) => {
+        const { url } = await listen((req, res) => {
           authorizations.push(req.headers.authorization);
           onRequest(abort);
           res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="es-git"' }).end();
           onChallenge(abort);
         });
-        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
         const repo = await openRepository(await useFixture('commits'));
-        const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/repo.git`;
         const fetched = repo
-          .createRemote('origin', url)
+          .createRemote('origin', `${url}/repo.git`)
           .fetch(
             [],
             { fetch: { credential: typeof credential === 'function' ? () => credential(abort) : credential } },
             controller.signal
           );
         await expect(fetched).rejects.toBe(reason);
-        server.close();
         return authorizations;
       }
 

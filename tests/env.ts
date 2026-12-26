@@ -1,5 +1,3 @@
-export const isCI = !!process.env.CI;
-
 type Target =
   | { platform: 'win32'; arch: 'x64' | 'ia32' | 'arm64' }
   | { platform: 'darwin'; arch: 'x64' | 'arm64' }

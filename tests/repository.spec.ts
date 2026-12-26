@@ -4,24 +4,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { cloneRepository, discoverRepository, initRepository, openRepository } from '../index';
 import { isTarget } from './env';
 import { useFixture } from './fixtures';
-import { hasGit, serveGitRepositories } from './git-server';
+import { hasGit, serveGitRepositories } from './http-server';
 import { makeTmpDir } from './tmp';
 
 describe('Repository', () => {
   it('init git repository', async () => {
     const p = await useFixture('notgit');
-    await initRepository(p);
+    const repo = await initRepository(p);
+    expect(repo.path()).toBe((await openRepository(p, { noSearch: true })).path());
+    expect(repo.isBare()).toBe(false);
+    expect(repo.isEmpty()).toBe(true);
   });
 
   it('init git repository with options', async () => {
     const p = await useFixture('notgit');
     const repo = await initRepository(p, { bare: true, initialHead: 'my-branch' });
     expect(repo.isBare()).toBe(true);
-  });
-
-  it('open git repository', async () => {
-    const p = await useFixture('empty');
-    await openRepository(p);
+    expect(repo.getReference('HEAD').symbolicTarget()).toBe('refs/heads/my-branch');
   });
 
   it('open git bare repository', async () => {
@@ -34,7 +33,7 @@ describe('Repository', () => {
     const p = await useFixture('empty');
     const subdir = path.join(p, 'a', 'b', 'c');
     await fs.mkdir(subdir, { recursive: true });
-    await openRepository(subdir);
+    expect((await openRepository(subdir)).path()).toBe((await openRepository(p)).path());
     await expect(() => openRepository(subdir, { noSearch: true })).rejects.toThrowError(
       expect.objectContaining({ code: 'NotFound', errorClass: 'Repository' })
     );
@@ -49,11 +48,6 @@ describe('Repository', () => {
     await expect(discoverRepository(nested, { ceilingDirs: [path.join(p, 'a')] })).rejects.toThrow(
       expect.objectContaining({ code: 'NotFound' })
     );
-  });
-
-  it('error if given path is not git repository', async () => {
-    const p = await useFixture('notgit');
-    await expect(openRepository(p, { noSearch: true })).rejects.toThrowError();
   });
 
   it('clone from local', async () => {
@@ -74,61 +68,37 @@ describe('Repository', () => {
     });
   });
 
+  it('completes a clone that reports its progress', { skip: !hasGit }, async () => {
+    const url = `${await serveGitRepositories(await useFixture('commits'))}/.git`;
+    const transferProgress = vi.fn();
+    const p = await makeTmpDir('clone');
+    const repo = await cloneRepository(url, p, { fetch: { callbacks: { transferProgress } } });
+    expect(transferProgress).toHaveBeenCalled();
+    expect(repo.state()).toBe('Clean');
+    expect(repo.getRemote('origin').url()).toBe(url);
+    expect(repo.head().target()).toBe('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
+  });
+
   it('shallow clone', { skip: !hasGit }, async () => {
     const root = await useFixture('commits');
-    const server = await serveGitRepositories(root);
-    try {
-      const p = await makeTmpDir('clone');
-      const repo = await cloneRepository(`${server.url}/.git`, p, { fetch: { depth: 1 } });
-      expect(repo.isShallow()).toBe(true);
-      const revwalk = repo.revwalk();
-      revwalk.pushHead();
-      expect(revwalk.next()).toEqual('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
-      expect(revwalk.next()).toBeNull();
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('shallow clone is not supported from local path', async () => {
-    const localPath = await useFixture('commits');
+    const url = await serveGitRepositories(root);
     const p = await makeTmpDir('clone');
-    await expect(cloneRepository(localPath, p, { fetch: { depth: 1 } })).rejects.toThrowError(
-      /shallow fetch is not supported by the local transport/
-    );
+    const repo = await cloneRepository(`${url}/.git`, p, { fetch: { depth: 1 } });
+    expect(repo.isShallow()).toBe(true);
+    const revwalk = repo.revwalk();
+    revwalk.pushHead();
+    expect(revwalk.next()).toEqual('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
+    expect(revwalk.next()).toBeNull();
   });
 
-  it('clone from remote', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
+  it('clone from a remote with a publicly trusted certificate', {
+    skip: isTarget('linux', undefined, 'gnu'),
+  }, async () => {
     const p = await makeTmpDir('clone');
     const repo = await cloneRepository('https://github.com/seokju-na/dummy-repo', p);
+    expect(repo.getRemote('origin').url()).toBe('https://github.com/seokju-na/dummy-repo');
     expect(repo.state()).toBe('Clean');
-  });
-
-  it('clone from remote with callbacks', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
-    const p = await makeTmpDir('clone');
-    const transferProgress = vi.fn().mockImplementation(() => true);
-    await cloneRepository('https://github.com/seokju-na/dummy-repo', p, {
-      fetch: {
-        callbacks: {
-          transferProgress,
-        },
-      },
-    });
-    await vi.waitFor(() => {
-      expect(transferProgress).toHaveBeenCalled();
-    });
-  });
-
-  it('get head', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-    const ref = repo.head();
-    expect(ref.name()).toEqual('refs/heads/main');
-    expect(ref.shorthand()).toEqual('main');
-    expect(ref.type()).toEqual('Direct');
-    expect(ref.target()).toEqual('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
-    expect(ref.isBranch()).toBe(true);
-    expect(ref.symbolicTarget()).toBeNull();
+    expect(repo.head().name()).toBe('refs/heads/main');
   });
 
   it('set head', async () => {

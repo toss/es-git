@@ -3,11 +3,11 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { type CertificateCheckArgs, cloneRepository, isGitError, openRepository } from '../index';
 import { useFixture } from './fixtures';
-import { createGitHttpsServer, createSelfSignedCertificate, hasGitHttpBackend } from './http-server';
+import { createGitHttpsServer, createSelfSignedCertificate, hasGit } from './http-server';
 import { createSshServer } from './ssh-server';
 import { makeTmpDir } from './tmp';
 
-const tls = hasGitHttpBackend ? await createSelfSignedCertificate() : null;
+const tls = hasGit ? await createSelfSignedCertificate() : null;
 const ssh = await createSshServer();
 
 describe.skipIf(ssh == null)('certificate check callback over SSH (needs sshd and ssh-keygen)', () => {
