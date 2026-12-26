@@ -150,7 +150,7 @@ class Remote {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the push fails, or if the remote<br>rejects any reference (for example in a hook) and  <code>options.allowRejected</code>  is not  <code>true</code> . The other references<br>of that push may still have been updated.</p>
+    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the push fails, or if the remote<br>rejects any reference (for example in a hook) and  <code>options.allowRejected</code>  is not  <code>true</code> . The latter is a<br> <code>PushRejectedError</code> , whose  <code>references</code>  are the rejected ones. The other references of that push may still have<br>been updated.</p>
   </li>
 </ul>
 

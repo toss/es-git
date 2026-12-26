@@ -1171,6 +1171,7 @@ impl<'a> FetchOptions {
 
 #[napi(object, object_from_js = false, use_nullable = true)]
 /// What the remote did with one reference of a push.
+#[derive(Clone, Debug)]
 pub struct PushReferenceResult {
   /// Name of the reference on the remote, such as `refs/heads/main`.
   pub refname: String,
@@ -1419,20 +1420,28 @@ pub(crate) fn configured_redirect(mut config: git2::Config) -> crate::Result<Rem
   }
 }
 
-fn ensure_none_rejected(references: &[PushReferenceResult]) -> Result<()> {
+fn ensure_none_rejected(references: &[PushReferenceResult]) -> crate::Result<()> {
   let rejected = references
     .iter()
-    .filter_map(|x| x.status.as_ref().map(|status| format!("{} ({status})", x.refname)))
+    .filter(|x| x.status.is_some())
+    .cloned()
     .collect::<Vec<_>>();
   if rejected.is_empty() {
     return Ok(());
   }
-  Err(Error::from_reason(format!(
-    "the remote rejected {} of {} references: {}",
-    rejected.len(),
-    references.len(),
-    rejected.join(", ")
-  )))
+  let reasons = rejected
+    .iter()
+    .map(|x| format!("{} ({})", x.refname, x.status.as_deref().unwrap_or_default()))
+    .collect::<Vec<_>>();
+  Err(crate::Error::PushRejected {
+    message: format!(
+      "the remote rejected {} of {} references: {}",
+      rejected.len(),
+      references.len(),
+      reasons.join(", ")
+    ),
+    references: rejected,
+  })
 }
 
 pub struct PruneRemoteTask {
@@ -1823,8 +1832,9 @@ impl Remote {
   /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
   /// `username` for `Username`),
   /// even if the remote does not require authentication. Throws an error if the push fails, or if the remote
-  /// rejects any reference (for example in a hook) and `options.allowRejected` is not `true`. The other references
-  /// of that push may still have been updated.
+  /// rejects any reference (for example in a hook) and `options.allowRejected` is not `true`. The latter is a
+  /// `PushRejectedError`, whose `references` are the rejected ones. The other references of that push may still have
+  /// been updated.
   ///
   /// @example
   /// ```ts

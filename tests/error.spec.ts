@@ -10,6 +10,8 @@ import {
   type GitErrorCode,
   initRepository,
   isGitError,
+  isPullConflictError,
+  isPushRejectedError,
   openRepository,
 } from '../index';
 import { useFixture } from './fixtures';
@@ -223,7 +225,13 @@ describe('GitError', () => {
     ['undefined', undefined],
     ['string', 'GitError'],
     ['object', { code: 'NotFound', errorClass: 'Odb' }],
-  ])('isGitError is false for %s', (_, value) => {
-    expect(isGitError(value)).toBe(false);
+    ['object with the code of a push rejection', { code: 'PushRejected', references: [] }],
+    ['Error with a code that is not a string', Object.assign(new Error('x'), { code: 1 })],
+  ])('no error guard accepts %s', (_, value) => {
+    expect([isGitError, isPullConflictError, isPushRejectedError].map(guard => guard(value))).toEqual([
+      false,
+      false,
+      false,
+    ]);
   });
 });

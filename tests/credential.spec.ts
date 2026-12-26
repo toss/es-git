@@ -2,7 +2,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { type CredentialCallbackArgs, cloneRepository, initRepository, openRepository } from '../index';
+import {
+  type CredentialCallbackArgs,
+  cloneRepository,
+  initRepository,
+  isPushRejectedError,
+  openRepository,
+} from '../index';
 import { useFixture } from './fixtures';
 import { basicAuthorization, createGitHttpServer, createRejectingServer, hasGitHttpBackend } from './http-server';
 import { createSshServer } from './ssh-server';
@@ -326,9 +332,13 @@ describe.skipIf(!hasGitHttpBackend)('credential over authenticated HTTP', () => 
     const refspecs = ['refs/heads/main:refs/heads/protected', 'refs/heads/main:refs/heads/topic'];
     const credential = { type: 'Plain' as const, ...auth };
 
-    await expect(remote.push(refspecs, { credential })).rejects.toThrow(
-      'the remote rejected 1 of 2 references: refs/heads/protected (hook declined)'
-    );
+    const rejection = await remote.push(refspecs, { credential }).catch((e: unknown) => e);
+    expect(isPushRejectedError(rejection)).toBe(true);
+    expect(rejection).toMatchObject({
+      message: 'the remote rejected 1 of 2 references: refs/heads/protected (hook declined)',
+      code: 'PushRejected',
+      references: [{ refname: 'refs/heads/protected', status: 'hook declined' }],
+    });
     const served = await openRepository(path.join(root, 'repo.git'));
     expect(served.findReference('refs/heads/protected')).toBeNull();
     expect(served.getReference('refs/heads/topic').target()).toEqual(head);

@@ -93,14 +93,20 @@ try {
 libgit2가 아니라 es-git이 직접 발생시키는 에러는 일반 `Error`예요. `isGitError()`는 이 에러에 대해 `false`를 반환하고,
 각 에러에는 바뀌지 않는 문자열 `code`가 있어요.
 
-| `code`                | 발생하는 경우                                                                  |
-| --------------------- | ------------------------------------------------------------------------------ |
-| `'InvalidArg'`        | es-git이 인자를 거부했어요. 예: 올바르지 않은 서명 필드나 인덱스                |
-| `'StringExpected'`, … | 인자의 JavaScript 타입이 잘못되었어요. 이 코드는 napi-rs가 정해요.             |
-| `'InvalidUtf8'`       | 커밋 메시지처럼 리포지토리에서 읽은 데이터가 올바른 UTF-8이 아니에요.          |
-| `'InvalidTime'`       | 리포지토리에 저장된 시각을 `Date`로 나타낼 수 없어요.                          |
-| `'SignatureNotFound'` | 서명을 넘기지 않았고, 설정된 서명(`user.name`, `user.email`)도 없어요.         |
-| `'GenericFailure'`    | es-git 내부의 그 밖의 실패예요.                                                |
+| `code`                   | 발생하는 경우                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| `'InvalidArg'`           | es-git이 인자를 거부했어요. 예: 올바르지 않은 서명 필드나 인덱스                          |
+| `'StringExpected'`, …    | 인자의 JavaScript 타입이 잘못되었어요. 이 코드는 napi-rs가 정해요.                        |
+| `'InvalidUtf8'`          | 커밋 메시지처럼 리포지토리에서 읽은 데이터가 올바른 UTF-8이 아니에요.                     |
+| `'InvalidTime'`          | 리포지토리에 저장된 시각을 `Date`로 나타낼 수 없어요.                                     |
+| `'SignatureNotFound'`    | 서명을 넘기지 않았고, 설정된 서명(`user.name`, `user.email`)도 없어요.                    |
+| `'PushRejected'`         | `Remote.push()`: 리모트가 레퍼런스를 거부했어요. `references`에 레퍼런스와 이유가 있어요. |
+| `'LocalChangesConflict'` | `Repository.pull()`: 커밋하지 않은 변경사항 때문에 실패했어요. `conflicts`에 경로가 있어요. |
+| `'IndexConflict'`        | `Repository.pull()`: 인덱스에 충돌이 남아 있어요. `conflicts`에 경로가 있어요.            |
+| `'GenericFailure'`       | es-git 내부의 그 밖의 실패예요.                                                           |
+
+필드가 더 있는 에러는 [`isPushRejectedError()`](../reference/Error/isPushRejectedError.md)와
+[`isPullConflictError()`](../reference/Error/isPullConflictError.md)로 확인하고 타입을 좁힐 수 있어요.
 
 비동기 작업이 시작되기 전에 `AbortSignal`로 취소되면, `name`이 `'AbortError'`이고 `code`가 `'Cancelled'`인 `Error`로
 거부돼요.

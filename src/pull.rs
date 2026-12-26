@@ -1,4 +1,5 @@
 use crate::abort::{AbortSignal, AsyncTask};
+use crate::error::PullConflictCode;
 use crate::merge::MergeOptions;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::repository::Repository;
@@ -127,17 +128,14 @@ impl Task for PullTask {
     Ok(output)
   }
 
-  fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
+  fn reject(&mut self, env: Env, mut err: Error) -> Result<Self::JsValue> {
     if !self.started {
       return Err(crate::error::reject(env, err));
     }
-    match self.reload_index() {
-      Ok(()) => Err(crate::error::reject(env, err)),
-      Err(reload) => Err(Error::new(
-        err.status,
-        format!("{}; the index could not be re-read: {}", err.reason, reload.reason),
-      )),
+    if let Err(reload) = self.reload_index() {
+      err.reason = format!("{}; the index could not be re-read: {}", err.reason, reload.reason);
     }
+    Err(crate::error::reject(env, err))
   }
 }
 
@@ -210,7 +208,8 @@ impl Repository {
   /// the histories have no common ancestor, local changes would be overwritten, a file that needs an
   /// update is read-only, a conflict cannot be written because `<path>.lock` exists (such as
   /// `Gemfile.lock` for `Gemfile`), the index is locked or has unsaved changes, HEAD or its branch changes during the fetch, the repository was opened with
-  /// `fromEnv`, or a signature is needed and none is configured.
+  /// `fromEnv`, or a signature is needed and none is configured. When the index has conflicts, or uncommitted changes
+  /// are in the way, the error is a `PullConflictError` and its `conflicts` lists the files.
   /// @throws Throws after something changed when a later step fails; nothing is rolled back and
   /// the message says what is left: a rebase that stops with an error is still in progress and
   /// should be aborted, a checkout that fails halfway leaves some files changed, and a
@@ -264,6 +263,55 @@ fn pull_error(message: String) -> Error {
 
 fn invalid_option(message: String) -> Error {
   Error::new(Status::InvalidArg, format!("pull: {message}"))
+}
+
+fn conflict_error(code: PullConflictCode, message: String, conflicts: &BTreeSet<Vec<u8>>) -> Error {
+  crate::Error::PullConflict {
+    code,
+    message: format!("pull: {message}"),
+    conflicts: conflicts
+      .iter()
+      .map(|x| String::from_utf8_lossy(x).into_owned())
+      .collect(),
+  }
+  .into()
+}
+
+/// The error for local changes that `blocking` names. Its `conflicts` also has the other ones at `touched` paths, so
+/// that the caller learns about all of them at once.
+fn local_changes_error(
+  repo: &git2::Repository,
+  message: String,
+  mut blocking: BTreeSet<Vec<u8>>,
+  touched: &Touched,
+) -> Error {
+  // `blocking` is enough for a correct error, so a failure here does not replace it.
+  blocking.extend(edited_files(repo, touched).unwrap_or_default());
+  blocking.extend(files_in_the_way(repo, touched).unwrap_or_default());
+  blocking.extend(staged_files(repo, touched).unwrap_or_default());
+  conflict_error(PullConflictCode::LocalChanges, message, &blocking)
+}
+
+/// Files at `touched` paths whose index entry differs from HEAD.
+fn staged_files(repo: &git2::Repository, touched: &Touched) -> std::result::Result<BTreeSet<Vec<u8>>, git2::Error> {
+  let head_tree = match repo.head() {
+    Ok(head) => Some(head.peel_to_tree()?),
+    Err(e) if e.code() == ErrorCode::UnbornBranch => None,
+    Err(e) => return Err(e),
+  };
+  let mut staged = unlike_tree(&repo.index()?, head_tree.as_ref())?;
+  staged.retain(|x| touched.paths.contains(x));
+  Ok(staged)
+}
+
+/// Tracked files at `touched` paths whose working file differs from the index.
+fn edited_files(repo: &git2::Repository, touched: &Touched) -> std::result::Result<BTreeSet<Vec<u8>>, git2::Error> {
+  if touched.paths.is_empty() {
+    return Ok(BTreeSet::new());
+  }
+  let mut options = exact_paths(&touched.paths);
+  options.include_untracked(false).include_ignored(false);
+  Ok(changed_paths(&repo.diff_index_to_workdir(None, Some(&mut options))?))
 }
 
 /// The pull works on the index file, so changes that exist only in this handle's index would be lost.
@@ -500,14 +548,14 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
         .map_err(git)?;
       let mut merge_options = merge_options.map(git2::MergeOptions::from);
       ensure_unchanged(repo, &head)?;
-      ensure_nothing_staged(repo, head_oid)?;
       let merged = merged_index(repo, head_oid, fetch_head, merge_options.as_ref()).map_err(git)?;
       let touched = merge_paths(repo, head_oid, &merged).map_err(git)?;
+      ensure_nothing_staged(repo, head_oid, &touched)?;
       ensure_can_check_out(repo, &touched)?;
       ensure_can_write_conflicts(repo, &merged)?;
       repo
         .merge(&[&their], merge_options.as_mut(), None)
-        .map_err(|e| checkout_error("merge failed", repo, Some(head_oid), &touched, &e))?;
+        .map_err(|e| checkout_error("merge failed", repo, Some(head_oid), &touched, BTreeSet::new(), &e))?;
       let status = commit_merge(repo, head_oid, fetch_head, &signature)?;
       let new_head = match status {
         PullStatus::Conflict => head_oid,
@@ -538,20 +586,32 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
 }
 
 fn ensure_can_pull(repo: &git2::Repository) -> Result<()> {
+  let mut index = repo.index().map_err(git)?;
+  index.read(false).map_err(git)?;
+  if index.has_conflicts() {
+    return Err(conflict_error(
+      PullConflictCode::Index,
+      "the index has unresolved conflicts; resolve them first".to_string(),
+      &conflicted_paths(&index).map_err(git)?,
+    ));
+  }
   let state = repo.state();
   if state != git2::RepositoryState::Clean {
     return Err(pull_error(format!(
       "another operation is in progress ({state:?}); finish or abort it first"
     )));
   }
-  let mut index = repo.index().map_err(git)?;
-  index.read(false).map_err(git)?;
-  if index.has_conflicts() {
-    return Err(pull_error(
-      "the index has unresolved conflicts; resolve them first".to_string(),
-    ));
-  }
   Ok(())
+}
+
+fn conflicted_paths(index: &git2::Index) -> std::result::Result<BTreeSet<Vec<u8>>, git2::Error> {
+  let mut paths = BTreeSet::new();
+  for conflict in index.conflicts()? {
+    let conflict = conflict?;
+    let sides = [conflict.ancestor, conflict.our, conflict.their];
+    paths.extend(sides.into_iter().flatten().map(|x| x.path));
+  }
+  Ok(paths)
 }
 
 fn ensure_related(repo: &git2::Repository, head: Oid, fetched: Oid) -> Result<()> {
@@ -588,14 +648,22 @@ fn ensure_clean_for_rebase(repo: &git2::Repository, head: Oid) -> Result<()> {
     .include_ignored(false)
     .exclude_submodules(true);
   let statuses = repo.statuses(Some(&mut options)).map_err(git)?;
-  let has_staged = !staged_since(repo, head).map_err(git)?.is_empty();
-  if has_staged || statuses.iter().any(|x| x.status() != git2::Status::CURRENT) {
-    return Err(pull_error(
-      "cannot pull with rebase: the working tree or index has uncommitted changes; commit or stash them first"
-        .to_string(),
-    ));
+  let mut uncommitted = staged_since(repo, head).map_err(git)?;
+  uncommitted.extend(
+    statuses
+      .iter()
+      .filter(|x| x.status() != git2::Status::CURRENT)
+      .map(|x| x.path_bytes().to_vec()),
+  );
+  if uncommitted.is_empty() {
+    return Ok(());
   }
-  Ok(())
+  Err(conflict_error(
+    PullConflictCode::LocalChanges,
+    "cannot pull with rebase: the working tree or index has uncommitted changes; commit or stash them first"
+      .to_string(),
+    &uncommitted,
+  ))
 }
 
 fn read_config(config: &git2::Config, key: &str) -> Result<Option<String>> {
@@ -830,15 +898,16 @@ fn resolve_signature(repo: &git2::Repository, payload: Option<SignaturePayload>)
 
 /// git refuses a real merge with anything staged. libgit2 only refuses staged changes that differ from the merge
 /// result, and then deletes a file that was removed from the index but kept on disk.
-fn ensure_nothing_staged(repo: &git2::Repository, head: Oid) -> Result<()> {
+fn ensure_nothing_staged(repo: &git2::Repository, head: Oid, touched: &Touched) -> Result<()> {
   let staged = staged_since(repo, head).map_err(git)?;
   if staged.is_empty() {
     return Ok(());
   }
-  Err(pull_error(format!(
+  let message = format!(
     "cannot merge with staged changes; commit or stash them first: {}",
     display_paths(&staged)
-  )))
+  );
+  Err(local_changes_error(repo, message, staged, touched))
 }
 
 fn display_paths(paths: &BTreeSet<Vec<u8>>) -> String {
@@ -1270,12 +1339,12 @@ fn checkout_error(
   repo: &git2::Repository,
   head: Option<Oid>,
   touched: &Touched,
+  blocking: BTreeSet<Vec<u8>>,
   error: &git2::Error,
 ) -> Error {
   if error.code() == ErrorCode::Conflict {
-    return pull_error(format!(
-      "{action}: local changes would be overwritten; nothing was changed: {error}"
-    ));
+    let message = format!("{action}: local changes would be overwritten; nothing was changed: {error}");
+    return local_changes_error(repo, message, blocking, touched);
   }
   let left = match unlike_head(repo, head, touched) {
     Ok(files) if files.is_empty() => "no file was changed".to_string(),
@@ -1355,10 +1424,11 @@ fn ensure_can_check_out(repo: &git2::Repository, touched: &Touched) -> Result<()
   if files.is_empty() {
     return Ok(());
   }
-  Err(pull_error(format!(
+  let message = format!(
     "local files would be overwritten or deleted; nothing was integrated: {}",
     display_paths(&files)
-  )))
+  );
+  Err(local_changes_error(repo, message, files, touched))
 }
 
 /// Staged changes that a fast-forward which changes `incoming` to reach `target` would drop.
@@ -1430,20 +1500,28 @@ fn fast_forward(repo: &git2::Repository, head: &Head, target: Oid) -> Result<()>
   touched.add_diff(&incoming);
   let staged = staged_overwrites(repo, head_tree.as_ref(), &target_tree, &touched.paths).map_err(git)?;
   if !staged.is_empty() {
-    return Err(pull_error(format!(
+    let message = format!(
       "cannot fast-forward to {target}: staged local changes would be overwritten; nothing was changed: {}",
       display_paths(&staged)
-    )));
+    );
+    return Err(local_changes_error(repo, message, staged, &touched));
   }
   ensure_can_check_out(repo, &touched)?;
+  let mut blocking = BTreeSet::new();
   let mut checkout = git2::build::CheckoutBuilder::new();
-  checkout.safe();
-  repo
-    .checkout_tree(commit.as_object(), Some(&mut checkout))
-    .map_err(|e| {
-      let action = format!("cannot fast-forward to {target}");
-      checkout_error(&action, repo, head.oid(), &touched, &e)
-    })?;
+  checkout
+    .safe()
+    .notify_on(git2::CheckoutNotificationType::CONFLICT)
+    .notify(|_, path, _, _, _| {
+      blocking.extend(path.map(|x| x.as_os_str().as_encoded_bytes().to_vec()));
+      true
+    });
+  let checked_out = repo.checkout_tree(commit.as_object(), Some(&mut checkout));
+  drop(checkout);
+  checked_out.map_err(|e| {
+    let action = format!("cannot fast-forward to {target}");
+    checkout_error(&action, repo, head.oid(), &touched, blocking, &e)
+  })?;
   let updated = match head {
     Head::Branch {
       refname,
@@ -1568,9 +1646,16 @@ fn ensure_can_replay(repo: &git2::Repository, replay: &Replay, touched: &Touched
 }
 
 fn rebase(repo: &git2::Repository, replay: &Replay, touched: &Touched) -> Result<PullStatus> {
-  let mut rebase = replay
-    .start(repo, false)
-    .map_err(|e| checkout_error("rebase could not start", repo, Some(replay.head), touched, &e))?;
+  let mut rebase = replay.start(repo, false).map_err(|e| {
+    checkout_error(
+      "rebase could not start",
+      repo,
+      Some(replay.head),
+      touched,
+      BTreeSet::new(),
+      &e,
+    )
+  })?;
   let in_progress = |e: git2::Error| {
     pull_error(format!(
       "the rebase stopped with an error and is still in progress; go back with `openRebase().abort()`, because \

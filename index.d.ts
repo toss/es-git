@@ -2934,8 +2934,9 @@ export declare class Remote {
    * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
    * `username` for `Username`),
    * even if the remote does not require authentication. Throws an error if the push fails, or if the remote
-   * rejects any reference (for example in a hook) and `options.allowRejected` is not `true`. The other references
-   * of that push may still have been updated.
+   * rejects any reference (for example in a hook) and `options.allowRejected` is not `true`. The latter is a
+   * `PushRejectedError`, whose `references` are the rejected ones. The other references of that push may still have
+   * been updated.
    *
    * @example
    * ```ts
@@ -4273,7 +4274,8 @@ export declare class Repository {
    * the histories have no common ancestor, local changes would be overwritten, a file that needs an
    * update is read-only, a conflict cannot be written because `<path>.lock` exists (such as
    * `Gemfile.lock` for `Gemfile`), the index is locked or has unsaved changes, HEAD or its branch changes during the fetch, the repository was opened with
-   * `fromEnv`, or a signature is needed and none is configured.
+   * `fromEnv`, or a signature is needed and none is configured. When the index has conflicts, or uncommitted changes
+   * are in the way, the error is a `PullConflictError` and its `conflicts` lists the files.
    * @throws Throws after something changed when a later step fails; nothing is rolled back and
    * the message says what is left: a rebase that stops with an error is still in progress and
    * should be aborted, a checkout that fails halfway leaves some files changed, and a
@@ -8891,6 +8893,65 @@ export declare function initRepository(path: string, options?: RepositoryInitOpt
 export declare function isGitError(value: unknown): value is GitError
 
 /**
+ * Tests whether a value is the error `Repository.pull()` rejects with when local changes or conflicts already in the
+ * index are in the way.
+ *
+ * A merge or rebase that stops on conflicts is not an error: `pull()` resolves with the status `Conflict`.
+ *
+ * @category Error
+ * @signature
+ * ```ts
+ * function isPullConflictError(value: unknown): value is PullConflictError;
+ * ```
+ *
+ * @param {unknown} value - Value to test, usually the error caught by `catch`.
+ * @returns `true` when `value` is a `PullConflictError`.
+ *
+ * @example
+ * ```ts
+ * import { isPullConflictError } from 'es-git';
+ *
+ * try {
+ *   await repo.pull();
+ * } catch (e) {
+ *   if (isPullConflictError(e) && e.code === 'LocalChangesConflict') {
+ *     console.log('Commit or stash these files first:', e.conflicts);
+ *   }
+ * }
+ * ```
+ */
+export declare function isPullConflictError(value: unknown): value is PullConflictError
+
+/**
+ * Tests whether a value is the error `Remote.push()` rejects with when the remote rejects a reference.
+ *
+ * @category Error
+ * @signature
+ * ```ts
+ * function isPushRejectedError(value: unknown): value is PushRejectedError;
+ * ```
+ *
+ * @param {unknown} value - Value to test, usually the error caught by `catch`.
+ * @returns `true` when `value` is a `PushRejectedError`.
+ *
+ * @example
+ * ```ts
+ * import { isPushRejectedError } from 'es-git';
+ *
+ * try {
+ *   await remote.push(['refs/heads/main']);
+ * } catch (e) {
+ *   if (isPushRejectedError(e)) {
+ *     for (const { refname, status } of e.references) {
+ *       console.log(refname, status);
+ *     }
+ *   }
+ * }
+ * ```
+ */
+export declare function isPushRejectedError(value: unknown): value is PushRejectedError
+
+/**
  * Ensure the branch name is well-formed.
  *
  * @category Branch
@@ -9383,6 +9444,24 @@ export interface PruneOptions {
   credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
 }
 
+/** Error of `Repository.pull()` when local changes or conflicts already in the index are in the way. */
+export interface PullConflictError extends Error {
+  /**
+   * - `LocalChangesConflict` : Uncommitted changes are in the way: the pull would overwrite or delete them, or a merge
+   *   has staged changes, or a rebase has any. Commit or stash them first.
+   * - `IndexConflict` : The index still has conflicts from an earlier operation.
+   */
+  code: 'LocalChangesConflict' | 'IndexConflict'
+  /**
+   * Paths relative to the root of the working tree. For `LocalChangesConflict`, these are the files that block the
+   * pull and the other locally changed files it touches, so a few may not block it on their own.
+   *
+   * A rebase refuses uncommitted changes to tracked files before it fetches, and then lists only those. Untracked
+   * files in the way are reported by the next pull.
+   */
+  conflicts: Array<string>
+}
+
 /** Options for `pull()`. */
 export interface PullOptions {
   /**
@@ -9520,6 +9599,16 @@ export interface PushReferenceResult {
    * `pre-receive hook declined`.
    */
   status: string | null
+}
+
+/** Error of `Remote.push()` when the remote rejects a reference and `allowRejected` is not `true`. */
+export interface PushRejectedError extends Error {
+  code: 'PushRejected'
+  /**
+   * The references the remote rejected, with the reason it gave in `status`.
+   * The other references of the push may still have been updated.
+   */
+  references: Array<PushReferenceResult>
 }
 
 /** Result of `Remote.push()`. */

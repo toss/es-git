@@ -170,7 +170,7 @@ class Remote {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description"><code>options.credential</code>에 <code>type</code>별 필수 필드(<code>SSHKeyFromPath</code>의 <code>privateKeyPath</code>, <code>SSHKey</code>의 <code>privateKey</code>, <code>Plain</code>의 <code>password</code>, <code>Username</code>의 <code>username</code>)가 없으면 <code>InvalidArg</code> 오류가 발생해요. 인증이 필요 없는 리모트에도 적용돼요. push 작업이 실패해도 오류가 발생해요. 리모트가 레퍼런스를 하나라도 거부하고(예: hook) <code>options.allowRejected</code>가 <code>true</code>가 아니면 오류가 발생해요. 이때도 다른 레퍼런스는 이미 업데이트됐을 수 있어요.</p>
+    <p class="param-description"><code>options.credential</code>에 <code>type</code>별 필수 필드(<code>SSHKeyFromPath</code>의 <code>privateKeyPath</code>, <code>SSHKey</code>의 <code>privateKey</code>, <code>Plain</code>의 <code>password</code>, <code>Username</code>의 <code>username</code>)가 없으면 <code>InvalidArg</code> 오류가 발생해요. 인증이 필요 없는 리모트에도 적용돼요. push 작업이 실패해도 오류가 발생해요. 리모트가 레퍼런스를 하나라도 거부하고(예: hook) <code>options.allowRejected</code>가 <code>true</code>가 아니면 <code>PushRejectedError</code>가 발생하고, <code>references</code>에 거부된 레퍼런스가 들어 있어요. 이때도 다른 레퍼런스는 이미 업데이트됐을 수 있어요.</p>
   </li>
 </ul>
 

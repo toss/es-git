@@ -113,6 +113,22 @@ if (result.status === 'Conflict') {
 and a rebase requires a clean working tree and index. As in git, ignored files are not protected: if the pull writes
 a file at the same path, it replaces the ignored one, also when a rebase replays a commit that stopped tracking the file.
 
+When uncommitted changes are in the way, the error lists the files in `conflicts`.
+
+```ts
+import { isPullConflictError } from 'es-git';
+
+try {
+  await repo.pull();
+} catch (e) {
+  if (isPullConflictError(e) && e.code === 'LocalChangesConflict') {
+    console.log('Commit or stash these files first:', e.conflicts);
+  } else {
+    throw e;
+  }
+}
+```
+
 ## Pushing to a Remote
 
 To push local changes to a remote repository, use [`push()`](../reference/Remote/Methods/push.md).
@@ -148,9 +164,26 @@ await remote.push(['refs/heads/main:refs/heads/other'], {
 });
 ```
 
-If the remote rejects a reference, for example in a hook, `push()` rejects and names it. Other references in the same
-push may still have been updated. To handle this yourself, pass `allowRejected: true` and read the `status` of each
-reference: `null` if the remote updated it, otherwise the reason it gave.
+If the remote rejects a reference, for example in a hook, `push()` rejects with an error whose `references` are the
+rejected ones. Other references in the same push may still have been updated.
+
+```ts
+import { isPushRejectedError } from 'es-git';
+
+try {
+  await remote.push(['refs/heads/main', 'refs/heads/topic']);
+} catch (e) {
+  if (!isPushRejectedError(e)) {
+    throw e;
+  }
+  for (const { refname, status } of e.references) {
+    console.log(refname, status); // refs/heads/main pre-receive hook declined
+  }
+}
+```
+
+To get every reference without an error, pass `allowRejected: true` and read the `status` of each: `null` if the remote
+updated it, otherwise the reason it gave.
 
 ```ts
 const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });

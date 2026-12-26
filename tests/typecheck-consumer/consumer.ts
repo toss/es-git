@@ -4,7 +4,14 @@
 // config that surfaced the bug: a plain ES2022 target with skipLibCheck
 // disabled. CI runs `tsc -p tests/typecheck-consumer` directly against the
 // committed `index.d.ts`, no build step required.
-import { GitError, type GitErrorCode, isGitError, openRepository } from '../../index.js';
+import {
+  GitError,
+  type GitErrorCode,
+  isGitError,
+  isPullConflictError,
+  isPushRejectedError,
+  openRepository,
+} from '../../index.js';
 
 async function main() {
   const repo = await openRepository('.');
@@ -20,6 +27,23 @@ async function main() {
     }
     if (e instanceof GitError && e.code === 'UnbornBranch') {
       e.stack;
+    }
+  }
+
+  // These are declared from `#[napi(object)]` structs and patched to extend `Error`.
+  try {
+    await repo.pull();
+  } catch (e) {
+    if (isPushRejectedError(e)) {
+      const code: 'PushRejected' = e.code;
+      const error: Error = e;
+      console.error(code, error.message, e.references[0]?.status);
+    }
+    if (isPullConflictError(e)) {
+      const code: 'LocalChangesConflict' | 'IndexConflict' = e.code;
+      const conflicts: string[] = e.conflicts;
+      const error: Error = e;
+      console.error(code, conflicts, error.message);
     }
   }
 
