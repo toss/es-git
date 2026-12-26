@@ -111,7 +111,6 @@ dependencies = [
 name = "es-git"
 version = "0.0.0"
 dependencies = [
- "bitflags",
  "chrono",
  "git2",
  "napi",

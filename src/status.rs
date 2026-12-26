@@ -2,7 +2,7 @@ use crate::diff::DiffDelta;
 use crate::handle::{find_through_objects, Shared};
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
-use crate::sparse_checkout::{find_entry, with_present_files};
+use crate::sparse_checkout::{find_entry, is_skipped, with_present_files};
 use crate::util::{has_nul, reject_nul, to_repo_path};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
@@ -315,8 +315,7 @@ fn status_without_refresh(repo: &git2::Repository, path: &str) -> crate::Result<
 }
 
 fn is_skip_worktree(index: &git2::Index, path: &[u8]) -> bool {
-  find_entry(index, path)
-    .is_some_and(|entry| entry.flags_extended & git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits() != 0)
+  find_entry(index, path).is_some_and(|entry| is_skipped(&entry))
 }
 
 /// Removes the `WT_DELETED` libgit2 reports for skip-worktree entries that are missing from the

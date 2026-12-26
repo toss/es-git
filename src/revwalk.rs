@@ -21,6 +21,17 @@ pub struct Revwalk {
   pub(crate) inner: Shared<git2::Revwalk<'static>>,
 }
 
+impl Revwalk {
+  /// Applies `f` and returns this handle, so that the calls can be chained.
+  fn change(
+    &self,
+    f: impl FnOnce(&mut git2::Revwalk<'static>) -> std::result::Result<(), git2::Error>,
+  ) -> Result<&Self> {
+    f(&mut *self.inner.get_mut()?).map_err(crate::Error::from)?;
+    Ok(self)
+  }
+}
+
 #[napi]
 impl Revwalk {
   #[napi(js_name = "next", catch_unwind)]
@@ -83,13 +94,7 @@ impl Revwalk {
   /// }
   /// ```
   pub fn reset(&self) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .reset()
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.reset())
   }
 
   #[napi(catch_unwind)]
@@ -125,13 +130,7 @@ impl Revwalk {
   /// revwalk.setSorting(RevwalkSort.Time | RevwalkSort.Reverse);
   /// ```
   pub fn set_sorting(&self, sort: u32) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .set_sorting(git2::Sort::from_bits_truncate(sort))
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.set_sorting(git2::Sort::from_bits_truncate(sort)))
   }
 
   #[napi(catch_unwind)]
@@ -147,13 +146,7 @@ impl Revwalk {
   /// }
   /// ```
   pub fn simplify_first_parent(&self) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .simplify_first_parent()
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.simplify_first_parent())
   }
 
   #[napi(catch_unwind)]
@@ -175,16 +168,8 @@ impl Revwalk {
   ///
   /// @param {string} oid - OID which belong to a commitish on the walked repository.
   pub fn push(&self, oid: String) -> Result<&Self> {
-    let oid = git2::Oid::from_str(&oid)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    self
-      .inner
-      .get_mut()?
-      .push(oid)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    let oid = git2::Oid::from_str(&oid).map_err(crate::Error::from)?;
+    self.change(|x| x.push(oid))
   }
 
   #[napi(catch_unwind)]
@@ -198,13 +183,7 @@ impl Revwalk {
   /// }
   /// ```
   pub fn push_head(&self) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .push_head()
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.push_head())
   }
 
   #[napi(catch_unwind)]
@@ -226,13 +205,7 @@ impl Revwalk {
   /// Any references matching this glob which do not point to a commitish
   /// will be ignored.
   pub fn push_glob(&self, glob: String) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .push_glob(&glob)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.push_glob(&glob))
   }
 
   #[napi(catch_unwind)]
@@ -250,13 +223,7 @@ impl Revwalk {
   /// `<commit>` is in the form accepted by `revparseSingle`. The left-hand
   /// commit will be hidden and the right-hand commit pushed.
   pub fn push_range(&self, range: String) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .push_range(&range)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.push_range(&range))
   }
 
   #[napi(catch_unwind)]
@@ -272,13 +239,7 @@ impl Revwalk {
   ///
   /// @param {string} reference - The reference must point to a commitish.
   pub fn push_ref(&self, reference: String) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .push_ref(&reference)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.push_ref(&reference))
   }
 
   #[napi(catch_unwind)]
@@ -294,16 +255,8 @@ impl Revwalk {
   ///
   /// @param {string} oid - Marked commit OID as not of interest of this revwalk.
   pub fn hide(&self, oid: String) -> Result<&Self> {
-    let oid = git2::Oid::from_str(&oid)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    self
-      .inner
-      .get_mut()?
-      .hide(oid)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    let oid = git2::Oid::from_str(&oid).map_err(crate::Error::from)?;
+    self.change(|x| x.hide(oid))
   }
 
   #[napi(catch_unwind)]
@@ -317,13 +270,7 @@ impl Revwalk {
   /// }
   /// ```
   pub fn hide_head(&self) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .hide_head()
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.hide_head())
   }
 
   #[napi(catch_unwind)]
@@ -345,13 +292,7 @@ impl Revwalk {
   /// Any references matching this glob which do not point to a commitish
   /// will be ignored.
   pub fn hide_glob(&self, glob: String) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .hide_glob(&glob)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.hide_glob(&glob))
   }
 
   #[napi(catch_unwind)]
@@ -367,13 +308,7 @@ impl Revwalk {
   ///
   /// @param {string} reference - The reference must point to a commitish.
   pub fn hide_ref(&self, reference: String) -> Result<&Self> {
-    self
-      .inner
-      .get_mut()?
-      .hide_ref(&reference)
-      .map_err(crate::Error::from)
-      .map_err(Error::from)?;
-    Ok(self)
+    self.change(|x| x.hide_ref(&reference))
   }
 }
 

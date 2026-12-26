@@ -70,7 +70,6 @@ impl AbortFlag {
     self.0.aborted.store(true, Ordering::Release);
   }
 
-  /// Runs `f` with this flag as the current one.
   pub(crate) fn scope<T>(&self, f: impl FnOnce() -> T) -> T {
     struct Reset;
     impl Drop for Reset {

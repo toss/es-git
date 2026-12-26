@@ -3,6 +3,7 @@ use crate::object::GitObject;
 use crate::repository::Repository;
 use crate::signature::{configured_signature, to_git_signature, Signature, SignaturePayload};
 use crate::tree::Tree;
+use crate::util::utf8_string;
 use chrono::{DateTime, Utc};
 use napi_derive::napi;
 
@@ -184,11 +185,7 @@ impl Commit {
   /// @returns Short summary of this commit message.
   /// @throws If the summary is not valid utf-8.
   pub fn summary(&self) -> crate::Result<Option<String>> {
-    let summary = match self.inner.get()?.summary_bytes() {
-      Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
-      None => None,
-    };
-    Ok(summary)
+    utf8_string(self.inner.get()?.summary_bytes())
   }
 
   #[napi(catch_unwind)]
@@ -212,11 +209,7 @@ impl Commit {
   /// @returns Long body of this commit message.
   /// @throws If the body is not valid utf-8.
   pub fn body(&self) -> crate::Result<Option<String>> {
-    let body = match self.inner.get()?.body_bytes() {
-      Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
-      None => None,
-    };
-    Ok(body)
+    utf8_string(self.inner.get()?.body_bytes())
   }
 
   #[napi(catch_unwind)]

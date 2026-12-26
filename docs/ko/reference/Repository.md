@@ -1119,6 +1119,8 @@ for (const branch of repo.branches()) {
 
 HEAD가 가리키는 커밋의 내용과 일치하도록 인덱스와 작업 트리의 파일을 업데이트해요.
 
+리포지토리에 이미 인덱스가 있으면 파일을 HEAD와 비교해요. 그래서 `setHead()` 직후에 호출하면 `force`를 설정하지 않는 한 두 커밋 사이에 달라진 파일을 쓰지 않아요. `recreateMissing`은 없는 파일만 써요. 브랜치를 전환하려면 `setHead()`보다 먼저 새 커밋으로 `checkoutTree()`를 호출하세요.
+
 ```ts
 checkoutHead(options?: CheckoutOptions | undefined | null): void;
 ```
@@ -6328,7 +6330,7 @@ mailmap(): Mailmap | null;
   <li class="param-li param-li-root">
     <span class="param-type">null | Mailmap</span>
     <br>
-    <p class="param-description">mailmap 개체가 존재하면 해당 개체, 그렇지 않으면 null</p>
+    <p class="param-description">mailmap이에요. 리포지토리에 매핑이 없으면 항목이 없는 mailmap을 반환해요. libgit2가 mailmap을 만들지 못했을 때만 <code>null</code>이에요.</p>
   </li>
 </ul>
 

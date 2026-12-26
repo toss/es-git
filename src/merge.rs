@@ -210,24 +210,13 @@ impl From<git2::MergePreference> for MergePreference {
   }
 }
 
-trait IntoOids {
-  fn into_oids(self) -> crate::Result<Vec<Oid>>;
-}
-
-impl IntoOids for Vec<String> {
-  fn into_oids(self) -> crate::Result<Vec<Oid>> {
-    let mut oids = vec![];
-    for oid in self {
-      let oid = Oid::from_str(&oid)?;
-      oids.push(oid);
-    }
-    Ok(oids)
-  }
+fn parse_oids(oids: &[String]) -> crate::Result<Vec<Oid>> {
+  oids.iter().map(|x| Ok(Oid::from_str(x)?)).collect()
 }
 
 /// Without a common ancestor, libgit2 reports `NotFound` instead of an empty list.
 fn to_oid_strings(merge_bases: Result<OidArray, git2::Error>) -> crate::Result<Vec<String>> {
-  let oids = find(merge_bases.map_err(Into::into))?;
+  let oids = find(merge_bases)?;
   Ok(oids.iter().flat_map(|x| x.iter()).map(|x| x.to_string()).collect())
 }
 
@@ -309,7 +298,7 @@ impl Repository {
   /// @returns The OID of a merge base between the first commit and a hypothetical merge of the others.
   /// @throws Throws a `NotFound` error if the first commit has no common ancestor with any of the others.
   pub fn get_merge_base_many(&self, oids: Vec<String>) -> crate::Result<String> {
-    let merge_oid = self.inner.get()?.merge_base_many(&oids.into_oids()?)?;
+    let merge_oid = self.inner.get()?.merge_base_many(&parse_oids(&oids)?)?;
     Ok(merge_oid.to_string())
   }
 
@@ -328,7 +317,7 @@ impl Repository {
   /// @returns The OID of a merge base considering all the commits.
   /// @throws Throws a `NotFound` error if the commits have no ancestor common to all of them.
   pub fn get_merge_base_octopus(&self, oids: Vec<String>) -> crate::Result<String> {
-    let merge_oid = self.inner.get()?.merge_base_octopus(&oids.into_oids()?)?;
+    let merge_oid = self.inner.get()?.merge_base_octopus(&parse_oids(&oids)?)?;
     Ok(merge_oid.to_string())
   }
 
@@ -369,7 +358,7 @@ impl Repository {
   /// @returns OIDs of the merge bases. Empty if the first commit has no common ancestor with any of the others.
   pub fn get_merge_bases_many(&self, oids: Vec<String>) -> crate::Result<Vec<String>> {
     let repo = self.inner.get()?;
-    to_oid_strings(repo.merge_bases_many(&oids.into_oids()?))
+    to_oid_strings(repo.merge_bases_many(&parse_oids(&oids)?))
   }
 
   #[napi(catch_unwind)]

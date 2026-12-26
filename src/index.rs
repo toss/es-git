@@ -15,6 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The bits of `git2::IndexEntry::flags` that hold the stage.
 pub(crate) const STAGE_MASK: u16 = 0x3000;
+pub(crate) const GITLINK_MODE: u32 = 0o160_000;
 
 #[napi(object)]
 /// A file recorded in the index.
@@ -87,27 +88,6 @@ impl TryFrom<git2::IndexEntry> for IndexEntry {
       flags_extended: value.flags_extended,
       path: String::from_utf8_lossy(&value.path).into_owned(),
       path_bytes: Buffer::from(value.path),
-    })
-  }
-}
-
-impl TryFrom<IndexEntry> for git2::IndexEntry {
-  type Error = crate::Error;
-
-  fn try_from(value: IndexEntry) -> std::result::Result<Self, Self::Error> {
-    Ok(git2::IndexEntry {
-      ctime: git2::IndexTime::new(value.ctime.timestamp() as i32, value.ctime.timestamp_subsec_nanos()),
-      mtime: git2::IndexTime::new(value.mtime.timestamp() as i32, value.mtime.timestamp_subsec_nanos()),
-      dev: value.dev,
-      ino: value.ino,
-      mode: value.mode,
-      uid: value.uid,
-      gid: value.gid,
-      file_size: value.file_size,
-      id: git2::Oid::from_str(&value.id)?,
-      flags: value.flags,
-      flags_extended: value.flags_extended,
-      path: value.path_bytes.to_vec(),
     })
   }
 }

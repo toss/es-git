@@ -57,16 +57,9 @@ pub struct ConfigEntry {
 impl TryFrom<&git2::ConfigEntry<'_>> for ConfigEntry {
   type Error = crate::Error;
   fn try_from(entry: &git2::ConfigEntry) -> std::result::Result<Self, Self::Error> {
-    let name = std::str::from_utf8(entry.name_bytes())
-      .map_err(crate::Error::from)?
-      .to_string();
+    let name = std::str::from_utf8(entry.name_bytes())?.to_string();
     let value = match entry.has_value() {
-      true => {
-        let value = std::str::from_utf8(entry.value_bytes())
-          .map_err(crate::Error::from)?
-          .to_string();
-        Some(value)
-      }
+      true => Some(std::str::from_utf8(entry.value_bytes())?.to_string()),
       false => None,
     };
     let level = ConfigLevel::from(entry.level());
@@ -663,11 +656,7 @@ pub fn open_default_config() -> crate::Result<Config> {
 ///
 /// @returns The path to the global configuration file. Returns `null` if the file does not exist.
 pub fn find_global_config_path() -> crate::Result<Option<String>> {
-  find(
-    git2::Config::find_global()
-      .map(|x| path_to_string(&x))
-      .map_err(Into::into),
-  )
+  find(git2::Config::find_global().map(|x| path_to_string(&x)))
 }
 
 #[napi(catch_unwind)]
@@ -683,11 +672,7 @@ pub fn find_global_config_path() -> crate::Result<Option<String>> {
 ///
 /// @returns The path to the system configuration file. Returns `null` if the file does not exist.
 pub fn find_system_config_path() -> crate::Result<Option<String>> {
-  find(
-    git2::Config::find_system()
-      .map(|x| path_to_string(&x))
-      .map_err(Into::into),
-  )
+  find(git2::Config::find_system().map(|x| path_to_string(&x)))
 }
 
 #[napi(catch_unwind)]
@@ -704,7 +689,7 @@ pub fn find_system_config_path() -> crate::Result<Option<String>> {
 ///
 /// @returns The path to the XDG compatible configuration file. Returns `null` if the file does not exist.
 pub fn find_xdg_config_path() -> crate::Result<Option<String>> {
-  find(git2::Config::find_xdg().map(|x| path_to_string(&x)).map_err(Into::into))
+  find(git2::Config::find_xdg().map(|x| path_to_string(&x)))
 }
 
 #[napi(catch_unwind)]

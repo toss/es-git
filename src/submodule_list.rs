@@ -1,8 +1,7 @@
+use crate::index::GITLINK_MODE;
 use git2::{Config, Error, ErrorClass, ErrorCode, Index, Repository, Submodule};
 use std::collections::{BTreeSet, HashMap};
 use std::str::from_utf8;
-
-const GITLINK_MODE: u32 = 0o160000;
 
 /// Lists the submodules of `repo` by name.
 ///

@@ -1,6 +1,8 @@
 use crate::checkout::CheckoutOptions;
-use crate::handle::{Changing, Shared};
-use crate::index::{file_checksum, has_checksum, loaded_checksum, same_entries, IndexChecksum, STAGE_MASK};
+use crate::handle::{find, Changing, Shared};
+use crate::index::{
+  file_checksum, has_checksum, loaded_checksum, same_entries, IndexChecksum, GITLINK_MODE, STAGE_MASK,
+};
 use crate::repository::Repository;
 use crate::util::{reject_nul, to_repo_path};
 use napi_derive::napi;
@@ -13,7 +15,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const SKIP_WORKTREE: u16 = git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits();
 const ASSUME_UNCHANGED: u16 = git2::IndexEntryFlag::VALID.bits();
-const GITLINK_MODE: u32 = 0o160000;
 const PATTERN_FILE: &str = "info/sparse-checkout";
 const GLOB_SPECIAL: [char; 4] = ['*', '?', '[', '\\'];
 
@@ -230,11 +231,7 @@ impl Cone {
 }
 
 fn config_bool(config: &git2::Config, name: &str) -> crate::Result<Option<bool>> {
-  match config.get_bool(name) {
-    Ok(value) => Ok(Some(value)),
-    Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
-    Err(e) => Err(e.into()),
-  }
+  find(config.get_bool(name))
 }
 
 pub(crate) fn is_sparse_checkout(repo: &git2::Repository) -> crate::Result<bool> {
@@ -348,7 +345,6 @@ pub(crate) fn ensure_not_sparse(repo: &git2::Repository, operation: &str) -> cra
   Ok(())
 }
 
-/// Fails if the submodule repository `repo` has a sparse checkout.
 pub(crate) fn ensure_submodule_not_sparse(repo: &git2::Repository, operation: &str) -> crate::Result<()> {
   if has_active_patterns(repo)? {
     return ensure_not_sparse(repo, operation);
@@ -504,7 +500,7 @@ fn path_key(path: &[u8], ignore_case: bool) -> Vec<u8> {
   }
 }
 
-fn parent_dirs(path: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn parent_dirs(path: &[u8]) -> impl Iterator<Item = &[u8]> {
   (0..path.len()).filter(|i| path[*i] == b'/').map(|i| &path[..i])
 }
 
@@ -550,7 +546,7 @@ impl SkippedEntries {
   }
 }
 
-fn is_skipped(entry: &git2::IndexEntry) -> bool {
+pub(crate) fn is_skipped(entry: &git2::IndexEntry) -> bool {
   entry.flags_extended & SKIP_WORKTREE != 0
 }
 
@@ -763,13 +759,7 @@ fn remove_files(workdir: &Path, files: Vec<(Vec<u8>, FileStamp)>, dirs: Vec<Path
       Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
       _ => {}
     }
-    dirs.extend(
-      path
-        .ancestors()
-        .skip(1)
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .map(Path::to_path_buf),
-    );
+    dirs.extend(parent_paths(&path).map(Path::to_path_buf));
   }
   let mut dirs = dirs.into_iter().collect::<Vec<_>>();
   dirs.sort_by_key(|dir| std::cmp::Reverse(dir.components().count()));
@@ -791,8 +781,7 @@ fn unchecked_changes<'a>(
   entries: impl Iterator<Item = &'a git2::IndexEntry>,
 ) -> crate::Result<HashSet<Vec<u8>>> {
   let mut probe = git2::Index::new()?;
-  let is_unchecked =
-    |entry: &&git2::IndexEntry| entry.flags & ASSUME_UNCHANGED != 0 || entry.flags_extended & SKIP_WORKTREE != 0;
+  let is_unchecked = |entry: &&git2::IndexEntry| entry.flags & ASSUME_UNCHANGED != 0 || is_skipped(entry);
   for entry in entries.filter(is_unchecked) {
     probe.add(&git2::IndexEntry {
       ctime: git2::IndexTime::new(0, 0),
@@ -823,6 +812,11 @@ fn unchecked_changes<'a>(
   )
 }
 
+/// The directories above `path`, nearest first, without the empty path that a relative one ends with.
+pub(crate) fn parent_paths(path: &Path) -> impl Iterator<Item = &Path> {
+  path.ancestors().skip(1).filter(|dir| !dir.as_os_str().is_empty())
+}
+
 /// Whether `path` leads to a place below the directory it is joined to. On Windows, the name of an entry can start with a
 /// drive, such as `c:/file`.
 fn is_inside(path: &Path) -> bool {
@@ -849,18 +843,14 @@ pub(crate) fn find_entry(index: &git2::Index, path: &[u8]) -> Option<git2::Index
 /// Whether `path` exists in the working directory without going through a symlinked or
 /// non-directory ancestor, so a removal can never reach outside the working directory.
 fn is_in_workdir(workdir: &Path, path: &Path, real_dirs: &mut HashMap<PathBuf, bool>) -> bool {
-  let ancestors_are_dirs = path
-    .ancestors()
-    .skip(1)
-    .filter(|dir| !dir.as_os_str().is_empty())
-    .all(|dir| {
-      *real_dirs.entry(dir.to_path_buf()).or_insert_with(|| {
-        workdir
-          .join(dir)
-          .symlink_metadata()
-          .is_ok_and(|meta| meta.file_type().is_dir())
-      })
-    });
+  let ancestors_are_dirs = parent_paths(path).all(|dir| {
+    *real_dirs.entry(dir.to_path_buf()).or_insert_with(|| {
+      workdir
+        .join(dir)
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.file_type().is_dir())
+    })
+  });
   is_inside(path) && ancestors_are_dirs && workdir.join(path).symlink_metadata().is_ok()
 }
 
@@ -901,7 +891,7 @@ pub(crate) fn with_present_files<T>(
   let mut real_dirs = HashMap::new();
   let present = index
     .iter()
-    .filter(|entry| entry.flags_extended & SKIP_WORKTREE != 0 && entry.mode != GITLINK_MODE)
+    .filter(|entry| is_skipped(entry) && entry.mode != GITLINK_MODE)
     .filter(|entry| is_in_workdir(workdir, &bytes_to_path(&entry.path), &mut real_dirs) && odb.exists(entry.id))
     .map(|entry| entry.path)
     .collect::<Vec<_>>();
@@ -917,11 +907,10 @@ pub(crate) fn with_present_files<T>(
 
 /// The first ancestor of `path` that is not a directory, which a checkout of `path` would have to replace.
 fn obstruction<'a>(workdir: &Path, path: &'a Path) -> Option<&'a Path> {
-  let mut dirs = path.ancestors().skip(1).collect::<Vec<_>>();
-  dirs.reverse();
+  let dirs = parent_paths(path).collect::<Vec<_>>();
   dirs
     .into_iter()
-    .filter(|dir| !dir.as_os_str().is_empty())
+    .rev()
     .map_while(|dir| Some((dir, workdir.join(dir).symlink_metadata().ok()?)))
     .find(|(_, meta)| !meta.file_type().is_dir())
     .map(|(dir, _)| dir)
@@ -987,7 +976,7 @@ fn update_worktree(repo: &git2::Repository, cone: Option<&Cone>) -> crate::Resul
   let mut new_submodule_dirs = Vec::new();
   let mut old_submodule_dirs = Vec::new();
   for mut entry in index.iter() {
-    let skipped = entry.flags_extended & SKIP_WORKTREE != 0;
+    let skipped = is_skipped(&entry);
     let included = cone.is_none_or(|cone| cone.includes(&String::from_utf8_lossy(&entry.path)));
     if entry.mode == GITLINK_MODE {
       if included != skipped {

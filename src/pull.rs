@@ -1,18 +1,17 @@
 use crate::abort::{check_aborted, may_continue_checkout, stoppable, AbortSignal, AsyncTask};
 use crate::error::PullConflictCode;
-use crate::handle::Parked;
-use crate::index::{has_checksum, same_entries, STAGE_MASK};
+use crate::handle::{find, Parked};
+use crate::index::{has_checksum, same_entries, GITLINK_MODE, STAGE_MASK};
 use crate::merge::MergeOptions;
 use crate::options::OptionsArg;
 use crate::remote::{CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
 use crate::signature::{configured_signature, SignaturePayload};
-use crate::sparse_checkout::ensure_not_sparse;
+use crate::sparse_checkout::{bytes_to_path, ensure_not_sparse, parent_dirs};
 use crate::util::RenamedPullSignature;
 use git2::{ErrorCode, Oid};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -46,6 +45,7 @@ pub enum PullStatus {
 }
 
 #[napi(object, object_to_js = false)]
+#[derive(Default)]
 /// Options for `pull()`.
 pub struct PullOptions {
   /// Name of the remote to fetch from.
@@ -287,7 +287,6 @@ fn local_changes_error(
   conflict_error(PullConflictCode::LocalChanges, message, &blocking)
 }
 
-/// Files at `touched` paths whose index entry differs from HEAD.
 fn staged_files(repo: &git2::Repository, touched: &Touched) -> std::result::Result<BTreeSet<Vec<u8>>, git2::Error> {
   let head_tree = match repo.head() {
     Ok(head) => Some(head.peel_to_tree()?),
@@ -299,7 +298,6 @@ fn staged_files(repo: &git2::Repository, touched: &Touched) -> std::result::Resu
   Ok(staged)
 }
 
-/// Tracked files at `touched` paths whose working file differs from the index.
 fn edited_files(repo: &git2::Repository, touched: &Touched) -> std::result::Result<BTreeSet<Vec<u8>>, git2::Error> {
   if touched.paths.is_empty() {
     return Ok(BTreeSet::new());
@@ -353,11 +351,7 @@ impl Head {
     if !refname.starts_with("refs/heads/") {
       return Err(pull_error(format!("HEAD points to '{refname}', which is not a branch")));
     }
-    let oid = match repo.refname_to_id(refname) {
-      Ok(oid) => Some(oid),
-      Err(e) if e.code() == ErrorCode::NotFound => None,
-      Err(e) => return Err(git(e)),
-    };
+    let oid = find(repo.refname_to_id(refname))?;
     Ok(Self::Branch {
       refname: refname.to_string(),
       oid,
@@ -424,15 +418,7 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
     committer,
     merge_options,
     signature: _,
-  } = options.unwrap_or(PullOptions {
-    remote: None,
-    branch: None,
-    strategy: None,
-    fetch: None,
-    committer: None,
-    merge_options: None,
-    signature: None,
-  });
+  } = options.unwrap_or_default();
   if merge_options.as_ref().and_then(|x| x.fail_on_conflict) == Some(true) {
     return Err(invalid_option(
       "`mergeOptions.failOnConflict` is not supported".to_string(),
@@ -635,11 +621,7 @@ fn ensure_clean_for_rebase(repo: &git2::Repository, head: Oid) -> Result<()> {
 }
 
 fn read_config(config: &git2::Config, key: &str) -> Result<Option<String>> {
-  match config.get_string(key) {
-    Ok(value) => Ok(Some(value)),
-    Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
-    Err(e) => Err(git(e)),
-  }
+  Ok(find(config.get_string(key))?)
 }
 
 fn resolve_upstream(
@@ -779,17 +761,11 @@ fn tracking_ref(repo: &git2::Repository, upstream: &Upstream) -> Result<Option<S
 /// git's `merge-base --fork-point`: the single merge base of HEAD and every commit the
 /// remote-tracking branch has pointed to, accepted only if it is one of those commits.
 fn find_fork_point(repo: &git2::Repository, tracking: &str, head: Oid) -> Result<Option<Oid>> {
-  let reflog = match repo.reflog(tracking) {
-    Ok(reflog) => reflog,
-    Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
-    Err(e) => return Err(git(e)),
+  let Some(reflog) = find(repo.reflog(tracking))? else {
+    return Ok(None);
   };
   let mut candidates = Vec::new();
-  let current = match repo.refname_to_id(tracking) {
-    Ok(oid) => Some(oid),
-    Err(e) if e.code() == ErrorCode::NotFound => None,
-    Err(e) => return Err(git(e)),
-  };
+  let current = find(repo.refname_to_id(tracking))?;
   let reflog_ids = reflog.iter().flat_map(|x| [x.id_new(), x.id_old()]);
   for oid in current.into_iter().chain(reflog_ids) {
     if oid.is_zero() || candidates.contains(&oid) || repo.find_commit(oid).is_err() {
@@ -803,10 +779,8 @@ fn find_fork_point(repo: &git2::Repository, tracking: &str, head: Oid) -> Result
   let input = std::iter::once(head)
     .chain(candidates.iter().copied())
     .collect::<Vec<_>>();
-  let bases = match repo.merge_bases_many(&input) {
-    Ok(bases) => bases,
-    Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
-    Err(e) => return Err(git(e)),
+  let Some(bases) = find(repo.merge_bases_many(&input))? else {
+    return Ok(None);
   };
   match bases.as_ref() {
     [base] if candidates.contains(base) => Ok(Some(*base)),
@@ -933,8 +907,6 @@ fn canonical_mode(mode: u32) -> u32 {
   }
 }
 
-const SUBMODULE_MODE: u32 = 0o160_000;
-
 /// What a checkout leaves at a path it changes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Outcome {
@@ -945,7 +917,7 @@ enum Outcome {
 
 impl Outcome {
   fn of_mode(mode: u32) -> Self {
-    if mode == SUBMODULE_MODE {
+    if mode == GITLINK_MODE {
       Self::Submodule
     } else {
       Self::File
@@ -1070,26 +1042,6 @@ impl PathCase {
   }
 }
 
-fn to_native_path(path: &[u8]) -> Cow<'_, Path> {
-  #[cfg(unix)]
-  {
-    use std::os::unix::ffi::OsStrExt;
-    Cow::Borrowed(Path::new(std::ffi::OsStr::from_bytes(path)))
-  }
-  #[cfg(not(unix))]
-  {
-    Cow::Owned(PathBuf::from(String::from_utf8_lossy(path).into_owned()))
-  }
-}
-
-fn parent_directories(path: &[u8]) -> impl Iterator<Item = &[u8]> {
-  path
-    .iter()
-    .enumerate()
-    .filter(|(_, x)| **x == b'/')
-    .map(|(i, _)| &path[..i])
-}
-
 /// Local files that a checkout of `touched` would overwrite, or delete to turn a directory into a file or a file into a
 /// directory.
 ///
@@ -1102,14 +1054,14 @@ fn files_in_the_way(repo: &git2::Repository, touched: &Touched) -> std::result::
   let Some(workdir) = repo.workdir() else {
     return Ok(BTreeSet::new());
   };
-  let metadata = |path: &[u8]| std::fs::symlink_metadata(workdir.join(to_native_path(path))).ok();
+  let metadata = |path: &[u8]| std::fs::symlink_metadata(workdir.join(bytes_to_path(path))).ok();
   let index = repo.index()?;
-  let is_tracked = |path: &[u8]| index.get_path(&to_native_path(path), 0).is_some();
+  let is_tracked = |path: &[u8]| index.get_path(&bytes_to_path(path), 0).is_some();
 
   let parents = touched
     .paths
     .iter()
-    .flat_map(|x| parent_directories(x))
+    .flat_map(|x| parent_dirs(x))
     .collect::<HashSet<_>>();
   let mut found = parents
     .into_iter()
@@ -1122,7 +1074,7 @@ fn files_in_the_way(repo: &git2::Repository, touched: &Touched) -> std::result::
       continue;
     };
     // A checkout can write through an ignored symbolic link into the file it points to.
-    if existing.is_symlink() || !repo.is_path_ignored(to_native_path(path))? {
+    if existing.is_symlink() || !repo.is_path_ignored(bytes_to_path(path))? {
       found.insert(path.clone());
     }
   }
@@ -1130,12 +1082,12 @@ fn files_in_the_way(repo: &git2::Repository, touched: &Touched) -> std::result::
   let case = PathCase::read(repo)?;
   let not_submodules = case.fold_all(&touched.not_submodules);
   let has_files = |path: &[u8]| {
-    std::fs::read_dir(workdir.join(to_native_path(path))).is_ok_and(|mut entries| entries.next().is_some())
+    std::fs::read_dir(workdir.join(bytes_to_path(path))).is_ok_and(|mut entries| entries.next().is_some())
   };
   found.extend(
     index
       .iter()
-      .filter(|x| x.mode == SUBMODULE_MODE)
+      .filter(|x| x.mode == GITLINK_MODE)
       .filter(|x| overlaps(&case.fold(&x.path), &not_submodules) && has_files(&x.path))
       .map(|x| x.path),
   );
@@ -1181,10 +1133,10 @@ fn leftovers_below(
   let mut leftovers = Leftovers::default();
   let mut pending = vec![root.to_vec()];
   while let Some(directory) = pending.pop() {
-    if tracked_mode(&directory) == Some(SUBMODULE_MODE) {
+    if tracked_mode(&directory) == Some(GITLINK_MODE) {
       continue;
     }
-    let entries = std::fs::read_dir(workdir.join(to_native_path(&directory)))?.collect::<std::io::Result<Vec<_>>>()?;
+    let entries = std::fs::read_dir(workdir.join(bytes_to_path(&directory)))?.collect::<std::io::Result<Vec<_>>>()?;
     if entries.is_empty() && directory != root {
       leftovers.empty_directories.push(directory);
       continue;
@@ -1194,7 +1146,7 @@ fn leftovers_below(
       let path = [&directory, b"/".as_slice(), name.as_encoded_bytes()].concat();
       if entry.file_type()?.is_dir() && !name.eq_ignore_ascii_case(".git") {
         pending.push(path);
-      } else if tracked_mode(&path).is_none_or(|x| x == SUBMODULE_MODE) {
+      } else if tracked_mode(&path).is_none_or(|x| x == GITLINK_MODE) {
         leftovers.untracked.push(path);
       }
     }
@@ -1216,7 +1168,7 @@ fn unreadable_files(repo: &git2::Repository, touched: &Touched) -> BTreeSet<Vec<
   touched
     .paths
     .iter()
-    .filter(|x| is_unreadable(&workdir.join(to_native_path(x))))
+    .filter(|x| is_unreadable(&workdir.join(bytes_to_path(x))))
     .cloned()
     .collect()
 }
@@ -1237,7 +1189,7 @@ fn unwritable_files(repo: &git2::Repository, touched: &Touched) -> std::result::
   let files = touched.same_mode.iter();
   Ok(
     files
-      .filter(|x| is_unwritable(&workdir.join(to_native_path(x))))
+      .filter(|x| is_unwritable(&workdir.join(bytes_to_path(x))))
       .cloned()
       .collect(),
   )
@@ -1292,7 +1244,7 @@ fn blocked_conflicts(
     let lock = lock_path(&written);
     let folded = case.fold(&lock);
     let is_untracked =
-      std::fs::symlink_metadata(workdir.join(to_native_path(&lock))).is_ok() && !tracked.contains(&folded);
+      std::fs::symlink_metadata(workdir.join(bytes_to_path(&lock))).is_ok() && !tracked.contains(&folded);
     if resolved.contains(&folded) || is_untracked {
       blocked.insert(written);
     }
@@ -1428,7 +1380,7 @@ fn staged_overwrites(
     let unlike_index = case.fold_all(&unlike_index);
     // The diff does not look into a directory that holds a nested repository and no index entry.
     let is_kept_on_disk = |path: &[u8]| {
-      let path = to_native_path(path);
+      let path = bytes_to_path(path);
       let on_disk = repo.workdir().map(|x| x.join(&path));
       index.get_path(&path, 0).is_none()
         && on_disk.is_some_and(|x| std::fs::symlink_metadata(x).is_ok_and(|x| !x.is_dir()))
@@ -1449,7 +1401,7 @@ fn overlaps(path: &[u8], files: &BTreeSet<Vec<u8>>) -> bool {
     .range(directory.clone()..)
     .next()
     .is_some_and(|x| x.starts_with(&directory));
-  files.contains(path) || contains_file || parent_directories(path).any(|x| files.contains(x))
+  files.contains(path) || contains_file || parent_dirs(path).any(|x| files.contains(x))
 }
 
 /// Checks out `commit` without overwriting local changes. Also returns the files that are in its way.
@@ -1561,10 +1513,8 @@ fn replay_base(repo: &git2::Repository, head: Oid, fetched: Oid, fork_point: Opt
   let Some(fork_point) = fork_point else {
     return Ok(fetched);
   };
-  let merge_base = match repo.merge_base(head, fetched) {
-    Ok(oid) => oid,
-    Err(e) if e.code() == ErrorCode::NotFound => return Ok(fork_point),
-    Err(e) => return Err(git(e)),
+  let Some(merge_base) = find(repo.merge_base(head, fetched))? else {
+    return Ok(fork_point);
   };
   if merge_base != fork_point && repo.graph_descendant_of(merge_base, fork_point).map_err(git)? {
     return Ok(merge_base);
@@ -1607,7 +1557,7 @@ fn ensure_can_replay(repo: &git2::Repository, replay: &Replay, touched: &Touched
     .files
     .iter()
     .map(|x| lock_path(x))
-    .any(|x| touched.paths.contains(&x) || std::fs::symlink_metadata(workdir.join(to_native_path(&x))).is_ok());
+    .any(|x| touched.paths.contains(&x) || std::fs::symlink_metadata(workdir.join(bytes_to_path(&x))).is_ok());
   if !has_lock {
     return Ok(());
   }

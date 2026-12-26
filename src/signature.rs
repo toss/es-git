@@ -91,7 +91,6 @@ fn local_now() -> git2::Time {
   git2::Time::new(now.timestamp(), now.offset().local_minus_utc() / 60)
 }
 
-/// The identity configured for `repo` with the time of `local_now`.
 pub(crate) fn configured_signature(repo: &git2::Repository) -> Result<git2::Signature<'static>, git2::Error> {
   let configured = repo.signature()?;
   match (configured.name(), configured.email()) {
@@ -102,7 +101,7 @@ pub(crate) fn configured_signature(repo: &git2::Repository) -> Result<git2::Sign
 }
 
 /// `value` as an integer, or `None` when it has a fractional part, is not finite, or lies outside `range`.
-#[allow(
+#[expect(
   clippy::cast_possible_truncation,
   reason = "the value is an integer within range, which fits i64, before the cast"
 )]

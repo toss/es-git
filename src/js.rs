@@ -13,25 +13,6 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-pub type JsCallback<Args = ()> = Arc<ThreadsafeFunction<Args, (), Args, Status, false, true>>;
-
-pub trait JsCallbackExt<Args> {
-  fn invoke(&self, args: Args) -> Result<(), Error>;
-}
-
-impl<Args> JsCallbackExt<Args> for JsCallback<Args>
-where
-  Args: 'static + Send + JsValuesTupleIntoVec,
-{
-  fn invoke(&self, args: Args) -> Result<(), Error> {
-    let status = self.call(args, ThreadsafeFunctionCallMode::NonBlocking);
-    if status != Status::Ok {
-      return Err(Error::from_status(status));
-    }
-    Ok(())
-  }
-}
-
 /// How often a thread waiting on a callback checks whether its task was aborted, and whether the
 /// JavaScript environment has gone away, since a call queued during teardown never runs.
 const CALLBACK_ABORT_POLL: Duration = Duration::from_millis(100);
