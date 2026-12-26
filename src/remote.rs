@@ -5,6 +5,7 @@ use crate::util::{panic_message, reject_nul, reject_nul_in};
 use napi::bindgen_prelude::*;
 use napi::{JsValue, ValueType};
 use napi_derive::napi;
+use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -1065,16 +1066,6 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       let cb = cb.clone();
       self.certificate_check(move |cert, host| cb.check(cert, host));
     }
-    if let Some(cb) = &cbs.push_update_reference {
-      let (cb, errors) = (cb.clone(), errors.clone());
-      self.push_update_reference(move |refname, status| {
-        let args = (refname.to_string(), status.map(|x| x.to_string()));
-        match errors.run(&cb, args.into()) {
-          true => Ok(()),
-          false => Err(stop_with_callback_error()),
-        }
-      });
-    }
     if let Some(cb) = &cbs.push_transfer_progress {
       let (cb, errors) = (cb.clone(), errors.clone());
       self.push_transfer_progress(move |current, total, bytes| {
@@ -1178,7 +1169,25 @@ impl<'a> FetchOptions {
   }
 }
 
+#[napi(object, object_from_js = false, use_nullable = true)]
+/// What the remote did with one reference of a push.
+pub struct PushReferenceResult {
+  /// Name of the reference on the remote, such as `refs/heads/main`.
+  pub refname: String,
+  /// `null` if the remote updated the reference, otherwise the reason it gave for rejecting it, such as
+  /// `pre-receive hook declined`.
+  pub status: Option<String>,
+}
+
+#[napi(object, object_from_js = false)]
+/// Result of `Remote.push()`.
+pub struct PushResult {
+  /// One entry for each reference the remote reported on.
+  pub references: Vec<PushReferenceResult>,
+}
+
 #[napi(object, object_to_js = false)]
+#[derive(Default)]
 /// Options to control the behavior of a git push.
 pub struct PushOptions {
   /// Credential to authenticate with, or a function that returns one.
@@ -1216,6 +1225,11 @@ pub struct PushOptions {
   pub custom_headers: Option<Vec<String>>,
   /// Set "push options" to deliver to the remote.
   pub remote_options: Option<Vec<String>>,
+  /// If `true`, resolve even if the remote rejected some of the references, and leave checking the
+  /// `status` of each reference to the caller.
+  ///
+  /// Defaults to `false`.
+  pub allow_rejected: Option<bool>,
 }
 
 impl<'a> PushOptions {
@@ -1233,6 +1247,7 @@ impl<'a> PushOptions {
     &'a self,
     repo_path: &'a Path,
     errors: &CallbackError,
+    references: &'a RefCell<Vec<PushReferenceResult>>,
   ) -> Result<git2::PushOptions<'a>> {
     let mut push = git2::PushOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
@@ -1243,6 +1258,19 @@ impl<'a> PushOptions {
     if let Some(cbs) = &self.callbacks {
       callbacks.apply(cbs, errors);
     }
+    let on_reference = self.callbacks.as_ref().and_then(|x| x.push_update_reference.clone());
+    let errors = errors.clone();
+    callbacks.push_update_reference(move |refname, status| {
+      let (refname, status) = (refname.to_string(), status.map(|x| x.to_string()));
+      references.borrow_mut().push(PushReferenceResult {
+        refname: refname.clone(),
+        status: status.clone(),
+      });
+      match &on_reference {
+        Some(cb) if !errors.run(cb, (refname, status).into()) => Err(stop_with_callback_error()),
+        _ => Ok(()),
+      }
+    });
     push.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
       push.proxy_options(proxy.to_git2_proxy_options()?);
@@ -1339,40 +1367,41 @@ pub struct PushRemoteTask {
   remote: Reference<Remote>,
   repo_path: PathBuf,
   refspecs: Vec<String>,
-  options: Option<PushOptions>,
+  options: PushOptions,
 }
 
 unsafe impl Send for PushRemoteTask {}
 
 #[napi]
 impl Task for PushRemoteTask {
-  type Output = ();
-  type JsValue = ();
+  type Output = PushResult;
+  type JsValue = PushResult;
 
   fn compute(&mut self) -> Result<Self::Output> {
     let callback_error = CallbackError::default();
+    let references = RefCell::default();
     let mut push_options = self
       .options
-      .as_ref()
-      .map(|x| x.to_git2_push_options(&self.repo_path, &callback_error))
-      .transpose()?;
+      .to_git2_push_options(&self.repo_path, &callback_error, &references)?;
     let result = self
       .remote
-      .run(true, |remote| remote.push(&self.refspecs, push_options.as_mut()))
-      .map_err(|e| match &self.options {
-        Some(options) => options.restore_callback_failure(e),
-        None => e,
-      });
+      .run(true, |remote| remote.push(&self.refspecs, Some(&mut push_options)))
+      .map_err(|e| self.options.restore_callback_failure(e));
+    drop(push_options);
     callback_error.check(result)?;
-    Ok(())
+    let references = references.into_inner();
+    if self.options.allow_rejected != Some(true) {
+      ensure_none_rejected(&references)?;
+    }
+    Ok(PushResult { references })
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
     Err(crate::error::reject(env, err))
   }
 
-  fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    Ok(())
+  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    Ok(output)
   }
 }
 
@@ -1388,6 +1417,22 @@ pub(crate) fn configured_redirect(mut config: git2::Config) -> crate::Result<Rem
     Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(RemoteRedirect::Initial),
     Err(e) => Err(e.into()),
   }
+}
+
+fn ensure_none_rejected(references: &[PushReferenceResult]) -> Result<()> {
+  let rejected = references
+    .iter()
+    .filter_map(|x| x.status.as_ref().map(|status| format!("{} ({status})", x.refname)))
+    .collect::<Vec<_>>();
+  if rejected.is_empty() {
+    return Ok(());
+  }
+  Err(Error::from_reason(format!(
+    "the remote rejected {} of {} references: {}",
+    rejected.len(),
+    references.len(),
+    rejected.join(", ")
+  )))
 }
 
 pub struct PruneRemoteTask {
@@ -1428,8 +1473,28 @@ impl Task for PruneRemoteTask {
   }
 }
 
+#[napi(object, object_to_js = false)]
+#[derive(Default)]
+/// Options for `Remote.defaultBranch()`.
+///
+/// `customHeaders` and `followRedirects` of `FetchOptions` are not available, because git2 only takes them for a
+/// transfer.
+pub struct DefaultBranchOptions {
+  /// Credential to authenticate with, or a function that returns one. See `FetchOptions.credential`.
+  #[napi(
+    ts_type = "Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)"
+  )]
+  pub credential: Option<CredentialOption>,
+  /// Nothing is transferred, so only the callbacks about the connection, such as `certificateCheck`, are called.
+  pub callbacks: Option<RemoteCallbacks>,
+  /// Set the proxy options to use for the connection.
+  pub proxy: Option<ProxyOptions>,
+}
+
 pub struct GetRemoteDefaultBranchTask {
   remote: Reference<Remote>,
+  repo_path: PathBuf,
+  options: DefaultBranchOptions,
 }
 
 unsafe impl Send for GetRemoteDefaultBranchTask {}
@@ -1440,15 +1505,33 @@ impl Task for GetRemoteDefaultBranchTask {
   type JsValue = String;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let buf = self
+    let DefaultBranchOptions {
+      credential,
+      callbacks: user_callbacks,
+      proxy,
+    } = &self.options;
+    let callback_error = CallbackError::default();
+    let mut callbacks = git2::RemoteCallbacks::new();
+    if let Some(cred) = credential {
+      cred.validate()?;
+      cred.install(&mut callbacks, Some(&self.repo_path));
+    }
+    if let Some(cbs) = user_callbacks {
+      callbacks.apply(cbs, &callback_error);
+    }
+    let proxy = proxy.as_ref().map(ProxyOptions::to_git2_proxy_options).transpose()?;
+    let result = self
       .remote
       .run(false, |remote| {
-        remote.connect(git2::Direction::Fetch)?;
-        let buf = remote.default_branch()?;
-        remote.disconnect()?;
-        Ok(buf)
+        remote
+          .connect_auth(git2::Direction::Fetch, Some(callbacks), proxy)?
+          .default_branch()
       })
-      .map_err(crate::Error::from)?;
+      .map_err(|e| match user_callbacks {
+        Some(cbs) => cbs.restore_failure(e),
+        None => e,
+      });
+    let buf = callback_error.check(result)?;
     let branch = std::str::from_utf8(&buf).map_err(crate::Error::from)?.to_string();
     Ok(branch)
   }
@@ -1726,7 +1809,7 @@ impl Remote {
   ///     refspecs: string[],
   ///     options?: PushOptions | null | undefined,
   ///     signal?: AbortSignal | null | undefined,
-  ///   ): Promise<void>;
+  ///   ): Promise<PushResult>;
   /// }
   /// ```
   ///
@@ -1734,10 +1817,14 @@ impl Remote {
   /// @param {PushOptions} [options] - Options for push remote.
   /// @param {AbortSignal} [signal] Abort signal.
   ///
+  /// @returns What the remote did with each reference.
+  ///
   /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`
   /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
   /// `username` for `Username`),
-  /// even if the remote does not require authentication. Throws an error if the push fails.
+  /// even if the remote does not require authentication. Throws an error if the push fails, or if the remote
+  /// rejects any reference (for example in a hook) and `options.allowRejected` is not `true`. The other references
+  /// of that push may still have been updated.
   ///
   /// @example
   /// ```ts
@@ -1757,6 +1844,13 @@ impl Remote {
   ///   },
   /// });
   /// ```
+  ///
+  /// Find out which references the remote rejected.
+  ///
+  /// ```ts
+  /// const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });
+  /// const rejected = references.filter(({ status }) => status != null);
+  /// ```
   pub fn push(
     &self,
     env: Env,
@@ -1770,7 +1864,7 @@ impl Remote {
         repo_path: self.repo_path(env)?,
         remote: self_ref,
         refspecs,
-        options,
+        options: options.unwrap_or_default(),
       },
       signal,
     ))
@@ -1811,7 +1905,10 @@ impl Remote {
     ))
   }
 
-  #[napi(catch_unwind)]
+  #[napi(
+    ts_args_type = "options?: DefaultBranchOptions | undefined | null, signal?: AbortSignal | undefined | null",
+    catch_unwind
+  )]
   /// Get the remote’s default branch.
   ///
   /// The `fetch` operation from the remote is also performed.
@@ -1820,12 +1917,20 @@ impl Remote {
   /// @signature
   /// ```ts
   /// class Remote {
-  ///   defaultBranch(signal?: AbortSignal | null | undefined): Promise<string>;
+  ///   defaultBranch(
+  ///     options?: DefaultBranchOptions | null | undefined,
+  ///     signal?: AbortSignal | null | undefined,
+  ///   ): Promise<string>;
   /// }
   /// ```
   ///
+  /// @param {DefaultBranchOptions} [options] - Options for the connection to the remote. Unlike `fetch()`, it cannot set custom headers
+  /// or redirects.
   /// @param {AbortSignal} [signal] Abort signal.
   /// @returns Default branch name.
+  ///
+  /// @throws Throws an `InvalidArg` error if an `AbortSignal` is passed as `options`, or if `options.credential` is
+  /// missing a field required by its `type`. Throws an error if the connection fails.
   ///
   /// @example
   /// ```ts
@@ -1836,13 +1941,36 @@ impl Remote {
   ///
   /// const branch = await remote.defaultBranch();
   /// console.log(branch); // "refs/heads/main"
+  ///
+  /// // Ask a remote that requires authentication
+  /// await remote.defaultBranch({ credential: { type: 'Plain', password: '<personal access token>' } });
   /// ```
   pub fn default_branch(
     &self,
+    env: Env,
     self_ref: Reference<Remote>,
+    options: Option<Object>,
     signal: Option<AbortSignal>,
-  ) -> AsyncTask<GetRemoteDefaultBranchTask> {
-    AsyncTask::with_optional_signal(GetRemoteDefaultBranchTask { remote: self_ref }, signal)
+  ) -> Result<AsyncTask<GetRemoteDefaultBranchTask>> {
+    let options = match options {
+      // Every option is optional, so a signal passed here would otherwise be ignored without an error.
+      Some(x) if x.has_named_property("aborted")? => {
+        return Err(Error::new(
+          Status::InvalidArg,
+          "defaultBranch() takes options first; pass the AbortSignal as the second argument",
+        ));
+      }
+      Some(x) => unsafe { DefaultBranchOptions::from_napi_value(env.raw(), x.raw()) }?,
+      None => DefaultBranchOptions::default(),
+    };
+    Ok(AsyncTask::with_optional_signal(
+      GetRemoteDefaultBranchTask {
+        repo_path: self.repo_path(env)?,
+        remote: self_ref,
+        options,
+      },
+      signal,
+    ))
   }
 }
 

@@ -96,7 +96,7 @@ describe.skipIf(tls == null)('certificate check callback (needs openssl and git 
     expect(createHash('sha256').update(data).digest('hex')).toEqual(fingerprint);
   });
 
-  it('is called by fetch, push, clone and submodule clone', async () => {
+  it('is called by fetch, push, defaultBranch, clone and submodule clone', async () => {
     const { url } = await serveOverHttps();
     const certificateCheck = vi.fn(() => false);
     const rejected = /certificate check callback rejected/;
@@ -107,12 +107,13 @@ describe.skipIf(tls == null)('certificate check callback (needs openssl and git 
     await expect(remote.push(['refs/heads/main:refs/heads/main'], { callbacks: { certificateCheck } })).rejects.toThrow(
       rejected
     );
+    await expect(remote.defaultBranch({ callbacks: { certificateCheck } })).rejects.toThrow(rejected);
     await expect(
       cloneRepository(url, await makeTmpDir('clone'), { fetch: { callbacks: { certificateCheck } } })
     ).rejects.toThrow(rejected);
     const submodule = repo.submodule(url, 'sub', true);
     await expect(submodule.clone({ fetch: { callbacks: { certificateCheck } } })).rejects.toThrow(rejected);
 
-    expect(certificateCheck).toHaveBeenCalledTimes(4);
+    expect(certificateCheck).toHaveBeenCalledTimes(5);
   });
 });

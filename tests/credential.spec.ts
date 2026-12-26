@@ -306,6 +306,50 @@ describe.skipIf(!hasGitHttpBackend)('credential over authenticated HTTP', () => 
     expect(credential).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['a credential object', { type: 'Plain' as const, ...auth }],
+    ['a credential callback', async () => ({ type: 'Plain' as const, ...auth })],
+  ])('reads the default branch with %s', async (_, credential) => {
+    const { url } = await serveBareRepository();
+    const repo = await initRepository(await makeTmpDir('default-branch'));
+    const remote = repo.createRemote('origin', url);
+    await expect(remote.defaultBranch({ credential })).resolves.toEqual('refs/heads/main');
+  });
+
+  it('reports the references the remote rejects', async () => {
+    const { root, head, url } = await serveBareRepository();
+    const hook = path.join(root, 'repo.git', 'hooks', 'update');
+    await fs.mkdir(path.dirname(hook), { recursive: true });
+    await fs.writeFile(hook, '#!/bin/sh\n[ "$1" != refs/heads/protected ]\n', { mode: 0o755 });
+    const repo = await openRepository(await useFixture('commits'));
+    const remote = repo.createRemote('origin', url);
+    const refspecs = ['refs/heads/main:refs/heads/protected', 'refs/heads/main:refs/heads/topic'];
+    const credential = { type: 'Plain' as const, ...auth };
+
+    await expect(remote.push(refspecs, { credential })).rejects.toThrow(
+      'the remote rejected 1 of 2 references: refs/heads/protected (hook declined)'
+    );
+    const served = await openRepository(path.join(root, 'repo.git'));
+    expect(served.findReference('refs/heads/protected')).toBeNull();
+    expect(served.getReference('refs/heads/topic').target()).toEqual(head);
+    expect(repo.findReference('refs/remotes/origin/protected')).toBeNull();
+
+    const pushUpdateReference = vi.fn();
+    const result = await remote.push(refspecs, {
+      credential,
+      allowRejected: true,
+      callbacks: { pushUpdateReference },
+    });
+    expect(result.references).toHaveLength(2);
+    expect(result.references).toEqual(
+      expect.arrayContaining([
+        { refname: 'refs/heads/protected', status: 'hook declined' },
+        { refname: 'refs/heads/topic', status: null },
+      ])
+    );
+    expect(pushUpdateReference.mock.calls).toEqual(result.references.map(x => [x.refname, x.status]));
+  });
+
   it('pushes with a credential returned by the callback', async () => {
     const { root, url } = await serveBareRepository();
     const repo = await openRepository(await useFixture('commits'));
