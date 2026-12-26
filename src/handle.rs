@@ -460,12 +460,21 @@ impl<S> Positions<S> {
   }
 }
 
-/// Turns the result of a `get*` method into that of its `find*` twin: `None` for any failure except a closed
-/// repository or an object in use.
+/// Turns the result of a `get*` method into that of its `find*` twin: `None` if libgit2 reports that there is no
+/// such thing, and the same error for any other failure.
 pub(crate) fn find<T>(result: crate::Result<T>) -> crate::Result<Option<T>> {
   match result {
     Ok(value) => Ok(Some(value)),
-    Err(e @ (crate::Error::RepositoryClosed | crate::Error::InUse)) => Err(e),
-    Err(_) => Ok(None),
+    Err(crate::Error::Git2(e)) if e.code() == git2::ErrorCode::NotFound => Ok(None),
+    Err(e) => Err(e),
+  }
+}
+
+/// [`find`] for a lookup that is not by object ID. An object missing from the database is a failure there, although
+/// libgit2 reports `NotFound` for it too.
+pub(crate) fn find_through_objects<T>(result: crate::Result<T>) -> crate::Result<Option<T>> {
+  match result {
+    Err(crate::Error::Git2(e)) if e.class() == git2::ErrorClass::Odb => Err(e.into()),
+    result => find(result),
   }
 }

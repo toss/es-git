@@ -29,6 +29,16 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">Submodule | null</span>
     <br>
-    <p class="param-description">The submodule. Returns  <code>null</code>  if the submodule is not found.</p>
+    <p class="param-description">The submodule. Returns  <code>null</code>  if the submodule is not found, also when there is<br>a repository at the path that is not a submodule.</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getSubmodule</code>  for any other failure, such as a  <code>.gitmodules</code>  that cannot be parsed.</p>
   </li>
 </ul>

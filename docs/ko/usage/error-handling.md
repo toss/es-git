@@ -44,6 +44,21 @@ try {
 | `rawCode`    | `number`        | libgit2의 숫자 에러 코드(`git_error_code`)예요. 예: `-3`                |
 | `rawClass`   | `number`        | libgit2의 숫자 에러 클래스(`git_error_t`)예요. 예: `4`                  |
 
+## `find*`와 `get*`
+
+찾는 대상이 없으면 `find*` 메서드는 `null`을 반환하고, `get*` 메서드는 에러를 던져요. 이 에러의 `code`는 대부분
+`'NotFound'`예요. 올바르지 않은 이름이나 손상된 개체처럼 다른 이유로 실패하면 둘 다 같은 에러를 던져요.
+
+```ts
+repo.findReference('refs/heads/missing'); // null
+repo.getReference('refs/heads/missing'); // 에러, code는 'NotFound'
+repo.findReference('a b..c'); // 에러, code는 'InvalidSpec'
+```
+
+사용자가 입력한 값은 먼저 [`isValidOid()`](../reference/Oid/isValidOid.md)나
+[`isValidReferenceName()`](../reference/Reference/isValidReferenceName.md)으로 확인하세요. `isValidOid()`를 통과한 짧은
+ID도 4자보다 짧거나 여러 개체와 일치하면 `code`가 `'Ambiguous'`인 에러가 발생할 수 있어요.
+
 ## 에러 코드
 
 `GitErrorCode`는 libgit2의 `git_error_code`와 같아요.

@@ -363,7 +363,10 @@ export declare class Branch {
    * }
    * ```
    *
-   * @returns The reference supporting the remote tacking branch.
+   * @returns The reference supporting the remote tracking branch. Returns `null` if there is none:
+   * no upstream is configured, the upstream does not exist in this repository, the remote is
+   * configured as a URL, or this branch is itself a remote tracking branch.
+   * @throws Throws the same error as `getUpstream` for any other failure, such as an invalid upstream name.
    */
   findUpstream(): Branch | null
   /**
@@ -663,7 +666,7 @@ export declare class Commit {
  * the highest level; for `Repository.config()` that is usually the repository's own file.
  *
  * `get*` methods throw when the variable is missing or cannot be parsed. `find*` methods
- * return `null` in both cases.
+ * return `null` when it is missing, and throw when it cannot be parsed.
  *
  * Integers are JavaScript numbers, so `getI64`, `findI64` and `parseConfigI64` round
  * values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1). Use `getString` to read such a
@@ -736,7 +739,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of a boolean config variable.
+   * @returns The value of a boolean config variable. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getBool` for any other failure, such as a value that is not a boolean.
    */
   findBool(name: string): boolean | null
   /**
@@ -774,7 +778,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of an integer config variable.
+   * @returns The value of an integer config variable. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getI32` for any other failure, such as a value that is not a 32-bit integer.
    */
   findI32(name: string): number | null
   /**
@@ -814,7 +819,8 @@ export declare class Config {
    *
    * @param {string} name - The name of config entry.
    * @returns The value of an integer config variable. Rounded when beyond
-   * `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
+   * `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getI64` for any other failure, such as a value that is not an integer.
    */
   findI64(name: string): number | null
   /**
@@ -844,7 +850,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of a string config variable as a byte slice.
+   * @returns The value of a string config variable as a byte slice. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getBytes` for any other failure, such as an invalid name.
    */
   findBytes(name: string): Uint8Array | null
   /**
@@ -883,7 +890,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of a string config variable.
+   * @returns The value of a string config variable. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getString` for any other failure, such as a value that is not valid utf-8.
    */
   findString(name: string): string | null
   /**
@@ -939,6 +947,8 @@ export declare class Config {
    *
    * @param {string} name - The name of config entry.
    * @returns `ConfigEntry` object representing a certain entry owned by a `Config` instance.
+   * Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getEntry` for any other failure, such as a value that is not valid utf-8.
    */
   findEntry(name: string): ConfigEntry | null
   /**
@@ -3185,7 +3195,8 @@ export declare class Repository {
    *
    * @param {string} name - A branch name.
    * @param {BranchType} branchType - Branch type to lookup.
-   * @returns A found branch.
+   * @returns A found branch. Returns `null` if the branch does not exist.
+   * @throws Throws the same error as `getBranch` for any other failure, such as an invalid name.
    */
   findBranch(name: string, branchType: BranchType): Branch | null
   /**
@@ -3387,6 +3398,7 @@ export declare class Repository {
    * ```
    * @param {string} oid - Commit ID(SHA1) to lookup.
    * @returns Commit instance found by oid. Returns `null` if the commit does not exist.
+   * @throws Throws the same error as `getCommit` for any other failure, such as an invalid ID or a corrupt object.
    */
   findCommit(oid: string): Commit | null
   /**
@@ -3828,6 +3840,7 @@ export declare class Repository {
    * @param {string} one - One of the commits OID.
    * @param {string} two - The other commit OID.
    * @returns The OID of a merge base between 'one' and 'two'.
+   * @throws Throws a `NotFound` error if the commits have no common ancestor.
    */
   getMergeBase(one: string, two: string): string
   /**
@@ -3874,7 +3887,8 @@ export declare class Repository {
    * ```
    *
    * @param {string[]} oids - Oids of the commits.
-   * @returns The OID of a merge base considering all the commits.
+   * @returns The OID of a merge base between the first commit and a hypothetical merge of the others.
+   * @throws Throws a `NotFound` error if the first commit has no common ancestor with any of the others.
    */
   getMergeBaseMany(oids: Array<string>): string
   /**
@@ -3890,6 +3904,7 @@ export declare class Repository {
    *
    * @param {string[]} oids - Oids of the commits.
    * @returns The OID of a merge base considering all the commits.
+   * @throws Throws a `NotFound` error if the commits have no ancestor common to all of them.
    */
   getMergeBaseOctopus(oids: Array<string>): string
   /**
@@ -3905,11 +3920,14 @@ export declare class Repository {
    *
    * @param {string} one - One of the commits OID.
    * @param {string} two - The other commit OID.
-   * @returns Array in which to store the resulting OIDs.
+   * @returns OIDs of the merge bases. Empty if the commits have no common ancestor.
    */
   getMergeBases(one: string, two: string): Array<string>
   /**
    * Find all merge bases given a list of commits
+   *
+   * Given three or more commits, this compares the first one with a hypothetical merge of all the
+   * others, as `getMergeBaseMany` does. A merge base is then not always an ancestor of every commit.
    *
    * @category Repository/Methods
    * @signature
@@ -3920,7 +3938,7 @@ export declare class Repository {
    * ```
    *
    * @param {string[]} oids - Oids of the commits.
-   * @returns Array in which to store the resulting OIDs.
+   * @returns OIDs of the merge bases. Empty if the first commit has no common ancestor with any of the others.
    */
   getMergeBasesMany(oids: Array<string>): Array<string>
   /**
@@ -4145,6 +4163,8 @@ export declare class Repository {
    * @param {string} id - OID of the git object to read the note from.
    * @param {FindNoteOptions} [options] - Options for finding note.
    * @returns Instance of the note. If does not exists, returns `null`.
+   * @throws Throws the same error as `getNote` for any other failure, such as an invalid ID or `notesRef`,
+   * or an object of the note that is missing.
    */
   findNote(id: string, options?: FindNoteOptions | undefined | null): Note | null
   /**
@@ -4180,6 +4200,7 @@ export declare class Repository {
    *
    * @param {string} oid - Git object ID(SHA1) to lookup.
    * @returns Git object. Returns `null` if the object does not exist.
+   * @throws Throws the same error as `getObject` for any other failure, such as an invalid ID or a corrupt object.
    */
   findObject(oid: string): GitObject | null
   /**
@@ -4358,6 +4379,7 @@ export declare class Repository {
    *
    * @param {string} name - Reference name to lookup.
    * @returns Returns `null` if the reference does not exist.
+   * @throws Throws the same error as `getReference` for any other failure, such as an invalid name.
    *
    * @example
    *
@@ -4497,6 +4519,7 @@ export declare class Repository {
    * ```
    *
    * @returns Returns `null` if remote does not exist.
+   * @throws Throws the same error as `getRemote` for any other failure, such as an invalid name or refspec.
    */
   findRemote(name: string): Remote | null
   /**
@@ -5174,12 +5197,12 @@ export declare class Repository {
    *
    * This tries to get status for the filename that you give. If no files
    * match that name (in either the HEAD, index, or working directory), this
-   * returns NotFound.
+   * returns `null`.
    *
    * If the name matches multiple files (for example, if the path names a
    * directory or if running on a case- insensitive filesystem and yet the
-   * HEAD has two entries that both match the path), then this returns
-   * Ambiguous because it cannot give correct results.
+   * HEAD has two entries that both match the path), then this throws an
+   * `Ambiguous` error because it cannot give correct results.
    *
    * This does not do any sort of rename detection. Renames require a set of
    * targets and because of the path filtering, there is not enough
@@ -5197,6 +5220,8 @@ export declare class Repository {
    *
    * @param {string} path - A single file path.
    * @returns The `Status` of this single file. If the status file does not exists, returns `null`.
+   * @throws Throws the same error as `getStatusFile` for any other failure, such as a path that names
+   * a directory with files in it.
    */
   findStatusFile(path: string): Status | null
   /**
@@ -5314,7 +5339,9 @@ export declare class Repository {
    * ```
    *
    * @param {string} name - The name of or path to the submodule; trailing slashes okay.
-   * @returns The submodule. Returns `null` if the submodule is not found.
+   * @returns The submodule. Returns `null` if the submodule is not found, also when there is
+   * a repository at the path that is not a submodule.
+   * @throws Throws the same error as `getSubmodule` for any other failure, such as a `.gitmodules` that cannot be parsed.
    */
   findSubmodule(name: string): Submodule | null
   /**
@@ -5431,6 +5458,7 @@ export declare class Repository {
    *
    * @param {string} oid - Prefix hash.
    * @returns Returns `null` if tag does not exist.
+   * @throws Throws the same error as `getTag` for any other failure, such as an invalid ID or a corrupt object.
    */
   findTag(oid: string): Tag | null
   /**
@@ -5654,6 +5682,7 @@ export declare class Repository {
    *
    * @param {string} oid - ID(SHA1) to lookup.
    * @returns If it does not exist, returns `null`.
+   * @throws Throws the same error as `getTree` for any other failure, such as an invalid ID or a corrupt object.
    */
   findTree(oid: string): Tree | null
   /**
@@ -8505,7 +8534,7 @@ export type FileMode =  'Unreadable'|
  * function findGlobalConfigPath(): string | null;
  * ```
  *
- * @returns The path to the global configuration file.
+ * @returns The path to the global configuration file. Returns `null` if the file does not exist.
  */
 export declare function findGlobalConfigPath(): string | null
 
@@ -8524,7 +8553,7 @@ export interface FindNoteOptions {
  * function findSystemConfigPath(): string | null;
  * ```
  *
- * @returns The path to the system configuration file.
+ * @returns The path to the system configuration file. Returns `null` if the file does not exist.
  */
 export declare function findSystemConfigPath(): string | null
 
@@ -8540,7 +8569,7 @@ export declare function findSystemConfigPath(): string | null
  * function findXdgConfigPath(): string | null;
  * ```
  *
- * @returns The path to the XDG compatible configuration file.
+ * @returns The path to the XDG compatible configuration file. Returns `null` if the file does not exist.
  */
 export declare function findXdgConfigPath(): string | null
 

@@ -251,6 +251,7 @@ impl Repository {
   ///
   /// @param {string} oid - Prefix hash.
   /// @returns Returns `null` if tag does not exist.
+  /// @throws Throws the same error as `getTag` for any other failure, such as an invalid ID or a corrupt object.
   pub fn find_tag(&self, oid: String) -> crate::Result<Option<Tag>> {
     find(self.get_tag(oid))
   }

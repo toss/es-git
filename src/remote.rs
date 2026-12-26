@@ -2068,6 +2068,7 @@ impl Repository {
   /// ```
   ///
   /// @returns Returns `null` if remote does not exist.
+  /// @throws Throws the same error as `getRemote` for any other failure, such as an invalid name or refspec.
   pub fn find_remote(&self, name: String) -> crate::Result<Option<Remote>> {
     find(self.get_remote(name))
   }

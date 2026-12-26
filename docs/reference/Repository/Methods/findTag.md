@@ -29,3 +29,13 @@ class Repository {
     <p class="param-description">Returns  <code>null</code>  if tag does not exist.</p>
   </li>
 </ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getTag</code>  for any other failure, such as an invalid ID or a corrupt object.</p>
+  </li>
+</ul>

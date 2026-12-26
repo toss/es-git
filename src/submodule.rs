@@ -1594,9 +1594,15 @@ impl Repository {
   /// ```
   ///
   /// @param {string} name - The name of or path to the submodule; trailing slashes okay.
-  /// @returns The submodule. Returns `null` if the submodule is not found.
+  /// @returns The submodule. Returns `null` if the submodule is not found, also when there is
+  /// a repository at the path that is not a submodule.
+  /// @throws Throws the same error as `getSubmodule` for any other failure, such as a `.gitmodules` that cannot be parsed.
   pub fn find_submodule(&self, name: String) -> crate::Result<Option<Submodule>> {
-    find(self.get_submodule(name))
+    match self.get_submodule(name) {
+      // libgit2 found a repository at the path, but no submodule.
+      Err(crate::Error::Git2(e)) if e.code() == git2::ErrorCode::Exists => Ok(None),
+      result => find(result),
+    }
   }
 
   #[napi(catch_unwind)]

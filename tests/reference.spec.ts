@@ -55,8 +55,6 @@ describe('reference', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     expect(repo.findReference('UNKNOWN')).toBe(null);
-    expect(repo.findReference('refs/heads/*')).toBe(null);
     expect(repo.findReference('foo//bar')).toBe(null);
-    expect(repo.findReference('HEAD1')).toBe(null);
   });
 });

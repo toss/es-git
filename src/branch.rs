@@ -210,9 +210,23 @@ impl Branch {
   /// }
   /// ```
   ///
-  /// @returns The reference supporting the remote tacking branch.
+  /// @returns The reference supporting the remote tracking branch. Returns `null` if there is none:
+  /// no upstream is configured, the upstream does not exist in this repository, the remote is
+  /// configured as a URL, or this branch is itself a remote tracking branch.
+  /// @throws Throws the same error as `getUpstream` for any other failure, such as an invalid upstream name.
   pub fn find_upstream(&self) -> crate::Result<Option<Branch>> {
-    find(self.get_upstream())
+    if !self.inner.get()?.get().is_branch() {
+      return Ok(None);
+    }
+    match self.get_upstream() {
+      // `branch.<name>.remote` is a URL or a path, which has no remote tracking branches.
+      Err(crate::Error::Git2(e))
+        if e.code() == git2::ErrorCode::InvalidSpec && e.class() == git2::ErrorClass::Config =>
+      {
+        Ok(None)
+      }
+      result => find(result),
+    }
   }
 
   #[napi(catch_unwind)]
@@ -330,7 +344,8 @@ impl Repository {
   ///
   /// @param {string} name - A branch name.
   /// @param {BranchType} branchType - Branch type to lookup.
-  /// @returns A found branch.
+  /// @returns A found branch. Returns `null` if the branch does not exist.
+  /// @throws Throws the same error as `getBranch` for any other failure, such as an invalid name.
   pub fn find_branch(&self, name: String, branch_type: BranchType) -> crate::Result<Option<Branch>> {
     find(self.get_branch(name, branch_type))
   }

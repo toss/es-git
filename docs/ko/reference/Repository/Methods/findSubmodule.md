@@ -28,6 +28,16 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">Submodule | null</span>
     <br>
-    <p class="param-description">서브모듈. 서브모듈을 찾을 수 없는 경우 <code>null</code> 반환.</p>
+    <p class="param-description">서브모듈. 서브모듈을 찾을 수 없으면 <code>null</code>을 반환해요. 해당 경로에 서브모듈이 아닌 리포지토리가 있을 때도 마찬가지예요.</p>
+  </li>
+</ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">그 밖의 이유로 실패하면 <code>getSubmodule</code>과 같은 에러를 던져요. 예: 파싱할 수 없는 <code>.gitmodules</code></p>
   </li>
 </ul>

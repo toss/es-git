@@ -1,5 +1,5 @@
 use crate::commit::resolve_signature;
-use crate::handle::{find, Shared};
+use crate::handle::{find_through_objects, Shared};
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
@@ -298,8 +298,10 @@ impl Repository {
   /// @param {string} id - OID of the git object to read the note from.
   /// @param {FindNoteOptions} [options] - Options for finding note.
   /// @returns Instance of the note. If does not exists, returns `null`.
+  /// @throws Throws the same error as `getNote` for any other failure, such as an invalid ID or `notesRef`,
+  /// or an object of the note that is missing.
   pub fn find_note(&self, id: String, options: Option<FindNoteOptions>) -> crate::Result<Option<Note>> {
-    find(self.get_note(id, options))
+    find_through_objects(self.get_note(id, options))
   }
 
   #[napi(catch_unwind)]

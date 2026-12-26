@@ -16,6 +16,6 @@ function findSystemConfigPath(): string | null;
   <li class="param-li param-li-root">
     <span class="param-type">string | null</span>
     <br>
-    <p class="param-description">The path to the system configuration file.</p>
+    <p class="param-description">The path to the system configuration file. Returns  <code>null</code>  if the file does not exist.</p>
   </li>
 </ul>
