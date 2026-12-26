@@ -6,7 +6,7 @@
 ## 시그니처
 
 ```ts
-function hashObjectOid(objType: ObjectType, bytes: Buffer): string;
+function hashObjectOid(objType: ObjectType, bytes: Uint8Array): string;
 ```
 
 ### 파라미터
@@ -25,7 +25,7 @@ function hashObjectOid(objType: ObjectType, bytes: Buffer): string;
     </p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">bytes</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">Buffer</span>
+    <span class="param-name">bytes</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">Uint8Array</span>
     <br>
     <p class="param-description">해시할 데이터예요.</p>
   </li>

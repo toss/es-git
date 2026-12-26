@@ -432,10 +432,24 @@ pub struct GitError {
 /// }
 /// ```
 pub fn is_git_error(env: Env, value: Unknown) -> napi::Result<bool> {
-  match git_error_class(&env) {
-    Some(class) => value.instanceof(class?),
-    None => Ok(false),
+  let Some(class) = git_error_class(&env) else {
+    return Ok(false);
+  };
+  if !value.instanceof(class?)? {
+    return Ok(false);
   }
+  let error = Object::from_raw(env.raw(), value.raw());
+  for (field, field_type) in [
+    ("code", ValueType::String),
+    ("errorClass", ValueType::String),
+    ("rawCode", ValueType::Number),
+    ("rawClass", ValueType::Number),
+  ] {
+    if error.get_named_property::<Unknown>(field)?.get_type()? != field_type {
+      return Ok(false);
+    }
+  }
+  Ok(true)
 }
 
 // Only declares the shape for index.d.ts, like `GitError`.
@@ -476,8 +490,8 @@ pub struct PushRejectedError {
 ///   }
 /// }
 /// ```
-pub fn is_push_rejected_error(value: Unknown) -> napi::Result<bool> {
-  has_error_code(&value, &[PUSH_REJECTED_CODE])
+pub fn is_push_rejected_error(env: Env, value: Unknown) -> napi::Result<bool> {
+  is_error_with_list(&env, &value, &[PUSH_REJECTED_CODE], "references")
 }
 
 // Only declares the shape for index.d.ts, like `GitError`.
@@ -525,20 +539,23 @@ pub struct PullConflictError {
 ///   }
 /// }
 /// ```
-pub fn is_pull_conflict_error(value: Unknown) -> napi::Result<bool> {
-  has_error_code(&value, &PullConflictCode::ALL.map(PullConflictCode::as_str))
+pub fn is_pull_conflict_error(env: Env, value: Unknown) -> napi::Result<bool> {
+  let codes = PullConflictCode::ALL.map(PullConflictCode::as_str);
+  is_error_with_list(&env, &value, &codes, "conflicts")
 }
 
-fn has_error_code(value: &Unknown, codes: &[&str]) -> napi::Result<bool> {
+/// Whether `value` is an `Error` with one of `codes` and an array in the property `list`.
+fn is_error_with_list(env: &Env, value: &Unknown, codes: &[&str], list: &str) -> napi::Result<bool> {
   if !value.is_error()? {
     return Ok(false);
   }
-  let code = Object::from_raw(value.value().env, value.raw()).get_named_property::<Unknown>("code")?;
+  let error = Object::from_raw(env.raw(), value.raw());
+  let code = error.get_named_property::<Unknown>("code")?;
   if code.get_type()? != ValueType::String {
     return Ok(false);
   }
   let code = String::from_unknown(code)?;
-  Ok(codes.contains(&code.as_str()))
+  Ok(codes.contains(&code.as_str()) && error.get_named_property::<Unknown>(list)?.is_array()?)
 }
 
 const GIT_ERROR_CLASS_SOURCE: &str = r#"(() => {

@@ -7,6 +7,7 @@
 import {
   GitError,
   type GitErrorCode,
+  hashObjectOid,
   isGitError,
   isPullConflictError,
   isPushRejectedError,
@@ -93,6 +94,23 @@ async function main() {
   tree.walk('PreOrder', entry => (entry.type() === 'Tree' ? 'skip' : undefined));
   // @ts-expect-error unknown control value
   tree.walk('PreOrder', () => 'continue');
+
+  const remote = repo.getRemote('origin');
+  await remote.push([], {
+    callbacks: {
+      pushNegotiation: async () => {},
+      packProgress: stage => {
+        const isAdding: boolean = stage === 'AddingObjects';
+        console.log(isAdding);
+      },
+      // @ts-expect-error returned values are reserved
+      updateTips: () => true,
+    },
+  });
+
+  const bytes = new Uint8Array();
+  hashObjectOid('Blob', bytes);
+  repo.blameFile('file').buffer(bytes);
 
   const index = repo.index();
   index.addAll(['*'], { onMatch: legacyVisit });

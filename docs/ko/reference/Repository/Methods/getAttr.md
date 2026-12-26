@@ -10,7 +10,7 @@ class Repository {
     path: string,
     name: string,
     options?: AttrOptions | null | undefined
-  ): boolean | string | Buffer | null;
+  ): boolean | string | Uint8Array | null;
 ```
 
 
@@ -60,7 +60,7 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-type">null | string | boolean | Buffer&lt;ArrayBufferLike&gt;</span>
+    <span class="param-type">null | string | boolean | Uint8Array&lt;ArrayBufferLike&gt;</span>
     <br>
     <p class="param-description">속성 값의 출력</p>
   </li>

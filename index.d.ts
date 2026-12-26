@@ -159,7 +159,7 @@ export declare class Blame {
    * @signature
    * ```ts
    * class Blame {
-   *   buffer(buffer: Buffer): Blame;
+   *   buffer(buffer: Uint8Array): Blame;
    * }
    * ```
    *
@@ -169,10 +169,10 @@ export declare class Blame {
    * const bufferBlame = blame.buffer(buffer);
    * ```
    *
-   * @param {Buffer} buffer - Buffer containing file content to blame
+   * @param {Uint8Array} buffer - File content to blame
    * @returns A new Blame object for the buffer content
    */
-  buffer(buffer: Buffer): Blame
+  buffer(buffer: Uint8Array): Blame
   [Symbol.iterator](): BlameHunks
 }
 
@@ -3161,7 +3161,7 @@ export declare class Repository {
    *     path: string,
    *     name: string,
    *     options?: AttrOptions | null | undefined
-   *   ): boolean | string | Buffer | null;
+   *   ): boolean | string | Uint8Array | null;
    * ```
    *
    * @param {string} path - The path to check for attributes. Relative paths are interpreted relative to the repo root.
@@ -3170,7 +3170,7 @@ export declare class Repository {
    *
    * @returns Output of the value of the attribute.
    */
-  getAttr(path: string, name: string, options?: AttrOptions | undefined | null): boolean | string | Buffer | null
+  getAttr(path: string, name: string, options?: AttrOptions | undefined | null): boolean | string | Uint8Array | null
   /**
    * Creates a blame object for the file at the given path
    *
@@ -8481,6 +8481,11 @@ export interface FetchOptions {
    * threadpool work (such as `fs.promises`) when the pool may be exhausted by waiting operations.
    */
   credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
+  /**
+   * Functions called while the operation runs. It waits for a promise they return. If one throws or
+   * rejects, the operation stops and rejects with the same error, except for `certificateCheck`, whose
+   * error becomes the message of a `GitError`.
+   */
   callbacks?: RemoteCallbacks
   /** Set the proxy options to use for the fetch operation. */
   proxy?: ProxyOptions
@@ -8820,14 +8825,14 @@ export declare function hashFileOid(objType: ObjectType, path: string): string
  * @category Oid
  * @signature
  * ```ts
- * function hashObjectOid(objType: ObjectType, bytes: Buffer): string;
+ * function hashObjectOid(objType: ObjectType, bytes: Uint8Array): string;
  * ```
  *
  * @param {ObjectType} objType - Git object type.
- * @param {Buffer} bytes - Data to hashed.
+ * @param {Uint8Array} bytes - Data to hash.
  * @returns Hashed string.
  */
-export declare function hashObjectOid(objType: ObjectType, bytes: Buffer): string
+export declare function hashObjectOid(objType: ObjectType, bytes: Uint8Array): string
 
 export interface IndexAddAllOptions {
   /**
@@ -8921,7 +8926,7 @@ export interface IndexEntry {
    * [these git docs](https://github.com/git/git/blob/a08a83db2bf27f015bec9a435f6d73e223c21c5e/Documentation/technical/index-format.txt#L107-L124).
    * Note that libgit2 will take care of handling the prefix compression mentioned there.
    */
-  pathBytes: Buffer
+  pathBytes: Uint8Array
 }
 
 export interface IndexOnMatchCallbackArgs {
@@ -9515,8 +9520,8 @@ export declare function openRepositoryFromWorktree(worktree: Worktree): Reposito
  */
 export declare function openWorktreeFromRepository(repo: Repository): Worktree
 
-export type PackBuilderStage =  'adding_objects'|
-'deltafication';
+export type PackBuilderStage =  'AddingObjects'|
+'Deltafication';
 
 /**
  * Parse a string as a bool.
@@ -9701,6 +9706,11 @@ export interface PushOptions {
    * threadpool work (such as `fs.promises`) when the pool may be exhausted by waiting operations.
    */
   credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
+  /**
+   * Functions called while the operation runs. It waits for a promise they return. If one throws or
+   * rejects, the operation stops and rejects with the same error, except for `certificateCheck`, whose
+   * error becomes the message of a `GitError`.
+   */
   callbacks?: RemoteCallbacks
   /** Set the proxy options to use for the push operation. */
   proxy?: ProxyOptions
@@ -9916,27 +9926,43 @@ export interface Refspec {
  * Callbacks invoked during a fetch, push or clone. Each runs before the
  * operation's promise settles.
  *
- * If a callback throws, no further callback is called, the operation stops
- * and its promise rejects with the thrown error. A thrown value that is not an
+ * If a callback returns a promise, the operation waits for it. Other returned
+ * values are ignored, except from `certificateCheck`. They are reserved, so
+ * return nothing.
+ *
+ * If a callback other than `certificateCheck` throws or rejects, no further callback is called,
+ * the operation stops and its promise rejects with the same error. A value that is not an
  * `Error` is wrapped in one, with the value as its `cause`. libgit2 cannot be stopped
- * from `pushTransferProgress` or `packProgress`, so after a throw there the
+ * from `pushTransferProgress` or `packProgress`, so after an error there the
  * push may still complete before the promise rejects.
+ *
+ * Do not wait in a callback for the promise of its own operation: each then waits for the other.
+ * Other calls on the same `Remote` are fine. A waiting callback occupies a
+ * libuv threadpool thread, so do not make it wait for other threadpool work (such as
+ * `fs.promises`) when the pool may be exhausted by waiting operations.
+ *
+ * Aborting the signal ends the wait, and a promise that rejects after the abort does not replace the
+ * signal's `reason`. An error thrown without a promise still does. An abort does not apply where the
+ * operation can no longer be stopped: in
+ * `updateTips`, `pushUpdateReference`, and, during a push, `sidebandProgress` and every
+ * `pushTransferProgress` whose `current` equals `total`. A promise that never settles there can keep
+ * the operation waiting.
  */
 export interface RemoteCallbacks {
   /** Called with transfer progress during fetch. */
-  transferProgress?: (data: RemoteTransferProgress) => void
+  transferProgress?: (data: RemoteTransferProgress) => void | Promise<void>
   /**
    * Textual progress from the remote.
    *
    * Text sent over the progress side-band will be passed to this function
    * (this is the 'counting objects' output).
    */
-  sidebandProgress?: (data: Uint8Array) => void
+  sidebandProgress?: (data: Uint8Array) => void | Promise<void>
   /**
    * Each time a reference is updated locally, the callback will be called
    * with information about it.
    */
-  updateTips?: (refname: string, oldId: string, newId: string) => void
+  updateTips?: (refname: string, oldId: string, newId: string) => void | Promise<void>
   /**
    * Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.
    *
@@ -9960,23 +9986,23 @@ export interface RemoteCallbacks {
    * second is a status message sent by the server. If the status is not `null`
    * then the push was rejected.
    */
-  pushUpdateReference?: (refname: string, status: string | null) => void
+  pushUpdateReference?: (refname: string, status: string | null) => void | Promise<void>
   /** The callback through which progress of push transfer is monitored */
-  pushTransferProgress?: (current: number, total: number, bytes: number) => void
+  pushTransferProgress?: (current: number, total: number, bytes: number) => void | Promise<void>
   /**
    * Function to call with progress information during pack building.
    *
    * Be aware that this is called inline with pack building operations,
    * so performance may be affected.
    */
-  packProgress?: (stage: PackBuilderStage, current: number, total: number) => void
+  packProgress?: (stage: PackBuilderStage, current: number, total: number) => void | Promise<void>
   /**
-   * The callback is called once between the negotiation step and the upload.
+   * Called once after connecting, before any reference or object is sent. Throw or reject to prevent the push.
    *
    * The argument to the callback is a slice containing the updates which
    * will be sent as commands to the destination.
    */
-  pushNegotiation?: (update: PushUpdate[]) => void
+  pushNegotiation?: (update: PushUpdate[]) => void | Promise<void>
 }
 
 /**

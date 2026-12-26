@@ -54,6 +54,7 @@ pub struct IndexEntry {
   /// not always. For more information on the path storage format, see
   /// [these git docs](https://github.com/git/git/blob/a08a83db2bf27f015bec9a435f6d73e223c21c5e/Documentation/technical/index-format.txt#L107-L124).
   /// Note that libgit2 will take care of handling the prefix compression mentioned there.
+  #[napi(ts_type = "Uint8Array")]
   pub path_bytes: Buffer,
 }
 

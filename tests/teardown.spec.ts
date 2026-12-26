@@ -14,6 +14,7 @@ describe('teardown during a remote operation', () => {
     'exitWhileCredentialIsPending',
     'terminateWorkerWhileCredentialIsPending',
     'exitInsideProgressCallback',
+    'terminateWorkerWhileProgressPromiseIsPending',
   ])('%s does not deadlock', async name => {
     const source = await useFixture('commits');
     const dest = await makeTmpDir('teardown');

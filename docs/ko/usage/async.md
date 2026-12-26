@@ -67,6 +67,7 @@ const repo = await cloneRepository('https://github.com/toss/es-git', '/path/to/c
 
 - 이미 중단된 시그널을 넘겼거나 아직 스레드를 기다리는 호출은 아무 일도 하지 않아요.
 - 실행 중인 `cloneRepository()`, `fetch()`, `push()`, `pull()`, `Submodule.update()`, `Submodule.clone()`은 서버에서 다음 메시지를 받거나 다음 단계로 넘어갈 때 멈춰요. 콜백을 넘기지 않아도 돼요.
+- 이 호출들이 콜백이 반환한 프로미스를 기다리는 중이라면, 중단했을 때 더 기다리지 않아요. [몇 가지 예외](./remote.md#진행-상황-확인하기)가 있어요.
 - `defaultBranch()`는 넘긴 콜백의 답을 기다리는 동안에만 멈춰요.
 - 나머지 호출은 짧아서, 시작하면 끝까지 실행돼요.
 

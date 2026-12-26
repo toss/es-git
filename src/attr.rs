@@ -58,7 +58,7 @@ impl From<AttrOptions> for git2::AttrCheckFlags {
 
 #[napi]
 impl Repository {
-  #[napi(ts_return_type = "boolean | string | Buffer | null", catch_unwind)]
+  #[napi(ts_return_type = "boolean | string | Uint8Array | null", catch_unwind)]
   /// Get the value of a git attribute for a path.
   ///
   /// @category Repository/Methods
@@ -69,7 +69,7 @@ impl Repository {
   ///     path: string,
   ///     name: string,
   ///     options?: AttrOptions | null | undefined
-  ///   ): boolean | string | Buffer | null;
+  ///   ): boolean | string | Uint8Array | null;
   /// ```
   ///
   /// @param {string} path - The path to check for attributes. Relative paths are interpreted relative to the repo root.

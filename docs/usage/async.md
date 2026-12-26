@@ -67,6 +67,7 @@ const repo = await cloneRepository('https://github.com/toss/es-git', '/path/to/c
 
 - A call whose signal is already aborted, or that is still waiting for a thread, does nothing.
 - A running `cloneRepository()`, `fetch()`, `push()`, `pull()`, `Submodule.update()` or `Submodule.clone()` stops at the next message from the server or the next step of its own work. This needs no callback.
+- While one of these waits for a promise that your callback returned, an abort ends the wait, [with a few exceptions](./remote.md#following-the-progress).
 - `defaultBranch()` stops only while it waits for one of your callbacks.
 - The other calls are short, and run to their end once started.
 
