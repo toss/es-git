@@ -45,6 +45,7 @@ describe('lifetime', () => {
     'repositoryIndex',
     'repositoryConfig',
     'reflogWrite',
+    'submoduleOverlap',
   ])('values from %s stay valid after their native owner is freed or changed', async name => {
     const result = await runProbe(name);
     expect(result.total).toBeGreaterThan(0);

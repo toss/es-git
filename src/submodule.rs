@@ -1,7 +1,7 @@
 use crate::abort::{AbortSignal, AsyncTask};
 use crate::checkout::CheckoutOptions;
 use crate::remote::{configured_redirect, restore_fetch_callback_failure, CallbackError, FetchOptions};
-use crate::repository::Repository;
+use crate::repository::{Repository, RepositoryLocation};
 use crate::util;
 use crate::util::bitflags_contain;
 use git2::build::CheckoutBuilder;
@@ -9,7 +9,7 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::collections::HashSet;
 use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 #[napi(string_enum)]
 /// Submodule ignore values
@@ -186,12 +186,76 @@ pub struct Submodule {
   pub(crate) inner: SharedReference<Repository, git2::Submodule<'static>>,
 }
 
-pub struct SubmoduleInitTask {
-  inner: SharedReference<Repository, git2::Submodule<'static>>,
-  overwrite: bool,
+fn find_index_entry(index: &git2::Index, path: &Path) -> Option<git2::IndexEntry> {
+  // git2 panics on a path that no index entry can have, such as `./child`.
+  let is_relative = matches!(path.components().next(), Some(Component::Normal(_)));
+  is_relative.then(|| index.get_path(path, 0)).flatten()
 }
 
-unsafe impl Send for SubmoduleInitTask {}
+/// The submodule an async task works on, through its own handle to the parent repository.
+struct SubmoduleTarget {
+  /// Only for the JavaScript thread, once the task settles.
+  submodule: SharedReference<Repository, git2::Submodule<'static>>,
+  parent: RepositoryLocation,
+  name: String,
+  path: PathBuf,
+  /// Mode and id of the submodule's entry in the index of the parent repository, if it has one.
+  index_entry: Option<(u32, git2::Oid)>,
+}
+
+// SAFETY: `submodule` is only touched on the JavaScript thread: when the task is created, settles and is dropped.
+unsafe impl Send for SubmoduleTarget {}
+
+impl SubmoduleTarget {
+  fn run<T>(&self, f: impl FnOnce(&git2::Repository, &mut git2::Submodule<'_>) -> Result<T>) -> Result<T> {
+    let repo = self.parent.open().map_err(crate::Error::from)?;
+    self.copy_index_entry(&repo).map_err(crate::Error::from)?;
+    let mut submodule = repo.find_submodule(&self.name).map_err(crate::Error::from)?;
+    f(&repo, &mut submodule)
+  }
+
+  /// The index of the parent repository may have changes that were never written to disk.
+  fn copy_index_entry(&self, repo: &git2::Repository) -> std::result::Result<(), git2::Error> {
+    let mut index = repo.index()?;
+    let Some((mode, id)) = self.index_entry else {
+      return match find_index_entry(&index, &self.path) {
+        Some(_) => index.remove(&self.path, 0),
+        None => Ok(()),
+      };
+    };
+    index.add(&git2::IndexEntry {
+      ctime: git2::IndexTime::new(0, 0),
+      mtime: git2::IndexTime::new(0, 0),
+      dev: 0,
+      ino: 0,
+      mode,
+      uid: 0,
+      gid: 0,
+      file_size: 0,
+      id,
+      flags: 0,
+      flags_extended: 0,
+      path: self.path.as_os_str().as_encoded_bytes().to_vec(),
+    })
+  }
+
+  fn reload(&mut self) -> Result<()> {
+    Ok(self.submodule.reload(true).map_err(crate::Error::from)?)
+  }
+
+  /// A failed task may have changed something too.
+  fn reject<T>(&mut self, env: Env, mut err: Error) -> Result<T> {
+    if let Err(reload) = self.reload() {
+      err.reason = format!("{}; the submodule could not be re-read: {}", err.reason, reload.reason);
+    }
+    Err(crate::error::reject(env, err))
+  }
+}
+
+pub struct SubmoduleInitTask {
+  target: SubmoduleTarget,
+  overwrite: bool,
+}
 
 #[napi]
 impl Task for SubmoduleInitTask {
@@ -199,81 +263,80 @@ impl Task for SubmoduleInitTask {
   type JsValue = ();
 
   fn compute(&mut self) -> Result<Self::Output> {
-    self.inner.init(self.overwrite).map_err(crate::Error::from)?;
-    Ok(())
+    self
+      .target
+      .run(|_, submodule| Ok(submodule.init(self.overwrite).map_err(crate::Error::from)?))
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
-    Err(crate::error::reject(env, err))
+    self.target.reject(env, err)
   }
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    Ok(())
+    self.target.reload()
   }
 }
 
 pub struct SubmoduleRepoInitTask {
-  inner: SharedReference<Repository, git2::Submodule<'static>>,
+  target: SubmoduleTarget,
   use_gitlink: bool,
 }
 
-unsafe impl Send for SubmoduleRepoInitTask {}
-
 #[napi]
 impl Task for SubmoduleRepoInitTask {
-  type Output = Repository;
+  type Output = git2::Repository;
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let repo = self.inner.repo_init(self.use_gitlink).map_err(crate::Error::from)?;
-    Ok(Repository {
-      inner: repo,
-      from_env: false,
-    })
+    self
+      .target
+      .run(|_, submodule| Ok(submodule.repo_init(self.use_gitlink).map_err(crate::Error::from)?))
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
-    Err(crate::error::reject(env, err))
+    self.target.reject(env, err)
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    Ok(output)
+    self.target.reload()?;
+    Ok(Repository {
+      inner: output,
+      from_env: false,
+    })
   }
 }
 
 pub struct SubmoduleOpenTask {
-  pub(crate) inner: SharedReference<Repository, git2::Submodule<'static>>,
+  target: SubmoduleTarget,
 }
-
-unsafe impl Send for SubmoduleOpenTask {}
 
 #[napi]
 impl Task for SubmoduleOpenTask {
-  type Output = Repository;
+  type Output = git2::Repository;
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let repo = self.inner.open().map_err(crate::Error::from)?;
-    Ok(Repository {
-      inner: repo,
-      from_env: false,
-    })
+    self
+      .target
+      .run(|_, submodule| Ok(submodule.open().map_err(crate::Error::from)?))
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
-    Err(crate::error::reject(env, err))
+    self.target.reject(env, err)
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    Ok(output)
+    self.target.reload()?;
+    Ok(Repository {
+      inner: output,
+      from_env: false,
+    })
   }
 }
 
 pub struct SubmoduleSyncTask {
-  inner: SharedReference<Repository, git2::Submodule<'static>>,
+  target: SubmoduleTarget,
 }
-
-unsafe impl Send for SubmoduleSyncTask {}
 
 #[napi]
 impl Task for SubmoduleSyncTask {
@@ -281,25 +344,24 @@ impl Task for SubmoduleSyncTask {
   type JsValue = ();
 
   fn compute(&mut self) -> Result<Self::Output> {
-    self.inner.sync().map_err(crate::Error::from)?;
-    Ok(())
+    self
+      .target
+      .run(|_, submodule| Ok(submodule.sync().map_err(crate::Error::from)?))
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
-    Err(crate::error::reject(env, err))
+    self.target.reject(env, err)
   }
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    Ok(())
+    self.target.reload()
   }
 }
 
 pub struct SubmoduleReloadTask {
-  inner: SharedReference<Repository, git2::Submodule<'static>>,
+  target: SubmoduleTarget,
   force: bool,
 }
-
-unsafe impl Send for SubmoduleReloadTask {}
 
 #[napi]
 impl Task for SubmoduleReloadTask {
@@ -307,16 +369,17 @@ impl Task for SubmoduleReloadTask {
   type JsValue = ();
 
   fn compute(&mut self) -> Result<Self::Output> {
-    self.inner.reload(self.force).map_err(crate::Error::from)?;
-    Ok(())
+    self
+      .target
+      .run(|_, submodule| Ok(submodule.reload(self.force).map_err(crate::Error::from)?))
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
-    Err(crate::error::reject(env, err))
+    self.target.reject(env, err)
   }
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    Ok(())
+    self.target.reload()
   }
 }
 
@@ -909,13 +972,10 @@ fn clone_submodule(
 }
 
 pub struct SubmoduleUpdateTask {
-  repo: Reference<Repository>,
-  inner: SharedReference<Repository, git2::Submodule<'static>>,
+  target: SubmoduleTarget,
   init: bool,
   options: Option<SubmoduleUpdateOptions>,
 }
-
-unsafe impl Send for SubmoduleUpdateTask {}
 
 #[napi]
 impl Task for SubmoduleUpdateTask {
@@ -923,41 +983,61 @@ impl Task for SubmoduleUpdateTask {
   type JsValue = ();
 
   fn compute(&mut self) -> Result<Self::Output> {
-    update_submodule(&self.repo.inner, &mut self.inner, self.init, self.options.as_ref())
+    self
+      .target
+      .run(|repo, submodule| update_submodule(repo, submodule, self.init, self.options.as_ref()))
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
-    Err(crate::error::reject(env, err))
+    self.target.reject(env, err)
   }
 
   fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    Ok(())
+    self.target.reload()
   }
 }
 
 pub struct SubmoduleCloneTask {
-  inner: SharedReference<Repository, git2::Submodule<'static>>,
+  target: SubmoduleTarget,
   options: Option<SubmoduleUpdateOptions>,
 }
 
-unsafe impl Send for SubmoduleCloneTask {}
-
 #[napi]
 impl Task for SubmoduleCloneTask {
-  type Output = Repository;
+  type Output = git2::Repository;
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let inner = clone_submodule(&self.inner, self.options.as_ref())?;
-    Ok(Repository { inner, from_env: false })
+    self
+      .target
+      .run(|_, submodule| clone_submodule(submodule, self.options.as_ref()))
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
-    Err(crate::error::reject(env, err))
+    self.target.reject(env, err)
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    Ok(output)
+    self.target.reload()?;
+    Ok(Repository {
+      inner: output,
+      from_env: false,
+    })
+  }
+}
+
+impl Submodule {
+  fn target(&self, env: Env) -> crate::Result<SubmoduleTarget> {
+    let parent = self.inner.clone_owner(env)?;
+    let path = self.inner.path().to_path_buf();
+    let index_entry = find_index_entry(&parent.inner.index()?, &path).map(|x| (x.mode, x.id));
+    Ok(SubmoduleTarget {
+      submodule: self.inner.clone(env)?,
+      parent: RepositoryLocation::of(&parent.inner, parent.from_env),
+      name: std::str::from_utf8(self.inner.name_bytes())?.to_string(),
+      path,
+      index_entry,
+    })
   }
 }
 
@@ -1153,10 +1233,10 @@ impl Submodule {
     overwrite: Option<bool>,
     signal: Option<AbortSignal>,
   ) -> crate::Result<AsyncTask<SubmoduleInitTask>> {
-    let inner = self.inner.clone(env)?;
+    let target = self.target(env)?;
     Ok(AsyncTask::with_optional_signal(
       SubmoduleInitTask {
-        inner,
+        target,
         overwrite: overwrite.unwrap_or_default(),
       },
       signal,
@@ -1191,10 +1271,10 @@ impl Submodule {
     use_gitlink: Option<bool>,
     signal: Option<AbortSignal>,
   ) -> crate::Result<AsyncTask<SubmoduleRepoInitTask>> {
-    let inner = self.inner.clone(env)?;
+    let target = self.target(env)?;
     Ok(AsyncTask::with_optional_signal(
       SubmoduleRepoInitTask {
-        inner,
+        target,
         use_gitlink: use_gitlink.unwrap_or_default(),
       },
       signal,
@@ -1218,8 +1298,8 @@ impl Submodule {
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
   /// @returns The repository.
   pub fn open(&self, env: Env, signal: Option<AbortSignal>) -> crate::Result<AsyncTask<SubmoduleOpenTask>> {
-    let inner = self.inner.clone(env)?;
-    Ok(AsyncTask::with_optional_signal(SubmoduleOpenTask { inner }, signal))
+    let target = self.target(env)?;
+    Ok(AsyncTask::with_optional_signal(SubmoduleOpenTask { target }, signal))
   }
 
   #[napi(catch_unwind)]
@@ -1248,10 +1328,10 @@ impl Submodule {
     force: Option<bool>,
     signal: Option<AbortSignal>,
   ) -> crate::Result<AsyncTask<SubmoduleReloadTask>> {
-    let inner = self.inner.clone(env)?;
+    let target = self.target(env)?;
     Ok(AsyncTask::with_optional_signal(
       SubmoduleReloadTask {
-        inner,
+        target,
         force: force.unwrap_or_default(),
       },
       signal,
@@ -1276,8 +1356,8 @@ impl Submodule {
   ///
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
   pub fn sync(&self, env: Env, signal: Option<AbortSignal>) -> crate::Result<AsyncTask<SubmoduleSyncTask>> {
-    let inner = self.inner.clone(env)?;
-    Ok(AsyncTask::with_optional_signal(SubmoduleSyncTask { inner }, signal))
+    let target = self.target(env)?;
+    Ok(AsyncTask::with_optional_signal(SubmoduleSyncTask { target }, signal))
   }
 
   #[napi(catch_unwind)]
@@ -1356,11 +1436,10 @@ impl Submodule {
     options: Option<SubmoduleUpdateOptions>,
     signal: Option<AbortSignal>,
   ) -> crate::Result<AsyncTask<SubmoduleUpdateTask>> {
-    let inner = self.inner.clone(env)?;
+    let target = self.target(env)?;
     Ok(AsyncTask::with_optional_signal(
       SubmoduleUpdateTask {
-        repo: self.inner.clone_owner(env)?,
-        inner,
+        target,
         init: init.unwrap_or_default(),
         options,
       },
@@ -1400,9 +1479,9 @@ impl Submodule {
     options: Option<SubmoduleUpdateOptions>,
     signal: Option<AbortSignal>,
   ) -> crate::Result<AsyncTask<SubmoduleCloneTask>> {
-    let inner = self.inner.clone(env)?;
+    let target = self.target(env)?;
     Ok(AsyncTask::with_optional_signal(
-      SubmoduleCloneTask { inner, options },
+      SubmoduleCloneTask { target, options },
       signal,
     ))
   }

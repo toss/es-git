@@ -50,6 +50,21 @@ function commitMany(repo, treeId, parentId) {
 // Each case returns [expected, read] pairs. A read closure captures only the yielded item,
 // so the owner becomes unreachable once the case returns.
 const CASES = {
+  /** Overlapping async methods of one submodule, whose name differs from its path, and reads meanwhile. */
+  async submoduleOverlap(dir) {
+    const parent = await initRepository(dir);
+    fs.writeFileSync(path.join(dir, '.gitmodules'), '[submodule "name"]\n\tpath = some/path\n\turl = ./lib\n');
+    const submodule = parent.getSubmodule('name');
+    const reads = [];
+    for (let i = 0; i < 1000; i++) {
+      const reloads = Array.from({ length: 4 }, () => submodule.reload(true));
+      const read = submodule.path();
+      reads.push(['some/path', () => read]);
+      await Promise.all(reloads);
+    }
+    return reads;
+  },
+
   async diffDeltas(dir) {
     const { repo } = await createRepository(dir);
     modifyAll(dir);

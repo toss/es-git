@@ -445,6 +445,28 @@ describe('submodule', () => {
       expect((await parent.getSubmodule('child').open()).head().target()).toBe(unreachable);
     });
 
+    it('rejects an update after the submodule was removed from an index that is not written yet', async () => {
+      const { childPath, tip } = await createSource();
+      const parent = await createParent(pathToFileURL(childPath).toString(), tip);
+      const submodule = parent.getSubmodule('child');
+      parent.index().removePath('child');
+
+      await expect(submodule.update(true)).rejects.toThrow();
+      expect(submodule.workdirId()).toBeNull();
+    });
+
+    it('shows the state of the working directory after a rejected call', async () => {
+      const { childPath, tip } = await createSource();
+      const parent = await createParent(pathToFileURL(childPath).toString(), tip);
+      const submodule = parent.getSubmodule('child');
+      await submodule.update(true);
+      expect(submodule.workdirId()).toBe(tip);
+      await fs.rm(path.join(parent.workdir()!, 'child'), { recursive: true });
+
+      await expect(submodule.open()).rejects.toThrow();
+      expect(submodule.workdirId()).toBeNull();
+    });
+
     it('creates the directory of a submodule if it is missing', async () => {
       const { childPath, tip } = await createSource();
       const parent = await createParent(pathToFileURL(childPath).toString(), tip);
@@ -478,6 +500,18 @@ describe('submodule', () => {
       code: 'InvalidArg',
       message: 'credential.password is required for Plain credentials',
     });
+  });
+
+  it('works on a submodule whose path starts with a dot', async () => {
+    const parent = await initRepository(await makeTmpDir('submodule-dot'));
+    await fs.writeFile(
+      path.join(parent.workdir()!, '.gitmodules'),
+      '[submodule "name"]\n\tpath = ./child\n\turl = ./lib\n'
+    );
+
+    await parent.getSubmodule('name').init();
+
+    expect(parent.config().getString('submodule.name.url')).toMatch(/lib$/);
   });
 
   it('repo init submodule', async () => {
