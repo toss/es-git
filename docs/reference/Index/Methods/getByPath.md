@@ -102,3 +102,13 @@ class Index {
     </ul>
   </li>
 </ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws an  <code>InvalidTime</code>  error if a time of the entry cannot be represented as a  <code>Date</code> .</p>
+  </li>
+</ul>

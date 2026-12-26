@@ -38,6 +38,23 @@ const [paths] = await once(worker, 'message');
 
 Calls that return a promise do their work on Node.js's thread pool, which `fs` and `dns.lookup()` also use. It has 4 threads unless you set [`UV_THREADPOOL_SIZE`](https://nodejs.org/api/cli.html#uv_threadpool_sizesize), so further calls wait until a thread is free.
 
+## Options and the Signal
+
+Every function that returns a promise takes its options object second to last and an `AbortSignal` last. To pass a signal without options, put `null` in their place. `Submodule.open()` and `Submodule.sync()` have no options yet, so they accept only `null` or `undefined` there.
+
+```ts
+await remote.fetch(['main'], { fetch: { depth: 1 } }, signal);
+await submodule.update({ init: true }, signal);
+await submodule.sync(null, signal);
+```
+
+These mistakes throw an `InvalidArg` error at once, before a promise is returned:
+
+- A signal in place of the options, or options in place of the signal.
+- A `signal` key anywhere in the options, as in the web `fetch()`. The signal is always its own argument.
+- A boolean or another value that is not an object in place of the options.
+- An option at the wrong level, such as `credential` next to `fetch` instead of inside it, or `credential` inside `callbacks`. The message shows where it goes.
+
 ## Cancelling with an AbortSignal
 
 Every function that returns a promise takes an `AbortSignal` as its last argument. When you abort it, the promise rejects with the signal's `reason`, which is an error named `AbortError`, or `TimeoutError` with `AbortSignal.timeout()`, unless you pass your own. You can pass the same signal to several calls.

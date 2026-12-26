@@ -9,7 +9,6 @@
 ```ts
 class Submodule {
   update(
-    init?: boolean | null | undefined,
     options?: SubmoduleUpdateOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
   ): Promise<void>;
@@ -19,11 +18,6 @@ class Submodule {
 ### 파라미터
 
 <ul class="param-ul">
-  <li class="param-li param-li-root">
-    <span class="param-name">init</span><span class="param-type">null | boolean</span>
-    <br>
-    <p class="param-description">서브모듈이 아직 초기화되지 않았으면 먼저 초기화해야 하는지 여부</p>
-  </li>
   <li class="param-li param-li-root">
     <span class="param-name">options</span><span class="param-type">null | SubmoduleUpdateOptions</span>
     <br>
@@ -269,6 +263,11 @@ class Submodule {
             <p class="param-description"><code>git fetch --unshallow</code>처럼 얕은 리포지토리에 없는 히스토리를 가져와요. 원격 리포지토리도 얕은 리포지토리라면 원격에 있는 만큼만 가져와요.  이미 열려 있는 <code>Repository</code>에서는 여전히 잘린 히스토리가 보일 수 있어요. 추가된 커밋을 읽으려면 <code>openRepository()</code>로 다시 여세요.  <code>true</code>이면 <code>depth</code>는 무시돼요.</p>
           </li>
         </ul>
+      </li>
+      <li class="param-li">
+        <span class="param-name">init</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">서브모듈이 아직 초기화되지 않았으면 <code>init()</code>처럼 먼저 초기화해요. <code>clone()</code>에서는 무시해요. 기본값은 <code>false</code>예요.</p>
       </li>
     </ul>
   </li>

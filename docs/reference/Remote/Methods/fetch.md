@@ -15,7 +15,7 @@ class Remote {
     refspecs: string[],
     options?: FetchRemoteOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
-  ): Promise<void>;
+  ): Promise<FetchResult>;
 }
 ```
 
@@ -154,13 +154,23 @@ class Remote {
   </li>
 </ul>
 
+### Returns
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Promise&lt;FetchResult&gt;</span>
+    <br>
+    <p class="param-description">The local references the fetch created, moved or deleted, including tags.  <code>references</code>  is empty if<br>nothing changed, or if the fetch only wrote  <code>FETCH_HEAD</code> . References whose name is not valid UTF-8 are left out.</p>
+  </li>
+</ul>
+
 ### Errors
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.fetch.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the fetch fails.</p>
+    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.fetch.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the fetch fails. With an<br> <code>updateTips</code>  callback, that includes a change of a reference whose name is not valid UTF-8. References updated before<br>the error stay updated.</p>
   </li>
 </ul>
 
@@ -177,6 +187,14 @@ await remote.fetch(['main']);
 
 // Providing an empty array fetches data using the default Refspec configured for the remote
 await remote.fetch([]);
+```
+
+Find out what the fetch changed.
+
+```ts
+const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+const created = references.filter(({ oldId }) => oldId == null);
+const deleted = references.filter(({ newId }) => newId == null);
 ```
 
 Pick a credential when the remote asks for one.

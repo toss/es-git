@@ -1,5 +1,5 @@
 use crate::handle::{find, Shared};
-use crate::iterable::next_or_throw;
+use crate::iterable::{next_or_throw, Fallible};
 use crate::repository::Repository;
 use crate::util::path_to_string;
 use napi::bindgen_prelude::*;
@@ -83,7 +83,7 @@ impl TryFrom<&git2::ConfigEntry<'_>> for ConfigEntry {
 #[napi(iterator)]
 /// An iterator over the `ConfigEntry` values of a config.
 pub struct ConfigEntries {
-  pub(crate) inner: Shared<git2::ConfigEntries<'static>>,
+  pub(crate) inner: Fallible<git2::ConfigEntries<'static>>,
 }
 
 #[napi]
@@ -94,12 +94,7 @@ impl<'env> ScopedGenerator<'env> for ConfigEntries {
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
     next_or_throw(env, || {
-      self.inner.get_mut().map(|mut x| {
-        x.next()
-          .and_then(|x| x.ok())
-          .map(ConfigEntry::try_from)
-          .and_then(|x| x.ok())
-      })
+      self.inner.next(|x| x.next().map(|x| x.map(ConfigEntry::try_from)))
     })
   }
 }
@@ -462,6 +457,9 @@ impl Config {
   /// subsection is left unchanged.
   ///
   /// @returns An iterator over the `ConfigEntry` values of a config.
+  /// @throws The iterator throws an `InvalidUtf8` error at an entry whose name or value is not valid UTF-8. To go on with
+  /// the entries after it, loop over the same iterator again. `getBytes()` reads such a value.
+  ///
   /// @example
   ///
   /// ```ts
@@ -474,7 +472,9 @@ impl Config {
   /// ```
   pub fn entries(&self, glob: Option<String>) -> crate::Result<ConfigEntries> {
     let inner = self.inner.derive(|config| config.entries(glob.as_deref()))?;
-    Ok(ConfigEntries { inner })
+    Ok(ConfigEntries {
+      inner: Fallible::new(inner),
+    })
   }
 
   #[napi(catch_unwind)]
@@ -494,9 +494,13 @@ impl Config {
   /// The regular expression is applied case-sensitively on the value.
   ///
   /// @returns An iterator over the `ConfigEntry` values of a config.
+  /// @throws The iterator throws an `InvalidUtf8` error at a value that is not valid UTF-8. To go on with the values after
+  /// it, loop over the same iterator again.
   pub fn multivar(&self, name: String, regexp: Option<String>) -> crate::Result<ConfigEntries> {
     let inner = self.inner.derive(|config| config.multivar(&name, regexp.as_deref()))?;
-    Ok(ConfigEntries { inner })
+    Ok(ConfigEntries {
+      inner: Fallible::new(inner),
+    })
   }
 
   #[napi(catch_unwind)]

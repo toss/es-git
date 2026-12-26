@@ -1,6 +1,6 @@
 use crate::commit::Commit;
 use crate::handle::{find, Shared};
-use crate::iterable::next_or_throw;
+use crate::iterable::{next_or_throw, Fallible};
 use crate::repository::Repository;
 use crate::util::has_nul;
 use napi::bindgen_prelude::*;
@@ -39,7 +39,7 @@ pub struct Branch {
 #[napi(iterator)]
 /// An iterator over the branches inside of a repository.
 pub struct Branches {
-  pub(crate) inner: Shared<git2::Branches<'static>>,
+  pub(crate) inner: Fallible<git2::Branches<'static>>,
 }
 
 #[napi(object)]
@@ -57,18 +57,14 @@ impl<'env> ScopedGenerator<'env> for Branches {
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
     next_or_throw(env, || {
-      self.inner.get_mut().map(|mut x| {
-        x.next().and_then(|x| {
-          x.ok().and_then(|(branch, branch_type)| {
-            let kind = BranchType::from(branch_type);
-            branch
-              .name_bytes()
-              .ok()
-              .and_then(|x| std::str::from_utf8(x).ok())
-              .map(|x| x.to_string())
-              .map(|name| BranchesItem { kind, name })
+      self.inner.next(|x| {
+        let item = x.next()?.map(|(branch, branch_type)| {
+          Ok(BranchesItem {
+            kind: branch_type.into(),
+            name: std::str::from_utf8(branch.name_bytes()?)?.to_string(),
           })
-        })
+        });
+        Some(item)
       })
     })
   }
@@ -383,6 +379,9 @@ impl Repository {
   ///
   /// @param {BranchesFilter} [filter] - Filter for the branches iterator.
   /// @returns An iterator which loops over the requested branches.
+  /// @throws The iterator throws an `InvalidUtf8` error at a branch whose name is not valid UTF-8. To go on with the
+  /// branches after it, loop over the same iterator again.
+  ///
   /// @example
   /// ```ts
   /// import { openRepository } from 'es-git';
@@ -398,6 +397,8 @@ impl Repository {
     let inner = self
       .inner
       .derive(|repo| repo.branches(filter.and_then(|x| x.kind.map(|x| x.into()))))?;
-    Ok(Branches { inner })
+    Ok(Branches {
+      inner: Fallible::new(inner),
+    })
   }
 }

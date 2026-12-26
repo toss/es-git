@@ -1,12 +1,12 @@
-# worktrees
+# worktreeNames
 
-List all worktrees in the repository.
+List the names of all worktrees in the repository.
 
 ## Signature
 
 ```ts
 class Repository {
-  worktrees(): string[];
+  worktreeNames(): string[];
 }
 ```
 

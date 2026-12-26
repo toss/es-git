@@ -264,6 +264,11 @@ class Submodule {
           </li>
         </ul>
       </li>
+      <li class="param-li">
+        <span class="param-name">init</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">서브모듈이 아직 초기화되지 않았으면 <code>init()</code>처럼 먼저 초기화해요. <code>clone()</code>에서는 무시해요. 기본값은 <code>false</code>예요.</p>
+      </li>
     </ul>
   </li>
   <li class="param-li param-li-root">

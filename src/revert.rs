@@ -4,6 +4,8 @@ use crate::handle::Shared;
 use crate::index::Index;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
+use crate::util::options_with_mainline;
+use napi::bindgen_prelude::{Env, Unknown};
 use napi_derive::napi;
 
 #[napi(object)]
@@ -34,8 +36,8 @@ use napi_derive::napi;
 pub struct RevertOptions {
   /// Parent number for merge commits (1-based).
   ///
-  /// When reverting a merge commit, the mainline parent is the one you want to
-  /// revert to. The mainline is the branch into which the merge was made.
+  /// The changes to undo are the ones the merge made relative to this parent. For a
+  /// branch merged into main, `1` is main, so `1` undoes the changes of the branch.
   pub mainline: Option<u32>,
   /// Options for merge conflict resolution.
   pub merge_options: Option<MergeOptions>,
@@ -63,6 +65,19 @@ impl TryFrom<RevertOptions> for git2::RevertOptions<'static> {
 
     Ok(opts)
   }
+}
+
+#[napi(object)]
+#[derive(Default)]
+/// Options for `Repository.revertCommit()`.
+pub struct RevertCommitOptions {
+  /// Parent number for merge commits (1-based).
+  ///
+  /// The changes to undo are the ones the merge made relative to this parent. For a
+  /// branch merged into main, `1` is main, so `1` undoes the changes of the branch.
+  pub mainline: Option<u32>,
+  /// Options for merge conflict resolution.
+  pub merge_options: Option<MergeOptions>,
 }
 
 #[napi]
@@ -127,17 +142,16 @@ impl Repository {
   ///   revertCommit(
   ///     revertCommit: Commit,
   ///     ourCommit: Commit,
-  ///     mainline: number,
-  ///     mergeOptions?: MergeOptions | undefined | null,
+  ///     options?: RevertCommitOptions | undefined | null,
   ///   ): Index;
   /// }
   /// ```
   ///
   /// @param {Commit} revertCommit - The commit to revert.
   /// @param {Commit} ourCommit - The commit to revert against (usually HEAD).
-  /// @param {number} mainline - The parent of the revert commit, if it is a merge (1-based).
-  /// @param {MergeOptions} [mergeOptions] - Options for merge conflict resolution.
+  /// @param {RevertCommitOptions} [options] - Options for the revert.
   /// @returns The index result.
+  /// @throws {Error} If the revert commit is a merge and `mainline` is not set.
   ///
   /// @example
   /// ```ts
@@ -149,21 +163,22 @@ impl Repository {
   /// const target = repo.getCommit(head);
   ///
   /// // Compute a revert index and apply to working tree
-  /// const idx = repo.revertCommit(target, our, 0);
+  /// const idx = repo.revertCommit(target, our);
   /// repo.checkoutIndex(idx);
   /// ```
   pub fn revert_commit(
     &self,
+    env: Env,
     revert_commit: &Commit,
     our_commit: &Commit,
-    mainline: u32,
-    merge_options: Option<MergeOptions>,
+    #[napi(ts_arg_type = "RevertCommitOptions | undefined | null")] options: Option<Unknown>,
   ) -> crate::Result<Index> {
-    let opts = merge_options.map(git2::MergeOptions::from);
+    let options = options_with_mainline::<RevertCommitOptions>(env, "revertCommit", options)?;
+    let opts = options.merge_options.map(git2::MergeOptions::from);
     let inner = self.inner.get()?.revert_commit(
       &*revert_commit.inner.get()?,
       &*our_commit.inner.get()?,
-      mainline,
+      options.mainline.unwrap_or(0),
       opts.as_ref(),
     )?;
     Ok(Index {

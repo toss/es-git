@@ -453,7 +453,7 @@ describe('cherrypick', () => {
     const filesBefore = await fs.readdir(p);
 
     // CherrypickCommit returns the index resulting from the cherrypick in memory, without affecting HEAD or the working tree.
-    const cherrypickCommitIndex = repo.cherrypickCommit(repo.getCommit(c2_oid), repo.getCommit(c3_oid), 0);
+    const cherrypickCommitIndex = repo.cherrypickCommit(repo.getCommit(c2_oid), repo.getCommit(c3_oid));
 
     // Verify that the state of the repository is not "CherryPick", because cherrypickCommit does not modify the repository state.
     expect(repo.state()).not.toBe('CherryPick');
@@ -549,8 +549,8 @@ describe('cherrypick', () => {
     const contentBefore = await fs.readFile(path.join(p, 'conflict.txt'), 'utf-8');
 
     // CherrypickCommit with conflict (should not throw with failOnConflict: false)
-    const cherrypickCommitIndex = repo.cherrypickCommit(repo.getCommit(c2_oid), repo.getCommit(c3_oid), 0, {
-      failOnConflict: false,
+    const cherrypickCommitIndex = repo.cherrypickCommit(repo.getCommit(c2_oid), repo.getCommit(c3_oid), {
+      mergeOptions: { failOnConflict: false },
     });
 
     // Verify that the state of the repository is not "CherryPick", because cherrypickCommit does not modify the repository state.

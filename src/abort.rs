@@ -1,3 +1,4 @@
+use crate::options::{invalid_arg, is_abort_signal};
 use crate::util::catch_panic;
 use napi::bindgen_prelude::{
   AbortSignal as NapiAbortSignal, AsyncTask as NapiAsyncTask, FnArgs, FromNapiValue, Function, FunctionCallContext,
@@ -168,7 +169,11 @@ pub struct AbortSignal(sys::napi_value);
 
 impl FromNapiValue for AbortSignal {
   unsafe fn from_napi_value(env: sys::napi_env, value: sys::napi_value) -> Result<Self> {
-    unsafe { Object::from_napi_value(env, value) }?;
+    if !is_abort_signal(&unsafe { Unknown::from_napi_value(env, value) }?)? {
+      return Err(invalid_arg(
+        "expected an AbortSignal as the last argument; any options go in the argument before it",
+      ));
+    }
     Ok(Self(value))
   }
 }

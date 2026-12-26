@@ -129,6 +129,35 @@ their type.
 An asynchronous operation stopped with an `AbortSignal` rejects with the signal's `reason`, which is not a `GitError`
 unless you pass one. See [Cancelling with an AbortSignal](./async.md#cancelling-with-an-abortsignal).
 
+## Errors While Iterating
+
+An iterator throws when it reaches an item that it cannot return, which ends the `for...of`. The items after it are not lost: loop over the same iterator again to go on behind the item that failed.
+
+```ts
+const entries = repo.config().entries();
+let done = false;
+while (!done) {
+  try {
+    for (const { name, value } of entries) {
+      console.log(name, value);
+    }
+    done = true;
+  } catch (e) {
+    if (!(e instanceof Error && 'code' in e && e.code === 'InvalidUtf8')) {
+      throw e;
+    }
+  }
+}
+```
+
+| Iterator | Goes on after |
+| --- | --- |
+| `Config.entries()`, `Config.multivar()` | `'InvalidUtf8'`: the name or value is not valid UTF-8. |
+| `Repository.branches()` | `'InvalidUtf8'`: the branch name is not valid UTF-8. |
+| `Index.entries()` | `'InvalidTime'`: a time cannot be represented as a `Date`. |
+
+After a `GitError`, the iterators of configs, branches and notes end.
+
 ## Migrating From Message Parsing
 
 Before, every error had `code: 'GenericFailure'` and a message such as

@@ -30,6 +30,16 @@ class Config {
   </li>
 </ul>
 
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">The iterator throws an  <code>InvalidUtf8</code>  error at an entry whose name or value is not valid UTF-8. To go on with<br>the entries after it, loop over the same iterator again.  <code>getBytes()</code>  reads such a value.</p>
+  </li>
+</ul>
+
 ## Examples
 
 ```ts

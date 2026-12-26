@@ -21,7 +21,7 @@ function openRepository(
     <p class="param-description">Directory path to repository already-existing.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | RepositoryOpenOptions</span>
+    <span class="param-name">options</span><span class="param-type">RepositoryOpenOptions | null</span>
     <br>
     <p class="param-description">Options which can be used to configure how a repository is initialized.</p>
     <ul class="param-ul">
@@ -33,12 +33,12 @@ function openRepository(
       <li class="param-li">
         <span class="param-name">ceilingDirs</span><span class="param-type">string[]</span>
         <br>
-        <p class="param-description">ceiling_dirs specifies a list of paths that the search through parent directories will stop before entering.</p>
+        <p class="param-description">Absolute paths that the search through parent directories will stop before entering. Relative paths are ignored.</p>
       </li>
       <li class="param-li">
         <span class="param-name">crossFs</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">If this option is <code>true</code>, the search through parent directories will not cross a filesystem boundary (detected when the stat st_dev field changes).</p>
+        <p class="param-description">If this option is <code>true</code>, the search through parent directories continues across filesystem boundaries (detected when the stat st_dev field changes). Default: <code>false</code>.</p>
       </li>
       <li class="param-li">
         <span class="param-name">fromEnv</span><span class="param-type">boolean</span>
@@ -58,7 +58,7 @@ function openRepository(
     </ul>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>
+    <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
     <br>
     <p class="param-description">Abort signal.</p>
   </li>
