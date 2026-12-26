@@ -10907,7 +10907,7 @@ export type SubmoduleIgnore = /** Use the submodule's configuration */
 /** Options for `Submodule.init()`. */
 export interface SubmoduleInitOptions {
   /**
-   * Overwrite entries that `.git/config` already has.
+   * Overwrite entries that `.git/config` already has, and remove an update rule that `.gitmodules` does not have.
    * Default: `false`.
    */
   overwrite?: boolean

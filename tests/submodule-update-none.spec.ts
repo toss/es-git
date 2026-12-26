@@ -118,6 +118,18 @@ describe('a submodule with `update = none`', () => {
     expect(config.findString('submodule.sub.update')).toBeNull();
   });
 
+  it('init({ overwrite: true }) leaves a rule in the global config alone', async () => {
+    const url = await createParent(middleUrl, 'sub');
+    const repo = await cloneRepository(url, path.join(await makeTmpDir('submodule-update-none'), 'clone'));
+    await fs.writeFile(path.join(home, '.gitconfig'), '[submodule "sub"]\n\tupdate = none\n');
+
+    await repo.getSubmodule('sub').init({ overwrite: true });
+
+    const config = (await openRepository(repo.workdir()!)).config();
+    expect(config.findString('submodule.sub.url')).toBe(middleUrl);
+    expect(config.findEntry('submodule.sub.update')).toMatchObject({ value: 'none', level: 'Global' });
+  });
+
   it('update() checks it out after a recursive clone skipped it', async () => {
     const url = await createParent(middleUrl, 'sub', 'None');
     const directory = path.join(await makeTmpDir('submodule-update-none'), 'clone');

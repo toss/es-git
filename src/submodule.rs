@@ -268,7 +268,7 @@ impl Task for SubmoduleInitTask {
   fn compute(&mut self) -> Result<Self::Output> {
     self
       .target
-      .run(|_, submodule| Ok(submodule.init(self.overwrite).map_err(crate::Error::from)?))
+      .run(|repo, submodule| Ok(register(repo, submodule, self.overwrite)?))
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
@@ -398,7 +398,7 @@ pub struct SubmoduleUpdateOptions {
 #[napi(object)]
 /// Options for `Submodule.init()`.
 pub struct SubmoduleInitOptions {
-  /// Overwrite entries that `.git/config` already has.
+  /// Overwrite entries that `.git/config` already has, and remove an update rule that `.gitmodules` does not have.
   /// Default: `false`.
   pub overwrite: Option<bool>,
 }
@@ -792,33 +792,123 @@ fn with_forward_slashes(path: &str) -> String {
   path.replace('\\', "/")
 }
 
-/// Returns the submodule's URL in the config of `repo`, and copies it there first if it is missing and `init` is set.
-fn configured_url(
-  repo: &git2::Repository,
-  submodule: &mut git2::Submodule<'_>,
-  name: &str,
-  init: bool,
-) -> GitResult<String> {
-  let config = repo.config()?;
-  let key = format!("submodule.{name}.url");
+fn missing_url(name: &str) -> git2::Error {
+  let message = format!("no URL configured for submodule '{name}'");
+  git2::Error::new(git2::ErrorCode::GenericError, git2::ErrorClass::Submodule, message)
+}
+
+fn has_config_entry(config: &git2::Config, key: &str) -> GitResult<bool> {
+  match config.get_entry(key) {
+    Ok(_) => Ok(true),
+    Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(false),
+    Err(e) => Err(e),
+  }
+}
+
+/// Copies the URL and the update rule in `.gitmodules` to the config of `repo`. Replaces what is there only with
+/// `overwrite`.
+///
+/// `git_submodule_init` writes the update rule under a wrong key.
+fn register(repo: &git2::Repository, submodule: &git2::Submodule<'_>, overwrite: bool) -> crate::Result<()> {
+  let name = std::str::from_utf8(submodule.name_bytes())?;
+  let url = std::str::from_utf8(submodule.opt_url_bytes().unwrap_or_default())?;
+  let mut config = repo.config()?;
+  let url_key = format!("submodule.{name}.url");
+  let has_url = has_config_entry(&config, &url_key)?;
+  if url.is_empty() && !has_url {
+    return Err(missing_url(name).into());
+  }
+  if !url.is_empty() && (overwrite || !has_url) {
+    config.set_str(&url_key, &resolve_url(repo, url)?)?;
+  }
+  let update_key = format!("submodule.{name}.update");
+  let rule = match submodule.update_strategy() {
+    git2::SubmoduleUpdate::Rebase => Some("rebase"),
+    git2::SubmoduleUpdate::Merge => Some("merge"),
+    git2::SubmoduleUpdate::None => Some("none"),
+    git2::SubmoduleUpdate::Checkout | git2::SubmoduleUpdate::Default => None,
+  };
+  let has_rule = has_config_entry(&config, &update_key)?;
+  let changed = match rule {
+    Some(rule) if overwrite || !has_rule => config.set_str(&update_key, rule),
+    None if overwrite && has_rule => match config.remove(&update_key) {
+      // The entry is in another config file, such as the global one.
+      Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(()),
+      result => result,
+    },
+    _ => Ok(()),
+  };
+  Ok(changed?)
+}
+
+/// Resolves a URL in `.gitmodules` that is relative to the URL of a remote, or to the working directory if that has none.
+fn resolve_url(repo: &git2::Repository, url: &str) -> crate::Result<String> {
+  let submodule_error =
+    |message: &str| git2::Error::new(git2::ErrorCode::GenericError, git2::ErrorClass::Submodule, message);
+  // On every platform, because `.gitmodules` can come from Windows.
+  let url = url.replace('\\', "/");
+  if !matches!(url.split('/').next(), Some("." | "..")) {
+    return match url.starts_with('/') || url.contains(':') {
+      true => Ok(url),
+      false => Err(submodule_error("invalid format for submodule URL").into()),
+    };
+  }
+  let base = match repo.config()?.get_string(&format!("remote.{}.url", base_remote(repo)?)) {
+    Err(e) if e.code() == git2::ErrorCode::NotFound => {
+      let directory = repo.workdir().unwrap_or(repo.path());
+      directory.to_string_lossy().into_owned()
+    }
+    remote_url => remote_url?,
+  };
+  Ok(join_url(&base, &url).ok_or_else(|| submodule_error("cannot strip root component off url"))?)
+}
+
+/// The remote that git resolves the URL of a submodule against. Unlike [`default_remote`], it does not need an upstream.
+fn base_remote(repo: &git2::Repository) -> crate::Result<String> {
+  let head = repo.find_reference("HEAD")?;
+  if let Some(branch) = head.symbolic_target().and_then(|x| x.strip_prefix("refs/heads/")) {
+    match repo.config()?.get_string(&format!("branch.{branch}.remote")) {
+      Err(e) if e.code() == git2::ErrorCode::NotFound => {}
+      remote => return Ok(remote?),
+    }
+  }
+  let remotes = repo.remotes()?;
+  let only = remotes.get(0).filter(|_| remotes.len() == 1);
+  Ok(only.unwrap_or("origin").to_string())
+}
+
+/// Returns `None` if `relative` leaves the root of `base`.
+fn join_url(base: &str, relative: &str) -> Option<String> {
+  let base = util::to_repo_path(base);
+  let first_name = base.split('/').next().unwrap_or_default();
+  let authority = first_name.find(':').map_or(0, |x| x + 1);
+  let (_, rest) = base.split_at(authority);
+  let slashes = rest.len() - rest.trim_start_matches('/').len();
+  let (root, path) = base.split_at(authority + slashes);
+  let names = |path| str::split(path, '/').filter(|x| !matches!(*x, "" | "."));
+  let mut joined: Vec<_> = names(path).collect();
+  for name in names(relative) {
+    if name != ".." {
+      joined.push(name);
+    } else if joined.pop().is_none_or(|x| x == "..") {
+      return None;
+    }
+  }
+  Some(format!("{root}{}", joined.join("/")))
+}
+
+/// Returns the submodule's URL in the config of `repo`.
+fn configured_url(repo: &git2::Repository, name: &str) -> crate::Result<String> {
   let submodule_error =
     |message: String| git2::Error::new(git2::ErrorCode::GenericError, git2::ErrorClass::Submodule, message);
-  let missing_url = || submodule_error(format!("no URL configured for submodule '{name}'"));
-  let url = match config.get_string(&key) {
-    Err(e) if e.code() == git2::ErrorCode::NotFound && init => {
-      if submodule.opt_url_bytes().unwrap_or_default().is_empty() {
-        return Err(missing_url());
-      }
-      submodule.init(false)?;
-      config.get_string(&key)?
-    }
+  let url = match repo.config()?.get_string(&format!("submodule.{name}.url")) {
     Err(e) if e.code() == git2::ErrorCode::NotFound => {
-      return Err(submodule_error("submodule is not initialized".to_string()));
+      return Err(submodule_error("submodule is not initialized".to_string()).into());
     }
     url => url?,
   };
   if url.is_empty() {
-    return Err(missing_url());
+    return Err(missing_url(name).into());
   }
   // The URL is stored in the submodule's config, and the working directory can change after that.
   if !Path::new(&url).exists() {
@@ -834,7 +924,7 @@ fn configured_url(
   }
   let absolute = std::fs::canonicalize(&url).map_err(io_error)?;
   let error = || submodule_error(format!("the path of '{url}' is not valid UTF-8"));
-  absolute.to_str().map(str::to_string).ok_or_else(error)
+  Ok(absolute.to_str().map(str::to_string).ok_or_else(error)?)
 }
 
 /// Registers a submodule whose `submodule.<name>.update` is `none` in the config of `repo`, which is all that a
@@ -847,35 +937,18 @@ pub(crate) fn register_if_excluded(
     return Ok(false);
   }
   let name = std::str::from_utf8(submodule.name_bytes())?;
-  let (url_key, update_key) = (format!("submodule.{name}.url"), format!("submodule.{name}.update"));
-  let mut config = repo.config()?;
-  let is_missing = |config: &git2::Config, key: &str| match config.get_entry(key) {
-    Ok(_) => Ok(false),
-    Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(true),
-    Err(e) => Err(e),
-  };
+  let config = repo.config()?;
+  let update_key = format!("submodule.{name}.update");
   // `update_strategy` only knows the value in `.gitmodules`, and the one in the config wins.
-  let is_inherited = is_missing(&config, &update_key)?;
-  let is_excluded = if is_inherited {
-    matches!(submodule.update_strategy(), git2::SubmoduleUpdate::None)
-  } else {
+  let is_excluded = if has_config_entry(&config, &update_key)? {
     config.get_string(&update_key)? == "none"
+  } else {
+    matches!(submodule.update_strategy(), git2::SubmoduleUpdate::None)
   };
-  if !is_excluded {
-    return Ok(false);
+  if is_excluded {
+    register(repo, submodule, false)?;
   }
-  if is_missing(&config, &url_key)? {
-    // `git_submodule_init` writes the update rule under a wrong key. `sync` resolves the URL too, but only replaces one.
-    config.set_str(&url_key, "")?;
-    if let Err(e) = submodule.sync() {
-      config.remove(&url_key)?;
-      return Err(e.into());
-    }
-  }
-  if is_inherited {
-    config.set_str(&update_key, "none")?;
-  }
-  Ok(true)
+  Ok(is_excluded)
 }
 
 pub(crate) fn update_submodule(
@@ -913,6 +986,9 @@ pub(crate) fn update_submodule(
     Err(_) if path.join(".git").symlink_metadata().is_err() || is_half_created(repo, submodule, &path) => None,
     Err(e) => return Err(crate::Error::from(e).into()),
   };
+  if init {
+    register(repo, submodule, false)?;
+  }
   let allow_fetch = options.and_then(|x| x.allow_fetch).unwrap_or(true);
   let is_first = match &existing {
     Some(submodule_repo) => {
@@ -949,7 +1025,7 @@ pub(crate) fn update_submodule(
       if let Some(submodule_repo) = &existing {
         ensure_submodule_not_sparse(submodule_repo, FIRST_CHECKOUT)?;
       }
-      let url = configured_url(repo, submodule, &name, init).map_err(crate::Error::from)?;
+      let url = configured_url(repo, &name)?;
       fetch_like_clone(&mut fetch_options, options);
       existing
         .map_or_else(|| create_repository(repo, submodule, &path), Ok)
@@ -1846,7 +1922,7 @@ impl Repository {
 
 #[cfg(test)]
 mod tests {
-  use super::with_forward_slashes;
+  use super::{join_url, with_forward_slashes};
 
   #[test]
   fn converts_windows_paths() {
@@ -1858,6 +1934,32 @@ mod tests {
     ];
     for (path, expected) in cases {
       assert_eq!(with_forward_slashes(path), expected);
+    }
+  }
+
+  #[test]
+  fn joins_relative_urls() {
+    let cases = [
+      ("https://host/a/repo", "../lib", Some("https://host/a/lib")),
+      ("https://host/a/repo/", "./lib/", Some("https://host/a/repo/lib")),
+      ("https://host/repo", "../../../lib", None),
+      ("git@host:a/repo.git", "../../b/lib", Some("git@host:b/lib")),
+      ("git@host:repo", "../lib", Some("git@host:lib")),
+      ("host:/a/repo", "../lib", Some("host:/a/lib")),
+      ("/a/repo", "../lib", Some("/a/lib")),
+      ("/repo", "../../lib", None),
+      ("C:/a/repo", "../lib", Some("C:/a/lib")),
+      #[cfg(windows)]
+      (r"C:\a\repo", "../lib", Some("C:/a/lib")),
+      #[cfg(not(windows))]
+      (r"/a\b/repo", "../lib", Some(r"/a\b/lib")),
+      ("//server/share/repo", "../lib", Some("//server/share/lib")),
+      ("../repo", "../lib", Some("../lib")),
+      ("repo", "../../lib", None),
+      ("../repo", "../../lib", None),
+    ];
+    for (base, relative, expected) in cases {
+      assert_eq!(join_url(base, relative).as_deref(), expected, "{base} {relative}");
     }
   }
 }
