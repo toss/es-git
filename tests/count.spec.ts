@@ -9,17 +9,16 @@ describe('counts and sizes are numbers', () => {
   const cases: Array<[string, (repo: Repository) => number | undefined, number]> = [
     ['Tree.len', repo => repo.head().peelToTree().len(), 2],
     ['Blob.size', repo => repo.head().peelToTree().getName('first')?.toObject(repo).peelToBlob().size(), 6],
-    ['DiffStats.filesChanged', repo => diff(repo).stats().filesChanged, 1],
+    ['DiffStats.filesChanged', repo => diff(repo).stats().filesChanged, 2],
     ['DiffStats.insertions', repo => diff(repo).stats().insertions, 4],
-    ['DiffStats.deletions', repo => diff(repo).stats().deletions, 1],
+    ['DiffStats.deletions', repo => diff(repo).stats().deletions, 2],
     ['DiffFile.size', repo => [...diff(repo).deltas()][0]?.newFile().size(), 8],
   ];
 
   it.each(cases)('%s', async (_, read, expected) => {
     const p = await useFixture('commits');
     await writeFile(path.join(p, 'first'), 'a\nb\nc\nd\n');
-    // Git for Windows may check the fixture out with CRLF, which differs from the committed blob.
-    await writeFile(path.join(p, 'second'), 'second\n');
+    await writeFile(path.join(p, 'second'), '');
     expect(read(await openRepository(p))).toBe(expected);
   });
 });

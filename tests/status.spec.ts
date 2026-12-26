@@ -1,9 +1,17 @@
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import './no-git-config';
+import { mkdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openRepository, type Repository, type Statuses, type StatusOptions } from '../index';
+import {
+  type DiffDelta,
+  initRepository,
+  openRepository,
+  type Repository,
+  type Statuses,
+  type StatusOptions,
+} from '../index';
 import { isTarget } from './env';
-import { useFixture } from './fixtures';
+import { commitFiles, switchBranch, useFixture } from './fixtures';
 
 describe('status', () => {
   it('get status entries', { skip: isTarget('win32') }, async () => {
@@ -80,6 +88,12 @@ describe('status', () => {
   });
 });
 
+function stage(repo: Repository, file: string) {
+  const index = repo.index();
+  index.addPath(file);
+  index.write();
+}
+
 function summarize(statuses: Statuses): string[] {
   return [...statuses.iter()].map(entry => {
     const flags = Object.entries(entry.status())
@@ -96,6 +110,76 @@ async function renameStaged(repo: Repository, dir: string, from: string, to: str
   index.addPath(to);
   index.write();
 }
+
+describe('status entry', () => {
+  it.each<{ flag: string; change: (repo: Repository, dir: string) => Promise<void> }>([
+    {
+      flag: 'indexTypechange',
+      change: async (repo, dir) => {
+        await rm(path.join(dir, 'first'));
+        await symlink('second', path.join(dir, 'first'));
+        stage(repo, 'first');
+      },
+    },
+    {
+      flag: 'wtTypechange',
+      change: async (_, dir) => {
+        await rm(path.join(dir, 'first'));
+        await symlink('second', path.join(dir, 'first'));
+      },
+    },
+  ])('is $flag', { skip: isTarget('win32') }, async ({ flag, change }) => {
+    const dir = await useFixture('commits');
+    const repo = await openRepository(dir);
+    await change(repo, dir);
+    expect(summarize(repo.statuses())).toEqual([`first ${flag}`]);
+  });
+
+  it('is conflicted after a merge with conflicts', async () => {
+    const repo = await openRepository(await useFixture('empty'));
+    const base = await commitFiles(repo, { file: 'base' });
+    const theirs = await commitFiles(repo, { file: 'theirs' });
+    switchBranch(repo, 'ours', base);
+    await commitFiles(repo, { file: 'ours' });
+    repo.merge([repo.getAnnotatedCommit(repo.getCommit(theirs))]);
+    expect(summarize(repo.statuses())).toEqual(['file conflicted']);
+  });
+
+  it('gives the staged and the unstaged difference', async () => {
+    const dir = await useFixture('empty');
+    const repo = await openRepository(dir);
+    await commitFiles(repo, { both: 'committed', staged: 'committed' });
+    for (const file of ['both', 'staged']) {
+      await writeFile(path.join(dir, file), 'staged');
+      stage(repo, file);
+    }
+    await writeFile(path.join(dir, 'both'), 'unstaged');
+
+    const statuses = repo.statuses();
+    expect(statuses.get(2)).toBeNull();
+    const [both, staged] = [statuses.get(0)!, statuses.get(1)!];
+    const [committedId, stagedId] = [
+      repo.head().peelToTree().getName('both')!.id(),
+      repo.index().getByPath('both')!.id,
+    ];
+    const idsOf = (delta: DiffDelta | null) => delta && [delta.oldFile().id(), delta.newFile().id()];
+
+    expect([both.path(), staged.path()]).toEqual(['both', 'staged']);
+    expect(idsOf(both.headToIndex())).toEqual([committedId, stagedId]);
+    expect(both.indexToWorkdir()!.oldFile().id()).toBe(stagedId);
+    expect(both.indexToWorkdir()!.newFile().size()).toBe('unstaged'.length);
+    expect(idsOf(staged.headToIndex())).toEqual([committedId, stagedId]);
+    expect(staged.indexToWorkdir()).toBeNull();
+  });
+
+  it('tells which files the ignore rules apply to, even tracked ones', async () => {
+    const dir = await useFixture('commits');
+    const repo = await openRepository(dir);
+    await writeFile(path.join(dir, '.gitignore'), 'first\n*.log\n');
+    const names = ['first', 'second', 'missing.log'];
+    expect(names.filter(name => repo.statusShouldIgnore(name))).toEqual(['first', 'missing.log']);
+  });
+});
 
 describe('status options', () => {
   it('statuses() with no options reports the index, workdir, untracked dirs recursively and ignored files', {
@@ -180,6 +264,43 @@ describe('status options', () => {
       with: ['second wtModified'],
     },
     {
+      group: 'disablePathspecMatch',
+      setup: async (_, dir) => {
+        await writeFile(path.join(dir, 'first'), 'first-modified');
+        await writeFile(path.join(dir, 'f*'), '');
+      },
+      options: { pathspecs: ['f*'], disablePathspecMatch: true },
+      without: ['f* wtNew', 'first wtModified'],
+      with: ['f* wtNew'],
+    },
+    {
+      group: 'recurseIgnoredDirs',
+      setup: async (_, dir) => {
+        await writeFile(path.join(dir, '.git', 'info', 'exclude'), 'logs/\n');
+        await mkdir(path.join(dir, 'logs'));
+        await writeFile(path.join(dir, 'logs', 'a'), '');
+        await writeFile(path.join(dir, 'logs', 'b'), '');
+      },
+      options: { recurseIgnoredDirs: true },
+      without: ['logs/ ignored'],
+      with: ['logs/a ignored', 'logs/b ignored'],
+    },
+    {
+      group: 'renameThreshold',
+      setup: async (repo, dir) => {
+        const lines = Array.from({ length: 10 }, (_, i) => `line ${i}\n`);
+        await commitFiles(repo, { lines: lines.join('') });
+        await rm(path.join(dir, 'lines'));
+        await writeFile(
+          path.join(dir, 'renamed'),
+          [...lines.slice(0, 3), ...lines.slice(3).map(x => `new ${x}`)].join('')
+        );
+      },
+      options: { renamesIndexToWorkdir: true, renameThreshold: 20 },
+      without: ['lines wtDeleted', 'renamed wtNew'],
+      with: ['lines wtModified,wtRenamed'],
+    },
+    {
       group: 'renamesHeadToIndex',
       setup: (repo, dir) => renameStaged(repo, dir, 'first', 'renamed'),
       options: { renamesHeadToIndex: true },
@@ -192,6 +313,13 @@ describe('status options', () => {
       options: { renamesIndexToWorkdir: true, renameThreshold: 100 },
       without: ['first wtDeleted', 'renamed wtNew'],
       with: ['first wtRenamed'],
+    },
+    {
+      group: 'includeUnmodified',
+      setup: async () => {},
+      options: { includeUnmodified: true },
+      without: [],
+      with: ['first ', 'second '],
     },
     {
       group: 'show',
@@ -228,6 +356,47 @@ describe('status options', () => {
 
     expect(summarize(repo.statuses())).toEqual(testCase.without);
     expect(summarize(repo.statuses(testCase.options))).toEqual(testCase.with);
+  });
+
+  it('leaves out submodules with excludeSubmodules', async () => {
+    const dir = await useFixture('empty');
+    const repo = await openRepository(dir);
+    const submodule = await initRepository(path.join(dir, 'sub'));
+    const commit = () => commitFiles(submodule, {}, 'commit', { updateRef: 'HEAD', parents: heads });
+    const heads: string[] = [];
+    heads.push(await commit());
+    repo.index().addPath('sub');
+    await commitFiles(repo, {});
+    await commit();
+
+    expect(summarize(repo.statuses())).toEqual(['sub wtModified']);
+    expect(summarize(repo.statuses({ excludeSubmodules: true }))).toEqual([]);
+  });
+
+  it('does not read what another handle staged with noRefresh', async () => {
+    const dir = await useFixture('empty');
+    const repo = await openRepository(dir);
+    await writeFile(path.join(dir, 'file'), 'content');
+    expect(summarize(repo.statuses())).toEqual(['file wtNew']);
+
+    stage(await openRepository(dir), 'file');
+
+    expect(summarize(repo.statuses({ noRefresh: true }))).toEqual(['file wtNew']);
+    expect(summarize(repo.statuses())).toEqual(['file indexNew']);
+  });
+
+  it('writes the refreshed stat data of an unchanged file with updateIndex', async () => {
+    const dir = await useFixture('empty');
+    const repo = await openRepository(dir);
+    await commitFiles(repo, { file: 'content' });
+    const touched = new Date('2020-01-02T03:04:05Z');
+    await utimes(path.join(dir, 'file'), touched, touched);
+    const recorded = async () => (await openRepository(dir)).index().getByPath('file')!.mtime;
+
+    repo.statuses();
+    expect(await recorded()).not.toEqual(touched);
+    repo.statuses({ updateIndex: true });
+    expect(await recorded()).toEqual(touched);
   });
 
   it.each<[StatusOptions, RegExp]>([
