@@ -575,7 +575,6 @@ module.exports = nativeBinding
 module.exports.AnnotatedCommit = nativeBinding.AnnotatedCommit
 module.exports.Blame = nativeBinding.Blame
 module.exports.BlameHunks = nativeBinding.BlameHunks
-module.exports.BlameHunksByLine = nativeBinding.BlameHunksByLine
 module.exports.Blob = nativeBinding.Blob
 module.exports.Branch = nativeBinding.Branch
 module.exports.Branches = nativeBinding.Branches

@@ -6,7 +6,6 @@ use crate::util::to_u32;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
-use std::collections::HashSet;
 use std::path::Path;
 
 /// Represents a hunk of a blame operation, which is a range of lines
@@ -78,14 +77,6 @@ pub struct Blame {
 pub struct BlameHunks {
   pub(crate) inner: Blame,
   pub(crate) current_index: u32,
-}
-
-/// Iterator over blame hunks collected line by line.
-#[napi(iterator)]
-pub struct BlameHunksByLine {
-  pub(crate) inner: Blame,
-  pub(crate) current_line: u32,
-  pub(crate) processed_hunks: HashSet<(u32, u32)>,
 }
 
 impl TryFrom<&BlameOptions> for git2::BlameOptions {
@@ -191,41 +182,8 @@ impl BlameHunks {
   }
 }
 
-impl BlameHunksByLine {
-  fn next_hunk(&mut self) -> crate::Result<Option<BlameHunk>> {
-    while self.processed_hunks.len() < self.inner.get_hunk_count()? as usize {
-      let hunk = self
-        .inner
-        .inner
-        .get()?
-        .get_line(self.current_line as usize)
-        .map(|x| BlameHunk::from(&x));
-      if let Some(hunk) = hunk {
-        let hunk_key = (hunk.final_start_line_number, hunk.lines_in_hunk);
-        if self.processed_hunks.insert(hunk_key) {
-          self.current_line = hunk.final_start_line_number + hunk.lines_in_hunk;
-          return Ok(Some(hunk));
-        }
-      }
-      self.current_line += 1;
-    }
-    Ok(None)
-  }
-}
-
 #[napi]
 impl<'env> ScopedGenerator<'env> for BlameHunks {
-  type Yield = BlameHunk;
-  type Next = ();
-  type Return = ();
-
-  fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    next_or_throw(env, || self.next_hunk())
-  }
-}
-
-#[napi]
-impl<'env> ScopedGenerator<'env> for BlameHunksByLine {
   type Yield = BlameHunk;
   type Next = ();
   type Return = ();
@@ -346,41 +304,6 @@ impl Blame {
     Ok(BlameHunks {
       inner,
       current_index: 0,
-    })
-  }
-
-  #[napi(iterator, catch_unwind)]
-  /// Collects blame hunks by scanning file lines as an iterator
-  ///
-  /// @category Blame/Methods
-  /// @signature
-  /// ```ts
-  /// class Blame {
-  ///   iterByLine(): Generator<BlameHunk>;
-  /// }
-  /// ```
-  ///
-  /// @returns Iterator of blame hunks collected by line scanning
-  /// @example
-  /// ```ts
-  /// // Using for...of loop
-  /// for (const hunk of blame.iterByLine()) {
-  ///   console.log(hunk.finalCommitId);
-  /// }
-  ///
-  /// // Using spread operator to collect all hunks
-  /// const hunks = [...blame.iterByLine()];
-  /// ```
-  pub fn iter_by_line(&self) -> crate::Result<BlameHunksByLine> {
-    self.inner.get()?;
-    let inner = Blame {
-      inner: self.inner.clone(),
-    };
-
-    Ok(BlameHunksByLine {
-      inner,
-      current_line: 1,
-      processed_hunks: HashSet::new(),
     })
   }
 

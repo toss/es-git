@@ -13,15 +13,15 @@ async function openFixture() {
 }
 
 /** The commit, first line and number of lines of each hunk. */
-function summarize(hunks: ReturnType<Blame['iter' | 'iterByLine']>) {
+function summarize(hunks: ReturnType<Blame['iter']>) {
   return [...hunks].map(hunk => [hunk.finalCommitId, hunk.finalStartLineNumber, hunk.linesInHunk]);
 }
 
 describe('blame', () => {
-  it.each(['iter', 'iterByLine'] as const)('%s() yields every hunk of a file once', async method => {
+  it('iter() yields every hunk of a file once', async () => {
     const blame = (await openFixture()).blameFile('blame');
 
-    expect(summarize(blame[method]())).toEqual([
+    expect(summarize(blame.iter())).toEqual([
       [FIRST, 1, 1],
       [SECOND, 2, 1],
       [FIRST, 3, 3],
@@ -129,7 +129,6 @@ describe('blame', () => {
   ])('blames only the lines in $options', async ({ options, hunks }) => {
     const blame = (await openFixture()).blameFile('blame', options);
     expect(summarize(blame.iter())).toEqual(hunks);
-    expect(summarize(blame.iterByLine())).toEqual(hunks);
     expect(() => blame.getHunkByLine(4)).toThrow('No blame hunk found for line 4');
   });
 });
