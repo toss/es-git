@@ -56,6 +56,37 @@ just typecheck
 just docs
 ```
 
+### Mutation Tests
+
+`yarn mutate` shows what the tests do not notice. It changes one small thing in `src` at a time, such as a `<` to a `<=`
+or a function body to `Ok(())`, builds the addon, and runs the tests. Use it for the file you work on. It needs macOS or
+Linux, the Node.js version in `.node-version`, and [cargo-mutants](https://mutants.rs):
+
+```shell
+cargo install cargo-mutants --version 27.1.0 --locked
+
+# 1. Check one source file, or only some mutants of it
+yarn mutate run --file src/tree.rs
+yarn mutate run --re 'TreeEntry::filemode'
+
+# 2. Add or extend a test for each real survivor
+
+# 3. Check only what was not caught before
+yarn mutate run --rerun target/mutants/results.json
+```
+
+For each survivor, ask what a user of es-git would notice if the change were real:
+
+- Something would go wrong: test that behavior, not the mutant.
+- Nothing, because the code is not needed: remove the code.
+- Nothing, because the changed code does the same: add it to `.cargo/mutants.toml` with the reason.
+
+A survivor may also be there because its test did not run on your platform. The end of the output lists such tests.
+"Flaky" mutants need a look as well: tests failed, but not the same one twice in a row.
+
+The mutants are applied to a copy in `target/mutants`, so `src` does not change, but the first run builds libgit2 and
+OpenSSL again. Do not edit tests during a run.
+
 ### Generated Files
 
 `index.js` and `index.d.ts` are written by the build, but they are committed to the repository:

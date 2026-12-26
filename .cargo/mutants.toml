@@ -1,0 +1,6 @@
+# Mutants that no test can catch, for `yarn mutate`. Each entry needs a comment that says why the mutant behaves the
+# same as the original. A mutant that is only hard to test does not belong here.
+#
+# Entries are regexes for the names that `yarn mutate list` prints. Leave out the line number, which changes.
+# `yarn mutate` itself skips functions for other platforms, which have the same name as those for this one.
+exclude_re = []

@@ -53,6 +53,7 @@
     "transform:dts": "jscodeshift -t transforms/dts.mjs index.d.ts",
     "check": "biome check",
     "check:fix": "biome check --write --unsafe",
+    "mutate": "node --no-warnings .scripts/mutate.ts",
     "test:types": "tsc -p tests/typecheck-consumer && tsc -p tests/typecheck-consumer/tsconfig.esnext.json"
   },
   "devDependencies": {
