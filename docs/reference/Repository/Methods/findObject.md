@@ -29,3 +29,13 @@ class Repository {
     <p class="param-description">Git object. Returns  <code>null</code>  if the object does not exist.</p>
   </li>
 </ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getObject</code>  for any other failure, such as an invalid ID or a corrupt object.</p>
+  </li>
+</ul>

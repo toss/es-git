@@ -58,6 +58,16 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">string</span>
     <br>
-    <p class="param-description">The OID of a merge base considering all the commits.</p>
+    <p class="param-description">The OID of a merge base between the first commit and a hypothetical merge of the others.</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws a  <code>NotFound</code>  error if the first commit has no common ancestor with any of the others.</p>
   </li>
 </ul>

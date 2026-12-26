@@ -33,7 +33,7 @@ repo.commit(repo.getTree(index.writeTree()), 'update README', {
 
 ## 부분 클론
 
-`git clone --filter`에 해당하는 기능이 없어요. `git`으로 부분 클론한 리포지토리에서 빠진 객체를 내려받지도 않아요. 그런 객체를 `get*` 메서드로 읽으면 `object not found` 에러가 나고, `find*` 메서드로 찾으면 `null`이 나와요. 설정에 `extensions.partialClone`이 있는 리포지토리는 `openRepository()`로 열 수 없어요.
+`git clone --filter`에 해당하는 기능이 없어요. `git`으로 부분 클론한 리포지토리에서 빠진 객체를 내려받지도 않아요. 그런 객체를 `get*` 메서드로 읽으면 `object not found` 에러가 나고, `find*` 메서드로 찾으면 `null`이 나와요. `findNote()`와 `findStatusFile()`은 찾는 데 필요한 객체가 빠져 있으면 같은 에러를 던져요. 설정에 `extensions.partialClone`이 있는 리포지토리는 `openRepository()`로 열 수 없어요.
 
 해당 리포지토리에서 `git fetch --refetch --no-filter`를 실행해 모두 내려받거나, 처음부터 필터 없이 클론하세요. 이 명령어는 `extensions.partialClone`을 지우지 않으니, 이 설정이 있다면 다시 클론하세요.
 

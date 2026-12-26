@@ -4,12 +4,12 @@ Get file status for a single file.
 
 This tries to get status for the filename that you give. If no files
 match that name (in either the HEAD, index, or working directory), this
-returns NotFound.
+returns `null`.
 
 If the name matches multiple files (for example, if the path names a
 directory or if running on a case- insensitive filesystem and yet the
-HEAD has two entries that both match the path), then this returns
-Ambiguous because it cannot give correct results.
+HEAD has two entries that both match the path), then this throws an
+`Ambiguous` error because it cannot give correct results.
 
 This does not do any sort of rename detection. Renames require a set of
 targets and because of the path filtering, there is not enough
@@ -114,5 +114,15 @@ class Repository {
         <p class="param-description">File information (<code>stat</code>) could not be read. Only set with <code>includeUnreadable</code>. Lacking read permission on the file itself does not set it.</p>
       </li>
     </ul>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getStatusFile</code>  for any other failure, such as a path that names<br>a directory with files in it.</p>
   </li>
 </ul>

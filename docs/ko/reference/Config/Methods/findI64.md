@@ -28,6 +28,16 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-type">number | null</span>
     <br>
-    <p class="param-description">정수 config 변수의 값. <code>Number.MAX_SAFE_INTEGER</code>를 벗어나면 반올림돼요. 정확한 값은 <code>getString</code>으로 읽으세요.</p>
+    <p class="param-description">정수 config 변수의 값. <code>Number.MAX_SAFE_INTEGER</code>를 벗어나면 반올림돼요. 정확한 값은 <code>getString</code>으로 읽으세요. 변수가 설정되어 있지 않으면 <code>null</code>을 반환해요.</p>
+  </li>
+</ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">그 밖의 이유로 실패하면 <code>getI64</code>와 같은 에러를 던져요. 예: 정수가 아닌 값</p>
   </li>
 </ul>

@@ -34,3 +34,13 @@ class Repository {
     <p class="param-description">&#39;one&#39;과 &#39;two&#39; 사이의 병합 베이스 OID</p>
   </li>
 </ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">커밋들에 공통 조상이 없으면 <code>NotFound</code> 에러를 던져요.</p>
+  </li>
+</ul>

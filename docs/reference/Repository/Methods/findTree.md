@@ -29,3 +29,13 @@ class Repository {
     <p class="param-description">If it does not exist, returns  <code>null</code> .</p>
   </li>
 </ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getTree</code>  for any other failure, such as an invalid ID or a corrupt object.</p>
+  </li>
+</ul>

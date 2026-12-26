@@ -32,6 +32,16 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">null | Branch</span>
     <br>
-    <p class="param-description">A found branch.</p>
+    <p class="param-description">A found branch. Returns  <code>null</code>  if the branch does not exist.</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getBranch</code>  for any other failure, such as an invalid name.</p>
   </li>
 </ul>

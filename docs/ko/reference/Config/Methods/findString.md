@@ -28,6 +28,16 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-type">string | null</span>
     <br>
-    <p class="param-description">문자열 구성 변수의 값.</p>
+    <p class="param-description">문자열 구성 변수의 값. 변수가 설정되어 있지 않으면 <code>null</code>을 반환해요.</p>
+  </li>
+</ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">그 밖의 이유로 실패하면 <code>getString</code>과 같은 에러를 던져요. 예: UTF-8이 아닌 값</p>
   </li>
 </ul>
