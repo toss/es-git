@@ -318,6 +318,25 @@ describe('AbortSignal', () => {
       await expect(clone).rejects.toBe('changed my mind');
     });
 
+    it('stops a push while it sends the objects', { skip: !hasGit }, async () => {
+      const root = await makeTmpDir('abort');
+      const target = await initRepository(path.join(root, 'repo.git'), { bare: true });
+      const url = await serveGitRepositories(root);
+      const remote = (await openRepository(await useFixture('commits'))).createRemote('origin', `${url}/repo.git`);
+      const controller = new AbortController();
+      const reason = new Error('no longer needed');
+      const callbacks = {
+        pushTransferProgress: (current: number, total: number) => {
+          if (current < total) {
+            controller.abort(reason);
+          }
+        },
+      };
+
+      await expect(remote.push(['refs/heads/main'], { callbacks }, controller.signal)).rejects.toBe(reason);
+      expect(target.findReference('refs/heads/main')).toBeNull();
+    });
+
     it('lets a push finish once all objects are sent', { skip: !hasGit }, async () => {
       const root = await makeTmpDir('abort');
       const target = await initRepository(path.join(root, 'repo.git'), { bare: true });

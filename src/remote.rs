@@ -470,6 +470,19 @@ impl From<git2::cert::SshHostKeyType> for SshHostKeyType {
   }
 }
 
+/// How the raw host key of the type `ecdsa-sha2-nistp521` starts: the length of the name, then the name.
+const ECDSA_521_KEY_START: &[u8] = b"\0\0\0\x13ecdsa-sha2-nistp521";
+
+impl SshHostKeyType {
+  fn of(host_key: &git2::cert::CertHostkey<'_>) -> Option<Self> {
+    match host_key.hostkey_type()?.into() {
+      // libgit2 does not recognize this type.
+      Self::Unknown if host_key.hostkey().is_some_and(|x| x.starts_with(ECDSA_521_KEY_START)) => Some(Self::Ecdsa521),
+      x => Some(x),
+    }
+  }
+}
+
 #[napi(discriminant = "type", object_from_js = false)]
 /// Certificate or host key the remote presented, passed to a certificate check callback.
 ///
@@ -502,7 +515,7 @@ impl Certificate {
     }
     let host_key = cert.as_hostkey()?;
     Some(Self::HostKey {
-      host_key_type: host_key.hostkey_type().map(SshHostKeyType::from),
+      host_key_type: SshHostKeyType::of(host_key),
       md5: host_key.hash_md5().map(|x| Uint8Array::from(&x[..])),
       sha1: host_key.hash_sha1().map(|x| Uint8Array::from(&x[..])),
       sha256: host_key.hash_sha256().map(|x| Uint8Array::from(&x[..])),

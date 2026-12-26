@@ -1,7 +1,8 @@
+import './no-git-config';
 import { createHash, X509Certificate } from 'node:crypto';
 import path from 'node:path';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type CertificateCheckArgs, cloneRepository, isGitError, openRepository } from '../index';
+import { type CertificateCheckArgs, cloneRepository, isGitError, openRepository, type SshHostKeyType } from '../index';
 import { useFixture } from './fixtures';
 import { createGitHttpsServer, createSelfSignedCertificate, hasGit, type TlsCertificate } from './http-server';
 import { createSshServer, type SshServer } from './ssh-server';
@@ -33,6 +34,23 @@ describe('certificate check callback over SSH (needs sshd and ssh-keygen)', () =
         .replace(/=+$/, '')
     ).toEqual(ssh!.fingerprint);
   });
+
+  it.for<[SshHostKeyType, type: string, bits: number]>([
+    ['Rsa', 'rsa', 2048],
+    ['Ecdsa256', 'ecdsa', 256],
+    ['Ecdsa384', 'ecdsa', 384],
+    ['Ecdsa521', 'ecdsa', 521],
+  ])('names the type %s of a host key', async ([hostKeyType, type, bits], { skip }) => {
+    const server = await createSshServer('none', [type, bits]);
+    // The security policy of a system can turn off a type.
+    skip(server == null, `sshd does not start with a key of the type ${type}`);
+    const certificateCheck = vi.fn((_args: CertificateCheckArgs) => false);
+    await expect(
+      cloneRepository(server!.url, await makeTmpDir('clone'), { fetch: { callbacks: { certificateCheck } } })
+    ).rejects.toThrow(/certificate check callback rejected/);
+
+    expect(certificateCheck.mock.calls[0]![0].certificate).toMatchObject({ type: 'HostKey', hostKeyType });
+  });
 });
 
 let tls: TlsCertificate | null = null;
@@ -57,7 +75,10 @@ describe('certificate check callback (needs openssl and git http-backend)', () =
   it('accepts a self-signed certificate only when the callback returns true', async () => {
     const { head, url } = await serveOverHttps();
     // SecureTransport and OpenSSL report class Ssl; WinHTTP reports class Http with code Certificate.
-    const untrusted = (e: unknown) => isGitError(e) && (e.errorClass === 'Ssl' || e.code === 'Certificate');
+    const untrusted = (e: unknown) =>
+      isGitError(e) &&
+      (e.errorClass === 'Ssl' || e.code === 'Certificate') &&
+      !e.message.includes('certificate check callback');
     await expect(cloneRepository(url, await makeTmpDir('clone'))).rejects.toSatisfy(untrusted);
     await expect(
       cloneRepository(url, await makeTmpDir('clone'), { fetch: { callbacks: { certificateCheck: () => undefined } } })

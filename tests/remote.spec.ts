@@ -274,8 +274,8 @@ describe('remote', () => {
       const names = await fs.readdir(path.join(repo.path(), 'refs/remotes/origin'), { encoding: 'buffer' });
       return names.map(x => x.toString('latin1')).sort();
     };
-    const fetch = async () => {
-      const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+    const fetch = async (prune?: FetchPrune) => {
+      const { references } = await remote.fetch([], { fetch: { prune } });
       return references.sort((a, b) => a.refname.localeCompare(b.refname));
     };
 
@@ -285,7 +285,7 @@ describe('remote', () => {
       ['gone', head],
       ['later', parent],
     ]);
-    expect(await fetch()).toEqual([
+    expect(await fetch('On')).toEqual([
       { refname: 'refs/remotes/origin/before', oldId: null, newId: head },
       { refname: 'refs/remotes/origin/gone', oldId: null, newId: head },
       { refname: 'refs/remotes/origin/later', oldId: null, newId: parent },
@@ -307,11 +307,19 @@ describe('remote', () => {
       ['before', head],
       ['later', head],
     ]);
-    expect(await fetch()).toEqual([
+    expect(await fetch('On')).toEqual([
       { refname: 'refs/remotes/origin/gone', oldId: head, newId: null },
       { refname: 'refs/remotes/origin/later', oldId: parent, newId: head },
     ]);
     expect(await trackingBranches()).toEqual(['before', 'later', 'main']);
+
+    await setBranches([
+      ['before', head],
+      [badName, head],
+    ]);
+    repo.config().setBool('fetch.prune', true);
+    expect(await fetch()).toEqual([{ refname: 'refs/remotes/origin/later', oldId: head, newId: null }]);
+    expect(await trackingBranches()).toEqual(['before', 'caf\xe9', 'main']);
   });
 
   it('unshallow shallow repository', { skip: !hasGit }, async () => {
@@ -619,6 +627,10 @@ describe('remote', () => {
       credential: { type: 'Plain' },
       message: 'credential.password is required for Plain credentials',
     },
+    {
+      credential: { type: 'Username' },
+      message: 'credential.username is required for Username credentials',
+    },
   ])('rejects missing required fields for $credential.type credentials', async ({ credential, message }) => {
     const remote = await createLocalRemote();
     await expect(remote.fetch([], { fetch: { credential: credential as any } })).rejects.toMatchObject({
@@ -642,6 +654,7 @@ describe('remote', () => {
     { type: 'SSHKey', privateKey: 'synthetic-private-key' },
     { type: 'Plain', password: 'synthetic-password' },
     { type: 'Plain', password: '' },
+    { type: 'Username', username: 'synthetic-username' },
   ])('does not reject $type credentials with required fields present', async credential => {
     const remote = await createLocalRemote();
     await expect(remote.fetch([], { fetch: { credential: credential as any } })).resolves.toEqual({ references: [] });
