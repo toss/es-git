@@ -148,4 +148,18 @@ describe('worktree', () => {
     expect(repo.worktreeNames()).toEqual([]);
     await expect(fs.readdir(worktreePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
+
+  it('lock names the worktree if it is already locked', () => {
+    const worktree = repo.worktree('test', worktreePath, { lock: true });
+    // libgit2 keeps the message of the last error.
+    expect(() => repo.getCommit('d'.repeat(40))).toThrow();
+
+    expect(() => worktree.lock()).toThrowError(
+      expect.objectContaining({
+        code: 'Locked',
+        errorClass: 'Worktree',
+        message: "worktree 'test' is already locked",
+      })
+    );
+  });
 });

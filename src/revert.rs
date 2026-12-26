@@ -1,4 +1,4 @@
-use crate::checkout::CheckoutOptions;
+use crate::checkout::{checkout_builder, CheckoutOptions};
 use crate::commit::Commit;
 use crate::handle::Shared;
 use crate::index::Index;
@@ -10,6 +10,7 @@ use napi::bindgen_prelude::{Env, Unknown};
 use napi_derive::napi;
 
 #[napi(object)]
+#[derive(Default)]
 /// Options for revert behavior.
 ///
 /// Controls how a revert is performed when applying the inverse of a commit.
@@ -46,25 +47,17 @@ pub struct RevertOptions {
   pub checkout_options: Option<CheckoutOptions>,
 }
 
-impl TryFrom<RevertOptions> for git2::RevertOptions<'static> {
-  type Error = crate::Error;
-
-  fn try_from(value: RevertOptions) -> crate::Result<Self> {
-    let mut opts = git2::RevertOptions::new();
-
+impl From<RevertOptions> for git2::RevertOptions<'static> {
+  /// Leaves out `checkout_options`, which need the repository.
+  fn from(value: RevertOptions) -> Self {
+    let mut options = git2::RevertOptions::new();
     if let Some(mainline) = value.mainline {
-      opts.mainline(mainline);
+      options.mainline(mainline);
     }
-
-    if let Some(merge_opts) = value.merge_options {
-      opts.merge_opts(merge_opts.into());
+    if let Some(merge_options) = value.merge_options {
+      options.merge_opts(merge_options.into());
     }
-
-    if let Some(checkout_opts) = value.checkout_options {
-      opts.checkout_builder(checkout_opts.try_into()?);
-    }
-
-    Ok(opts)
+    options
   }
 }
 
@@ -124,9 +117,14 @@ impl Repository {
   pub fn revert(&self, commit: &Commit, options: Option<RevertOptions>) -> crate::Result<()> {
     let repo = self.inner.get()?;
     ensure_not_sparse(&repo, "revert")?;
-    let mut git_options = options.map(git2::RevertOptions::try_from).transpose()?;
+    let mut options = options.unwrap_or_default();
+    let (checkout, _dry_run) = checkout_builder(&repo, options.checkout_options.take())?;
+    let mut git_options = git2::RevertOptions::from(options);
+    if let Some(checkout) = checkout {
+      git_options.checkout_builder(checkout);
+    }
     let _index = self.inner.change_index()?;
-    repo.revert(&*commit.inner.get()?, git_options.as_mut())?;
+    repo.revert(&*commit.inner.get()?, Some(&mut git_options))?;
     Ok(())
   }
 

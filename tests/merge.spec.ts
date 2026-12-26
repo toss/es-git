@@ -1,3 +1,4 @@
+import './no-git-config';
 import { describe, expect, it } from 'vitest';
 import { openRepository } from '../index';
 import { commitFiles, signature, useFixture } from './fixtures';
@@ -48,5 +49,17 @@ describe('merge', () => {
 
     expect(analyze(ahead)).toMatchObject({ fastForward: true, upToDate: false });
     expect(analyze(head)).toMatchObject({ fastForward: false, upToDate: true });
+  });
+
+  it('skipReuc does not change failOnConflict', async () => {
+    const repo = await openRepository(await useFixture('commits'));
+    const base = repo.head().target()!;
+    const ours = repo.getCommit(await commitFiles(repo, { first: 'ours' }, 'ours', { parents: [base] }));
+    const theirs = repo.getCommit(await commitFiles(repo, { first: 'theirs' }, 'theirs', { parents: [base] }));
+
+    expect(repo.mergeCommits(ours, theirs, { skipReuc: true }).hasConflicts()).toBe(true);
+    expect(() => repo.mergeCommits(ours, theirs, { failOnConflict: true, skipReuc: false })).toThrowError(
+      expect.objectContaining({ code: 'MergeConflict' })
+    );
   });
 });

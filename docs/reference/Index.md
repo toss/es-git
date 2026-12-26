@@ -199,7 +199,7 @@ getByPath(path: string, stage?: IndexStage | null | undefined): IndexEntry | nul
       <li class="param-li">
         <span class="param-name">dev</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
         <br>
-        <p class="param-description">Device number, cut to 32 bits.</p>
+        <p class="param-description">Device number, cut to 32 bits. es-git records 0 for ordinary files, while git records the device that holds the file.</p>
       </li>
       <li class="param-li">
         <span class="param-name">fileSize</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>

@@ -414,7 +414,7 @@ function initRepository(
       <li class="param-li">
         <span class="param-name">externalTemplate</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">외부 템플릿을 사용할지 설정해요. 활성화하면 <code>templatePath</code>를 먼저 확인한 후, <code>git config init.templatedir</code>, <code>/usr/share/git-core-templates</code>(존재하는 경우) 순서로 검색해요. 기본값은 <code>true</code>예요.</p>
+        <p class="param-description">외부 템플릿을 사용할지 설정해요. 활성화하면 <code>templatePath</code>를 먼저 확인한 후, <code>git config init.templatedir</code>, <code>/usr/share/git-core/templates</code>(Windows에서는 설치된 Git의 템플릿, 존재하는 경우) 순서로 검색해요. 비활성화해도 <code>templatePath</code>를 설정했다면 그 템플릿은 사용해요. 기본값은 <code>true</code>예요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">initialHead</span><span class="param-type">string</span>
@@ -454,7 +454,7 @@ function initRepository(
       <li class="param-li">
         <span class="param-name">templatePath</span><span class="param-type">string</span>
         <br>
-        <p class="param-description"><code>externalTemplate</code> 옵션이 활성화된 경우, 사용할 템플릿 디렉터리 경로를 설정해요. 설정하지 않으면 기본 위치에서 템플릿을 검색해요.</p>
+        <p class="param-description">가장 먼저 확인할 템플릿 디렉터리 경로를 설정해요. <code>externalTemplate</code>이 <code>false</code>여도 사용해요. 설정하지 않으면 기본 위치에서 템플릿을 검색하고, <code>externalTemplate</code>이 <code>false</code>면 검색하지 않아요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">workdirPath</span><span class="param-type">string</span>
@@ -1122,6 +1122,8 @@ HEAD가 가리키는 커밋의 내용과 일치하도록 인덱스와 작업 트
 
 리포지토리에 이미 인덱스가 있으면 파일을 HEAD와 비교해요. 그래서 `setHead()` 직후에 호출하면 `force`를 설정하지 않는 한 두 커밋 사이에 달라진 파일을 쓰지 않아요. `recreateMissing`은 없는 파일만 써요. 브랜치를 전환하려면 `setHead()`보다 먼저 새 커밋으로 `checkoutTree()`를 호출하세요.
 
+`force`를 설정해도 작업 디렉터리의 파일이 이미 HEAD와 같으면 스테이징한 변경은 인덱스에 남아요.
+
 ```ts
 checkoutHead(options?: CheckoutOptions | undefined | null): void;
 ```
@@ -1172,7 +1174,7 @@ checkoutHead(options?: CheckoutOptions | undefined | null): void;
       <li class="param-li">
         <span class="param-name">dryRun</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">이 체크아웃이 충돌을 확인하되 실제 변경은 하지 않는 드라이 런을 수행해야 함을 나타내요.</p>
+        <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -1335,7 +1337,7 @@ checkoutIndex(
       <li class="param-li">
         <span class="param-name">dryRun</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">이 체크아웃이 충돌을 확인하지만 실제 변경은 하지 않는 드라이런을 수행해야 함을 나타내요.</p>
+        <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -1495,7 +1497,7 @@ checkoutTree(treeish: GitObject, options?: CheckoutOptions | undefined | null): 
       <li class="param-li">
         <span class="param-name">dryRun</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">이 체크아웃이 충돌을 확인하지만 실제 변경 사항은 만들지 않는 드라이런을 수행해야 함을 나타내요.</p>
+        <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -1664,7 +1666,7 @@ cherrypick(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">충돌을 확인하되 실제 변경은 하지 않는 드라이 런을 수행할지 여부</p>
+            <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -1831,7 +1833,7 @@ cherrypick(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않을지 여부</p>
+            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않을지 여부. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -2005,7 +2007,7 @@ cherrypickCommit(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않을지 여부.</p>
+            <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않을지 여부. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -4002,17 +4004,7 @@ diffTreeToTree(
   <li class="param-li param-li-root">
     <span class="param-type">Diff</span>
     <br>
-    <p class="param-description">두 트리 간의 diff 결과를 반환해요.</p>
-  </li>
-</ul>
-
-### 에러
-
-<ul class="param-ul">
-  <li class="param-li param-li-root">
-    <span class="param-type">Error</span>
-    <br>
-    <p class="param-description"><code>oldTree</code>와 <code>newTree</code>가 모두 <code>null</code>이면 오류가 발생해요.</p>
+    <p class="param-description">두 트리 간의 diff 결과를 반환해요. 두 트리를 모두 넘기지 않으면 빈 결과를 반환해요.</p>
   </li>
 </ul>
 
@@ -6188,6 +6180,8 @@ isBare(): boolean;
 
 이 리포지토리가 비어 있는지 확인해요.
 
+빈 리포지토리는 레퍼런스가 없고 HEAD가 기본 브랜치를 가리켜요. 기본 브랜치는 git 설정의 `init.defaultBranch`이고, 설정이 없으면 `master`예요. 그래서 다른 `initialHead`로 새로 만든 리포지토리는 비어 있지 않다고 나와요.
+
 ```ts
 isEmpty(): boolean;
 ```
@@ -6430,7 +6424,7 @@ merge(
       <li class="param-li">
         <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않음</p>
+        <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않음. 지금은 효과가 없어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -6487,7 +6481,7 @@ merge(
       <li class="param-li">
         <span class="param-name">dryRun</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">이 체크아웃이 충돌을 확인하지만 실제 변경은 하지 않는 드라이런을 수행해야 함을 나타냄</p>
+        <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -6687,7 +6681,7 @@ mergeCommits(
       <li class="param-li">
         <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">생성된 인덱스에 REUC 확장을 작성하지 않음</p>
+        <p class="param-description">생성된 인덱스에 REUC 확장을 작성하지 않음. 지금은 효과가 없어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -6818,7 +6812,7 @@ mergeTrees(
       <li class="param-li">
         <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않음</p>
+        <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않음. 지금은 효과가 없어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7042,7 +7036,7 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
       <li class="param-li">
         <span class="param-name">checkoutOptions</span><span class="param-type">CheckoutOptions</span>
         <br>
-        <p class="param-description"><code>Repository::rebase</code>, <code>next()</code> 및 <code>abort()</code> 중 파일이 작성되는 방법을 제어하는 옵션입니다. <code>init</code> 및 <code>next</code>에서는 기본값으로 최소 전략인 <code>GIT_CHECKOUT_SAFE</code>가 설정되며, <code>abort</code>에서는 git 의미론에 맞추기 위해 기본값으로 최소 전략인 <code>GIT_CHECKOUT_FORCE</code>가 설정됩니다.</p>
+        <p class="param-description"><code>Repository::rebase</code>, <code>next()</code> 및 <code>abort()</code> 중 파일이 작성되는 방법을 제어하는 옵션입니다. <code>init</code> 및 <code>next</code>에서는 기본값으로 최소 전략인 <code>GIT_CHECKOUT_SAFE</code>가 설정되며, <code>abort</code>에서는 git 의미론에 맞추기 위해 기본값으로 최소 전략인 <code>GIT_CHECKOUT_FORCE</code>가 설정됩니다. <code>dryRun</code>은 <code>inMemory</code>를 켠 <code>rebase()</code>에서만 쓸 수 있어요. 그 외에는 각 단계에 이전 단계의 파일이 필요해서 <code>InvalidArg</code> 에러를 던져요.</p>
         <ul class="param-ul">
           <li class="param-li">
             <span class="param-name">allowConflicts</span><span class="param-type">boolean</span>
@@ -7082,7 +7076,7 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">충돌을 확인하지만 실제로 변경하지 않도록 이 체크아웃이 드라이 런을 수행하도록 표시합니다.</p>
+            <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -7249,7 +7243,7 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장자를 기록하지 않습니다.</p>
+            <p class="param-description">생성된 인덱스에 REUC 확장자를 기록하지 않습니다. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7589,7 +7583,7 @@ pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined 
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않을지 여부</p>
+            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않을지 여부. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7738,7 +7732,7 @@ rebase(
       <li class="param-li">
         <span class="param-name">checkoutOptions</span><span class="param-type">CheckoutOptions</span>
         <br>
-        <p class="param-description"><code>Repository::rebase</code>, <code>next()</code> 및 <code>abort()</code> 중에 파일이 작성되는 방식에 대한 옵션이에요. <code>init</code> 및 <code>next</code>에서는 최소 전략인 <code>GIT_CHECKOUT_SAFE</code>가 기본값이며, <code>abort</code>에서는 Git 의미론을 맞추기 위해 최소 전략 <code>GIT_CHECKOUT_FORCE</code>가 기본값이에요.</p>
+        <p class="param-description"><code>Repository::rebase</code>, <code>next()</code> 및 <code>abort()</code> 중에 파일이 작성되는 방식에 대한 옵션이에요. <code>init</code> 및 <code>next</code>에서는 최소 전략인 <code>GIT_CHECKOUT_SAFE</code>가 기본값이며, <code>abort</code>에서는 Git 의미론을 맞추기 위해 최소 전략 <code>GIT_CHECKOUT_FORCE</code>가 기본값이에요. <code>dryRun</code>은 <code>inMemory</code>를 켠 <code>rebase()</code>에서만 쓸 수 있어요. 그 외에는 각 단계에 이전 단계의 파일이 필요해서 <code>InvalidArg</code> 에러를 던져요.</p>
         <ul class="param-ul">
           <li class="param-li">
             <span class="param-name">allowConflicts</span><span class="param-type">boolean</span>
@@ -7778,7 +7772,7 @@ rebase(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">충돌을 확인하지만 실제로 변경을 가하지 않는 드라이런을 수행할지 여부를 나타내요.</p>
+            <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -7945,7 +7939,7 @@ rebase(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않아요.</p>
+            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않아요. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -8206,7 +8200,7 @@ revert(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">실제 변경 없이 충돌 확인만 수행하는 드라이 런으로 체크아웃을 실행할지 여부를 나타내요.</p>
+            <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -8373,7 +8367,7 @@ revert(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 작성하지 않아요.</p>
+            <p class="param-description">생성된 인덱스에 REUC 확장을 작성하지 않아요. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -8539,7 +8533,7 @@ revertCommit(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않을지 여부.</p>
+            <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않을지 여부. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>

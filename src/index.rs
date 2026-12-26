@@ -29,7 +29,8 @@ pub struct IndexEntry {
   pub ctime: DateTime<Utc>,
   /// Time of the last change to the file's content, as recorded.
   pub mtime: DateTime<Utc>,
-  /// Device number, cut to 32 bits.
+  /// Device number, cut to 32 bits. es-git records 0 for ordinary files, while
+  /// git records the device that holds the file.
   pub dev: u32,
   /// Inode number, cut to 32 bits.
   pub ino: u32,

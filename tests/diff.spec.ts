@@ -337,6 +337,27 @@ B
     }));
     expect(deltas).toEqual([{ status: 'Renamed', oldPath: 'A', newPath: 'A-renamed' }]);
   });
+
+  it.skipIf(process.platform === 'win32')('mode of a file and a symbolic link that replaced each other', async () => {
+    const p = await useFixture('commits');
+    const repo = await openRepository(p);
+    repo.config().setBool('core.symlinks', true);
+    await fs.symlink('first', path.join(p, 'link'));
+    const index = repo.index();
+    index.addPath('link');
+    index.write();
+    await fs.rm(path.join(p, 'first'));
+    await fs.symlink('second', path.join(p, 'first'));
+    await fs.rm(path.join(p, 'link'));
+    await fs.writeFile(path.join(p, 'link'), 'file');
+
+    const diff = repo.diffIndexToWorkdir(null, { includeTypechange: true, ignoreFilemode: true });
+
+    expect([...diff.deltas()].map(x => [x.newFile().path(), x.oldFile().mode(), x.newFile().mode()])).toEqual([
+      ['first', 'Blob', 'Link'],
+      ['link', 'Link', 'Blob'],
+    ]);
+  });
 });
 
 describe('diff between trees', () => {

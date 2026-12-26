@@ -1,5 +1,5 @@
 use crate::annotated_commit::AnnotatedCommit;
-use crate::checkout::CheckoutOptions;
+use crate::checkout::{checkout_builder, CheckoutOptions};
 use crate::commit::Commit;
 use crate::handle::{find, Shared};
 use crate::index::Index;
@@ -52,7 +52,9 @@ pub struct MergeOptions {
   /// If a conflict occurs, exit immediately instead of attempting to continue
   /// resolving conflicts
   pub fail_on_conflict: Option<bool>,
-  /// Do not write the REUC extension on the generated index
+  /// Do not write the REUC extension on the generated index.
+  ///
+  /// This has no effect at the moment.
   pub skip_reuc: Option<bool>,
   /// If the commits being merged have multiple merge bases, do not build a
   /// recursive merge base (by merging the multiple merge bases), instead
@@ -100,9 +102,6 @@ impl From<MergeOptions> for git2::MergeOptions {
     }
     if let Some(fail) = value.fail_on_conflict {
       options.fail_on_conflict(fail);
-    }
-    if let Some(skip) = value.skip_reuc {
-      options.skip_reuc(skip);
     }
     if let Some(disable) = value.no_recursive {
       options.no_recursive(disable);
@@ -402,9 +401,7 @@ impl Repository {
       .collect::<crate::Result<Vec<_>>>()?;
     let commits = annotated_commits.iter().map(|x| &**x).collect::<Vec<_>>();
     let mut merge_opts = merge_options.map(git2::MergeOptions::from);
-    let mut checkout_opts = checkout_options
-      .map(git2::build::CheckoutBuilder::try_from)
-      .transpose()?;
+    let (mut checkout_opts, _dry_run) = checkout_builder(&repo, checkout_options)?;
     let _index = self.inner.change_index()?;
     repo.merge(commits.as_slice(), merge_opts.as_mut(), checkout_opts.as_mut())?;
     Ok(())

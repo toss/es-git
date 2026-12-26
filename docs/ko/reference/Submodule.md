@@ -130,7 +130,7 @@ clone(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">충돌 여부만 확인하고 실제 변경은 하지 않는 드라이 런으로 checkout을 수행할지 여부</p>
+            <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -624,6 +624,8 @@ sync(options?: null | undefined, signal?: AbortSignal | null | undefined): Promi
 
 `git submodule update --checkout`처럼 `updateStrategy()`가 무엇을 반환하든 항상 커밋을 체크아웃해요. 값이 `None`인 서브모듈도 업데이트해요.
 
+`options.checkout.dryRun`을 설정해도 리포지토리가 없는 서브모듈의 리포지토리를 만들고, 서브모듈의 HEAD를 옮겨요. 서브모듈의 파일만 그대로 둬요.
+
 ```ts
 update(
   options?: SubmoduleUpdateOptions | null | undefined,
@@ -687,7 +689,7 @@ update(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">충돌을 확인하되 실제 변경은 하지 않는 드라이 런으로 checkout을 수행할지 여부</p>
+            <p class="param-description">작업 디렉터리의 파일을 바꾸지 않아요. <code>merge()</code>, <code>cherrypick()</code>, <code>revert()</code>는 이 옵션을 켜도 리포지토리를 바꿔요. <code>updateIndex</code>가 <code>false</code>이거나 <code>skipUnmerged</code>가 <code>true</code>인 경우가 아니면 체크아웃하는 경로의 충돌을 인덱스에 기록하고, <code>cleanupState()</code>를 호출하기 전까지 <code>state()</code>가 달라져요. 작업 디렉터리, 인덱스, 상태를 바꾸지 않고 결과만 계산하려면 <code>mergeCommits()</code>, <code>cherrypickCommit()</code>, <code>revertCommit()</code>을 사용하세요. 이때도 객체는 쓸 수 있어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>

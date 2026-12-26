@@ -354,7 +354,7 @@ function initRepository(
       <li class="param-li">
         <span class="param-name">externalTemplate</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Enable or disable using external templates.  If enabled, then the <code>template_path</code> option will be queried first, then <code>init.templatedir</code> from the global config, and finally <code>/usr/share/git-core-templates</code> will be used (if it exists).  Defaults to <code>true</code>.</p>
+        <p class="param-description">Enable or disable using external templates.  If enabled, then the <code>templatePath</code> option will be queried first, then <code>init.templatedir</code> from the global config, and finally <code>/usr/share/git-core/templates</code> (on Windows, the templates of an installed Git) will be used (if it exists).  If disabled, <code>templatePath</code> is still used when it is set.  Defaults to <code>true</code>.</p>
       </li>
       <li class="param-li">
         <span class="param-name">initialHead</span><span class="param-type">string</span>
@@ -394,7 +394,7 @@ function initRepository(
       <li class="param-li">
         <span class="param-name">templatePath</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">When the <code>externalTemplate</code> option is set, this is the first location to check for the template directory.  If this is not configured, then the default locations will be searched instead.</p>
+        <p class="param-description">The first location to check for the template directory, also when <code>externalTemplate</code> is <code>false</code>.  If this is not set, the default locations are searched, unless <code>externalTemplate</code> is <code>false</code>.</p>
       </li>
       <li class="param-li">
         <span class="param-name">workdirPath</span><span class="param-type">string</span>
@@ -1067,6 +1067,8 @@ If the repository already has an index, files are compared with HEAD. Right afte
 write the files that differ between the two commits, unless `force` is set; `recreateMissing` writes only the
 missing ones. To switch branches, call `checkoutTree()` with the new commit before `setHead()`.
 
+With `force`, a staged change stays in the index if the file in the working directory already equals the one in HEAD.
+
 ```ts
 checkoutHead(options?: CheckoutOptions | undefined | null): void;
 ```
@@ -1117,7 +1119,7 @@ checkoutHead(options?: CheckoutOptions | undefined | null): void;
       <li class="param-li">
         <span class="param-name">dryRun</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+        <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
       </li>
       <li class="param-li">
         <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -1280,7 +1282,7 @@ checkoutIndex(
       <li class="param-li">
         <span class="param-name">dryRun</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+        <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
       </li>
       <li class="param-li">
         <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -1441,7 +1443,7 @@ checkoutTree(treeish: GitObject, options?: CheckoutOptions | undefined | null): 
       <li class="param-li">
         <span class="param-name">dryRun</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+        <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
       </li>
       <li class="param-li">
         <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -1610,7 +1612,7 @@ cherrypick(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+            <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -1777,7 +1779,7 @@ cherrypick(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Do not write the REUC extension on the generated index</p>
+            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -1951,7 +1953,7 @@ cherrypickCommit(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Do not write the REUC extension on the generated index</p>
+            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -3648,17 +3650,7 @@ diffTreeToTree(
   <li class="param-li param-li-root">
     <span class="param-type">Diff</span>
     <br>
-    <p class="param-description">Diff between two tree objects.</p>
-  </li>
-</ul>
-
-### Errors
-
-<ul class="param-ul">
-  <li class="param-li param-li-root">
-    <span class="param-type">Error</span>
-    <br>
-    <p class="param-description">Throws error if the <code>oldTree</code> and <code>newTree</code> is <code>null</code>.</p>
+    <p class="param-description">Diff between two tree objects. It is empty if you pass neither tree.</p>
   </li>
 </ul>
 
@@ -5654,6 +5646,10 @@ isBare(): boolean;
 
 Tests whether this repository is empty.
 
+An empty repository has no references, and HEAD points to the default
+branch: `init.defaultBranch` in the git config, or `master`. A new
+repository with another `initialHead` is therefore not empty.
+
 ```ts
 isEmpty(): boolean;
 ```
@@ -5901,7 +5897,7 @@ merge(
       <li class="param-li">
         <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Do not write the REUC extension on the generated index</p>
+        <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
       </li>
       <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -5958,7 +5954,7 @@ merge(
       <li class="param-li">
         <span class="param-name">dryRun</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+        <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
       </li>
       <li class="param-li">
         <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -6163,7 +6159,7 @@ mergeCommits(
       <li class="param-li">
         <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Do not write the REUC extension on the generated index</p>
+        <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
       </li>
       <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -6299,7 +6295,7 @@ mergeTrees(
       <li class="param-li">
         <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Do not write the REUC extension on the generated index</p>
+        <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
       </li>
       <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -6524,7 +6520,7 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
       <li class="param-li">
         <span class="param-name">checkoutOptions</span><span class="param-type">CheckoutOptions</span>
         <br>
-        <p class="param-description">Options to control how files are written during <code>Repository::rebase</code>, <code>next()</code> and <code>abort()</code>. Note that a minimum strategy of <code>GIT_CHECKOUT_SAFE</code> is defaulted in <code>init</code> and <code>next</code>, and a minimum strategy of <code>GIT_CHECKOUT_FORCE</code> is defaulted in <code>abort</code> to match git semantics.</p>
+        <p class="param-description">Options to control how files are written during <code>Repository::rebase</code>, <code>next()</code> and <code>abort()</code>. Note that a minimum strategy of <code>GIT_CHECKOUT_SAFE</code> is defaulted in <code>init</code> and <code>next</code>, and a minimum strategy of <code>GIT_CHECKOUT_FORCE</code> is defaulted in <code>abort</code> to match git semantics.  <code>dryRun</code> works only in <code>rebase()</code> with <code>inMemory</code>. Otherwise it throws an <code>InvalidArg</code> error, because each step needs the files of the one before.</p>
         <ul class="param-ul">
           <li class="param-li">
             <span class="param-name">allowConflicts</span><span class="param-type">boolean</span>
@@ -6564,7 +6560,7 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+            <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -6731,7 +6727,7 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Do not write the REUC extension on the generated index</p>
+            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7059,7 +7055,7 @@ pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined 
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Do not write the REUC extension on the generated index</p>
+            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7208,7 +7204,7 @@ rebase(
       <li class="param-li">
         <span class="param-name">checkoutOptions</span><span class="param-type">CheckoutOptions</span>
         <br>
-        <p class="param-description">Options to control how files are written during <code>Repository::rebase</code>, <code>next()</code> and <code>abort()</code>. Note that a minimum strategy of <code>GIT_CHECKOUT_SAFE</code> is defaulted in <code>init</code> and <code>next</code>, and a minimum strategy of <code>GIT_CHECKOUT_FORCE</code> is defaulted in <code>abort</code> to match git semantics.</p>
+        <p class="param-description">Options to control how files are written during <code>Repository::rebase</code>, <code>next()</code> and <code>abort()</code>. Note that a minimum strategy of <code>GIT_CHECKOUT_SAFE</code> is defaulted in <code>init</code> and <code>next</code>, and a minimum strategy of <code>GIT_CHECKOUT_FORCE</code> is defaulted in <code>abort</code> to match git semantics.  <code>dryRun</code> works only in <code>rebase()</code> with <code>inMemory</code>. Otherwise it throws an <code>InvalidArg</code> error, because each step needs the files of the one before.</p>
         <ul class="param-ul">
           <li class="param-li">
             <span class="param-name">allowConflicts</span><span class="param-type">boolean</span>
@@ -7248,7 +7244,7 @@ rebase(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+            <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -7415,7 +7411,7 @@ rebase(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Do not write the REUC extension on the generated index</p>
+            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7677,7 +7673,7 @@ revert(
           <li class="param-li">
             <span class="param-name">dryRun</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Indicate that this checkout should perform a dry run by checking for conflicts but not make any actual changes.</p>
+            <p class="param-description">Do not change any file in the working directory.  <code>merge()</code>, <code>cherrypick()</code> and <code>revert()</code> still change the repository with this option: conflicts in the paths of the checkout go into the index unless <code>updateIndex</code> is <code>false</code> or <code>skipUnmerged</code> is <code>true</code>, and <code>state()</code> changes until <code>cleanupState()</code>. Use <code>mergeCommits()</code>, <code>cherrypickCommit()</code> or <code>revertCommit()</code> to compute the result without a change to the working directory, the index or the state. They can still write objects.</p>
           </li>
           <li class="param-li">
             <span class="param-name">filePerm</span><span class="param-type">number</span>
@@ -7844,7 +7840,7 @@ revert(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Do not write the REUC extension on the generated index</p>
+            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -8011,7 +8007,7 @@ revertCommit(
           <li class="param-li">
             <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Do not write the REUC extension on the generated index</p>
+            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
