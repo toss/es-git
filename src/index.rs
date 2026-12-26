@@ -11,7 +11,7 @@ use napi_derive::napi;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The bits of `git2::IndexEntry::flags` that hold the stage.
 pub(crate) const STAGE_MASK: u16 = 0x3000;
@@ -160,18 +160,24 @@ pub struct IndexAddAllOptions {
 }
 
 impl IndexAddAllOptions {
-  pub fn get_flag(&self) -> git2::IndexAddOption {
-    let mut flag = git2::IndexAddOption::DEFAULT;
-    if let Some(true) = self.force {
-      flag |= git2::IndexAddOption::FORCE;
+  /// libgit2 ignores its flag for literal pathspecs when it matches files, so `match_unskipped` does that instead.
+  fn is_literal(&self) -> bool {
+    self.disable_pathspec_match == Some(true)
+  }
+
+  fn checks_pathspec(&self) -> bool {
+    self.check_pathspec == Some(true) && self.force != Some(true)
+  }
+
+  fn get_flag(&self) -> git2::IndexAddOption {
+    if self.force == Some(true) {
+      // libgit2 adds ignored files only if no other flag is set.
+      git2::IndexAddOption::FORCE
+    } else if self.checks_pathspec() && !self.is_literal() {
+      git2::IndexAddOption::CHECK_PATHSPEC
+    } else {
+      git2::IndexAddOption::DEFAULT
     }
-    if let Some(true) = self.disable_pathspec_match {
-      flag |= git2::IndexAddOption::DISABLE_PATHSPEC_MATCH;
-    }
-    if let Some(true) = self.check_pathspec {
-      flag |= git2::IndexAddOption::CHECK_PATHSPEC;
-    }
-    flag
   }
 }
 
@@ -322,13 +328,31 @@ pub(crate) fn same_entries(a: &git2::Index, b: &git2::Index) -> bool {
 }
 
 /// Runs a libgit2 pathspec operation that passes over what `skip` protects, which it would otherwise remove from the
-/// index, and asks `on_match` about every other path.
+/// index, and asks `on_match` about every other path. `literal` replaces `pathspecs`.
 fn match_unskipped(
   mut on_match: Option<&mut git2::IndexMatchedPath<'_>>,
   skip: &SkippedEntries,
   pathspecs: Vec<String>,
+  literal: Option<Vec<LiteralPathspec>>,
   run: impl FnOnce(&[String], Option<&mut git2::IndexMatchedPath<'_>>) -> std::result::Result<(), git2::Error>,
 ) -> crate::Result<std::result::Result<(), git2::Error>> {
+  if let Some(names) = literal.filter(|x| !x.is_empty()) {
+    let mut callback = |path: &Path, _: &[u8]| {
+      let Some(name) = names.iter().find(|x| x.matches(path)) else {
+        return SKIP;
+      };
+      if skip.protects(&path_to_bytes(path)) {
+        return SKIP;
+      }
+      on_match.as_mut().map_or(PROCEED, |x| x(path, name.given.as_bytes()))
+    };
+    let patterns: Vec<_> = names.iter().flat_map(LiteralPathspec::patterns).collect();
+    // Without a pattern, libgit2 takes every path.
+    if patterns.is_empty() {
+      return Ok(Ok(()));
+    }
+    return Ok(run(&patterns, Some(&mut callback)));
+  }
   if on_match.is_none() && skip.is_empty() {
     return Ok(run(&pathspecs, None));
   }
@@ -340,6 +364,65 @@ fn match_unskipped(
     on_match.as_mut().map_or(PROCEED, |x| x(path, pathspec))
   };
   Ok(run(&pathspecs, Some(&mut callback)))
+}
+
+/// The name of a file, or of a directory with all that is in it.
+struct LiteralPathspec {
+  given: String,
+  /// Without `.` and `..`, so it is empty for the working directory itself.
+  path: PathBuf,
+  /// Whether it cannot be the name of a file.
+  is_directory: bool,
+}
+
+impl LiteralPathspec {
+  fn new(given: String) -> Self {
+    let mut path = PathBuf::new();
+    for component in Path::new(&given).components() {
+      match component {
+        Component::CurDir => {}
+        Component::ParentDir if path.file_name().is_some() => {
+          path.pop();
+        }
+        _ => path.push(component),
+      }
+    }
+    let is_directory = matches!(given.rsplit(std::path::is_separator).next(), Some("" | "." | ".."));
+    Self {
+      given,
+      path,
+      is_directory,
+    }
+  }
+
+  /// Patterns with which libgit2 finds at least every path that this name matches. They keep unrelated paths from the
+  /// callback, because git2 panics on Windows when it passes one that is not UTF-8. There are none for a name outside
+  /// the working directory.
+  fn patterns(&self) -> Vec<String> {
+    let is_special = |c: char| {
+      matches!(c, '*' | '?' | '[' | '!' | '#' | ' ')
+        || c.is_ascii_control()
+        || (c == '\\' && !std::path::is_separator(c))
+    };
+    let path = self.path.to_string_lossy();
+    if path.is_empty() {
+      return vec!["*".to_string()];
+    }
+    if !util::starts_with_name(&self.path) {
+      return vec![];
+    }
+    if !path.contains(is_special) {
+      return vec![path.into_owned()];
+    }
+    let pattern = path.replace(is_special, "?");
+    vec![format!("{pattern}/*"), pattern]
+  }
+
+  fn matches(&self, path: &Path) -> bool {
+    // libgit2 gives a nested repository that is not in the index with a trailing slash.
+    let is_file = path == self.path && !path_to_bytes(path).ends_with(b"/");
+    path.starts_with(&self.path) && !(self.is_directory && is_file)
+  }
 }
 
 #[napi]
@@ -486,9 +569,18 @@ impl Index {
     let flag = options
       .as_ref()
       .map_or(git2::IndexAddOption::DEFAULT, IndexAddAllOptions::get_flag);
+    let is_literal = options.as_ref().is_some_and(IndexAddAllOptions::is_literal);
+    let checks_literal = is_literal && options.as_ref().is_some_and(IndexAddAllOptions::checks_pathspec);
     let on_match = options.and_then(|x| x.on_match);
+    if is_literal {
+      util::reject_nul_in("pathspecs", &pathspecs)?;
+    }
     self.inner.change_entries(|| {
-      self.change_matches(env, on_match, pathspecs, |index, pathspecs, cb| {
+      let literal = is_literal.then(|| self.literal_pathspecs(&pathspecs)).transpose()?;
+      if let Some(names) = literal.as_ref().filter(|_| checks_literal) {
+        self.reject_ignored(names)?;
+      }
+      self.change_matches(env, on_match, pathspecs, literal, |index, pathspecs, cb| {
         index.add_all(pathspecs, flag, cb)
       })
     })
@@ -703,7 +795,7 @@ impl Index {
   ) -> crate::Result<()> {
     let on_match = options.and_then(|x| x.on_match);
     self.inner.change_entries(|| {
-      self.change_matches(env, on_match, pathspecs, |index, pathspecs, cb| {
+      self.change_matches(env, on_match, pathspecs, None, |index, pathspecs, cb| {
         index.update_all(pathspecs, cb)
       })
     })
@@ -813,6 +905,56 @@ impl Index {
     }
   }
 
+  fn literal_pathspecs(&self, pathspecs: &[String]) -> crate::Result<Vec<LiteralPathspec>> {
+    let mut names: Vec<_> = pathspecs
+      .iter()
+      .filter(|x| !x.is_empty())
+      .cloned()
+      .map(LiteralPathspec::new)
+      .collect();
+    let index = self.inner.get()?;
+    for name in names
+      .iter_mut()
+      .filter(|x| x.is_directory && util::starts_with_name(&x.path))
+    {
+      // A submodule is a directory, but its entry has the path of the directory itself.
+      let entry = index.get_path(&name.path, 0);
+      name.is_directory = entry.is_none_or(|x| x.mode != u32::from(git2::FileMode::Commit));
+    }
+    Ok(names)
+  }
+
+  /// What `GIT_INDEX_ADD_CHECK_PATHSPEC` does, for names that libgit2 would read as patterns.
+  fn reject_ignored(&self, names: &[LiteralPathspec]) -> crate::Result<()> {
+    let Some(repo) = self.inner.owner() else { return Ok(()) };
+    let repo = repo.get()?;
+    let Some(workdir) = repo.workdir() else { return Ok(()) };
+    let index = self.inner.get()?;
+    for LiteralPathspec {
+      given,
+      path,
+      is_directory,
+    } in names
+    {
+      if !is_directory
+        && util::starts_with_name(path)
+        && index.get_path(path, 0).is_none()
+        && workdir.join(path).is_file()
+        && repo.is_path_ignored(path)?
+      {
+        return Err(
+          git2::Error::new(
+            git2::ErrorCode::InvalidSpec,
+            git2::ErrorClass::Invalid,
+            format!("pathspec contains ignored file '{given}'"),
+          )
+          .into(),
+        );
+      }
+    }
+    Ok(())
+  }
+
   fn remove_unskipped(
     &self,
     env: Env,
@@ -822,7 +964,7 @@ impl Index {
     let skip = self.skipped_entries()?;
     let mut index = self.inner.get_mut()?;
     let Some(on_match) = on_match else {
-      return Ok(match_unskipped(None, &skip, pathspecs, |pathspecs, cb| {
+      return Ok(match_unskipped(None, &skip, pathspecs, None, |pathspecs, cb| {
         index.remove_all(pathspecs, cb)
       })??);
     };
@@ -854,6 +996,7 @@ impl Index {
     env: Env,
     on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
     pathspecs: Vec<String>,
+    literal: Option<Vec<LiteralPathspec>>,
     run: impl FnOnce(
       &mut git2::Index,
       &[String],
@@ -864,7 +1007,7 @@ impl Index {
     let skip = self.skipped_entries()?;
     let Some(on_match) = on_match else {
       let mut index = self.inner.get_mut()?;
-      return Ok(match_unskipped(None, &skip, pathspecs, |pathspecs, cb| {
+      return Ok(match_unskipped(None, &skip, pathspecs, literal, |pathspecs, cb| {
         run(&mut index, pathspecs, cb)
       })??);
     };
@@ -874,10 +1017,10 @@ impl Index {
     let _parked = self.inner.park()?;
     let on_match: Option<&mut git2::IndexMatchedPath<'_>> = Some(&mut on_match);
     let result = match self.inner.second_handle()? {
-      Some(mut index) => match_unskipped(on_match, &skip, pathspecs, |x, cb| run(&mut index, x, cb))?,
+      Some(mut index) => match_unskipped(on_match, &skip, pathspecs, literal, |x, cb| run(&mut index, x, cb))?,
       None => {
         let mut index = self.inner.get_mut()?;
-        match_unskipped(on_match, &skip, pathspecs, |x, cb| run(&mut index, x, cb))?
+        match_unskipped(on_match, &skip, pathspecs, literal, |x, cb| run(&mut index, x, cb))?
       }
     };
     callback.check(result)
