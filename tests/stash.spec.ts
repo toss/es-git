@@ -1,3 +1,4 @@
+import './no-git-config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -51,6 +52,13 @@ describe('stash', () => {
     expect(list.len()).toBe(0);
     expect(list.isEmpty()).toBe(true);
     expect(list.get(0)).toBeNull();
+  });
+
+  it('stashList throws if refs/stash is corrupted', async () => {
+    const { repo, stash } = await setup();
+    await stash('stashed');
+    await fs.writeFile(path.join(repo.path(), 'refs', 'stash'), 'garbage\n');
+    expect(() => repo.stashList()).toThrow(expect.objectContaining({ errorClass: 'Reference' }));
   });
 
   it('describes HEAD in the message by default', async () => {
@@ -132,7 +140,7 @@ describe('stash', () => {
     expect(repo.getStatusFile('test.txt')).toMatchObject({ indexModified: true, wtModified: false });
   });
 
-  it('apply stages what was staged with reinstantiateIndex', async () => {
+  it.each(['stashApply', 'stashPop'] as const)('%s stages what was staged with reinstantiateIndex', async method => {
     const { repo, writeFile } = await setup();
     await writeFile('second', 'staged');
     const index = repo.index();
@@ -140,7 +148,7 @@ describe('stash', () => {
     index.write();
     repo.stashSave({ stasher: signature });
 
-    repo.stashApply(0, { reinstantiateIndex: true });
+    repo[method](0, { reinstantiateIndex: true });
 
     expect(repo.getStatusFile('second').indexModified).toBe(true);
   });
