@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   cloneRepository,
   initRepository,
@@ -400,6 +400,23 @@ describe('submodule', () => {
 
       await submodule.init();
       await submodule.update();
+      expect(submodule.workdirId()).toBe(tip);
+    });
+
+    it('reads the config that the environment names if the parent was opened with fromEnv', async () => {
+      const { childPath, tip } = await createSource();
+      const childUrl = pathToFileURL(childPath).toString();
+      const parent = await createParent(childUrl, tip);
+      const config = path.join(await makeTmpDir('submodule-env'), 'gitconfig');
+      await fs.writeFile(config, `[submodule "child"]\n\turl = ${childUrl}\n`);
+      onTestFinished(() => void vi.unstubAllEnvs());
+      vi.stubEnv('GIT_CONFIG_GLOBAL', config);
+      // Set if the tests run in a git hook.
+      vi.stubEnv('GIT_INDEX_FILE', undefined);
+      const submodule = (await openRepository(parent.path(), { fromEnv: true })).getSubmodule('child');
+
+      await submodule.update();
+
       expect(submodule.workdirId()).toBe(tip);
     });
 

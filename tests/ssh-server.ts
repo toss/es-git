@@ -39,19 +39,24 @@ export interface SshServer {
 }
 
 /**
- * SSH server with a fresh ed25519 host key, which accepts only logins of the current user with a key of the public
- * key file `authorizedKeys`.
+ * SSH server with a fresh host key of the type and size `hostKeyType`, which accepts only logins of the current user
+ * with a key of the public key file `authorizedKeys`.
  *
  * Runs the system `sshd` as the current user. `null` when `sshd` or `ssh-keygen` is not installed or does not start.
  */
-export async function createSshServer(authorizedKeys = 'none'): Promise<SshServer | null> {
+export async function createSshServer(
+  authorizedKeys = 'none',
+  hostKeyType: [type: string, bits?: number] = ['ed25519']
+): Promise<SshServer | null> {
   const sshd = await findSshd();
   if (sshd == null) {
     return null;
   }
   const dir = await makeTmpDir('sshd');
-  const hostKey = path.join(dir, 'host_ed25519');
-  const keygen = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', hostKey]);
+  const hostKey = path.join(dir, 'host_key');
+  const [type, bits] = hostKeyType;
+  const size = bits == null ? [] : ['-b', String(bits)];
+  const keygen = spawnSync('ssh-keygen', ['-q', '-t', type, ...size, '-N', '', '-f', hostKey]);
   if (keygen.status !== 0) {
     return null;
   }
