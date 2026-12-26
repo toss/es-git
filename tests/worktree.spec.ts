@@ -37,7 +37,7 @@ describe('worktree', () => {
 
   afterEach(async () => {
     // Clean up worktrees
-    const worktrees = repo.worktrees();
+    const worktrees = repo.worktreeNames();
     for (const name of worktrees) {
       repo.findWorktree(name)?.prune({ valid: true, locked: true, workingTree: true });
     }
@@ -84,7 +84,7 @@ describe('worktree', () => {
     repo.worktree('worktree1', path.join(baseWorktreePath, 'wt1-dir'));
     repo.worktree('worktree2', path.join(baseWorktreePath, 'wt2-dir'));
 
-    const worktrees = repo.worktrees();
+    const worktrees = repo.worktreeNames();
     expect(worktrees).toContain('worktree1');
     expect(worktrees).toContain('worktree2');
   });
@@ -215,7 +215,7 @@ describe('worktree', () => {
     });
 
     // Worktree should be removed from list
-    const worktrees = repo.worktrees();
+    const worktrees = repo.worktreeNames();
     expect(worktrees).not.toContain('test-worktree');
   });
 

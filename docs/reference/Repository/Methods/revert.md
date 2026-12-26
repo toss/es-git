@@ -162,7 +162,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">mainline</span><span class="param-type">number</span>
         <br>
-        <p class="param-description">Parent number for merge commits (1-based).  When reverting a merge commit, the mainline parent is the one you want to revert to. The mainline is the branch into which the merge was made.</p>
+        <p class="param-description">Parent number for merge commits (1-based).  The changes to undo are the ones the merge made relative to this parent. For a branch merged into main, <code>1</code> is main, so <code>1</code> undoes the changes of the branch.</p>
       </li>
       <li class="param-li">
         <span class="param-name">mergeOptions</span><span class="param-type">MergeOptions</span>

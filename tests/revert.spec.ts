@@ -503,7 +503,7 @@ describe('revert', () => {
     const secondCommit = repo.getCommit(secondOid);
     const thirdCommit = repo.getCommit(thirdOid);
 
-    const revertIndex = repo.revertCommit(secondCommit, thirdCommit, 0, { failOnConflict: false });
+    const revertIndex = repo.revertCommit(secondCommit, thirdCommit, { mergeOptions: { failOnConflict: false } });
 
     expect(revertIndex.hasConflicts()).toBe(true);
   });
@@ -681,7 +681,7 @@ describe('revert', () => {
     });
     const thirdCommit = repo.getCommit(thirdOid);
 
-    const revertIndex = repo.revertCommit(secondCommit, thirdCommit, 0);
+    const revertIndex = repo.revertCommit(secondCommit, thirdCommit);
 
     expect(revertIndex).toBeDefined();
     expect(revertIndex.constructor.name).toBe('Index');
@@ -712,7 +712,7 @@ describe('revert', () => {
       parents: [c1],
     });
 
-    const idx = repo.revertCommit(repo.getCommit(c2), repo.getCommit(c2), 0);
+    const idx = repo.revertCommit(repo.getCommit(c2), repo.getCommit(c2));
     repo.checkoutIndex(idx);
 
     const content = await fs.readFile(path.join(p, 'e2e.txt'), 'utf-8');

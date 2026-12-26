@@ -5,6 +5,7 @@ use crate::merge::MergeOptions;
 use crate::remote::{CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
 use crate::signature::{configured_signature, SignaturePayload};
+use crate::util::RenamedPullSignature;
 use git2::{ErrorCode, Oid};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -62,10 +63,12 @@ pub struct PullOptions {
   pub strategy: Option<PullStrategy>,
   /// Options for the fetch (credentials, proxy, depth, callbacks, ...).
   pub fetch: Option<FetchOptions>,
-  /// Signature used for the merge commit or as the committer of rebased commits.
+  /// Author and committer of the merge commit, or committer of the rebased commits.
   ///
   /// Defaults to the repository's default signature (`user.name` / `user.email`).
-  pub signature: Option<SignaturePayload>,
+  pub committer: Option<SignaturePayload>,
+  #[napi(skip_typescript)]
+  pub signature: Option<RenamedPullSignature>,
   /// Options for the merge, or for each step of the rebase.
   ///
   /// `failOnConflict: true` is not supported and throws.
@@ -451,22 +454,24 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
     branch,
     strategy,
     fetch,
-    signature,
+    committer,
     merge_options,
+    signature: _,
   } = options.unwrap_or(PullOptions {
     remote: None,
     branch: None,
     strategy: None,
     fetch: None,
-    signature: None,
+    committer: None,
     merge_options: None,
+    signature: None,
   });
   if merge_options.as_ref().and_then(|x| x.fail_on_conflict) == Some(true) {
     return Err(invalid_option(
       "`mergeOptions.failOnConflict` is not supported".to_string(),
     ));
   }
-  if let Some(payload) = &signature {
+  if let Some(payload) = &committer {
     git2::Signature::try_from(payload.clone())?;
   }
   ensure_can_pull(repo)?;
@@ -532,7 +537,7 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
     ))),
     Plan::Merge { .. } => {
       ensure_related(repo, head_oid, fetch_head)?;
-      let signature = resolve_signature(repo, signature)?;
+      let signature = resolve_signature(repo, committer)?;
       let their = repo
         .annotated_commit_from_fetchhead(&upstream.merge_ref, &url, &fetch_head)
         .map_err(git)?;
@@ -556,7 +561,7 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
       Ok(result(status, new_head))
     }
     Plan::Rebase => {
-      let signature = resolve_signature(repo, signature)?;
+      let signature = resolve_signature(repo, committer)?;
       let replay_base = replay_base(repo, head_oid, fetch_head, fork_point)?;
       ensure_unchanged(repo, &head)?;
       ensure_clean_for_rebase(repo, head_oid)?;
@@ -884,7 +889,7 @@ fn resolve_signature(repo: &git2::Repository, payload: Option<SignaturePayload>)
     Some(payload) => Ok(git2::Signature::try_from(payload)?),
     None => configured_signature(repo).map_err(|e| {
       pull_error(format!(
-        "no `signature` given and no default signature (user.name / user.email) is configured: {e}"
+        "no `committer` given and no default signature (user.name / user.email) is configured: {e}"
       ))
     }),
   }

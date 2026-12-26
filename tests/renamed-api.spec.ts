@@ -1,7 +1,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type MergeOptions, openRepository, type RebaseOptions, type Repository } from '../index';
+import {
+  type CherrypickCommitOptions,
+  type Index,
+  type MergeOptions,
+  openRepository,
+  type PullOptions,
+  type RebaseOptions,
+  type Repository,
+  type RevertCommitOptions,
+} from '../index';
 import { useFixture } from './fixtures';
 
 const signature = { name: 'Test User', email: 'test@example.com' };
@@ -42,6 +51,10 @@ function startRebase(repo: Repository, branch: string, upstream: string, options
   );
 }
 
+function readFile(repo: Repository, index: Index) {
+  return Buffer.from(repo.getObject(index.getByPath('file.txt')!.id).peelToBlob().content()).toString();
+}
+
 describe('renamed API', () => {
   it.each<{ options: RebaseOptions; state: string }>([
     { options: { inMemory: true }, state: 'Clean' },
@@ -60,8 +73,39 @@ describe('renamed API', () => {
     const { repo, ours, theirs } = await createConflictingBranches();
     const index = repo.mergeCommits(repo.getCommit(ours), repo.getCommit(theirs), options);
     expect(index.hasConflicts()).toBe(false);
-    const blob = repo.getObject(index.getByPath('file.txt')!.id).peelToBlob();
-    expect(Buffer.from(blob.content()).toString()).toBe(content);
+    expect(readFile(repo, index)).toBe(content);
+  });
+
+  it.each<{
+    method: 'cherrypickCommit' | 'revertCommit';
+    options: CherrypickCommitOptions & RevertCommitOptions;
+    content: string;
+  }>([
+    { method: 'cherrypickCommit', options: { mainline: 1 }, content: 'merged\n' },
+    {
+      method: 'cherrypickCommit',
+      options: { mainline: 2, mergeOptions: { fileFavor: 'Ours' } },
+      content: 'ours\n',
+    },
+    { method: 'revertCommit', options: { mainline: 1 }, content: 'ours\n' },
+    {
+      method: 'revertCommit',
+      options: { mainline: 2, mergeOptions: { fileFavor: 'Theirs' } },
+      content: 'theirs\n',
+    },
+  ])('$method of a merge commit follows $options', async ({ method, options, content }) => {
+    const { repo, ours, theirs } = await createConflictingBranches();
+    await fs.writeFile(path.join(repo.workdir()!, 'file.txt'), 'merged\n');
+    const merged = repo.index();
+    merged.addPath('file.txt');
+    const merge = repo.commit(repo.getTree(merged.writeTree()), 'merge', {
+      author: signature,
+      committer: signature,
+      parents: [ours, theirs],
+    });
+    const index = repo[method](repo.getCommit(merge), repo.getCommit(ours), options);
+    expect(index.hasConflicts()).toBe(false);
+    expect(readFile(repo, index)).toBe(content);
   });
 
   it.each<{ name: string; call: (repo: Repository, ours: string, theirs: string) => unknown; replacement: string }>([
@@ -81,6 +125,23 @@ describe('renamed API', () => {
       call: (repo, ours, theirs) =>
         startRebase(repo, ours, theirs, { mergeOptions: { filFavor: 'Ours' } as MergeOptions }),
       replacement: 'fileFavor',
+    },
+    {
+      name: 'signature in pull()',
+      call: repo => repo.pull({ signature } as PullOptions),
+      replacement: 'committer',
+    },
+    {
+      name: 'mainline as a number in cherrypickCommit()',
+      call: (repo, ours, theirs) =>
+        repo.cherrypickCommit(repo.getCommit(ours), repo.getCommit(theirs), 0 as CherrypickCommitOptions),
+      replacement: '{ mainline: 1 }',
+    },
+    {
+      name: 'mainline as a number in revertCommit()',
+      call: (repo, ours, theirs) =>
+        repo.revertCommit(repo.getCommit(ours), repo.getCommit(theirs), 0 as RevertCommitOptions),
+      replacement: '{ mainline: 1 }',
     },
   ])('rejects the removed option $name', async ({ call, replacement }) => {
     const { repo, ours, theirs } = await createConflictingBranches();

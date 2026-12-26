@@ -55,6 +55,16 @@ const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
 
+`fetch()` resolves to the local references it changed, including tags. `oldId` is `null` for a reference it created, and
+`newId` is `null` for one it deleted, which only happens when you prune. If nothing changed, `references` is empty.
+
+```ts
+const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+for (const { refname, oldId, newId } of references) {
+  console.log(refname, oldId ?? '(new)', newId ?? '(deleted)'); // refs/remotes/origin/main 9bb9b8a… 5f4c1d2…
+}
+```
+
 ::: warning
 Do not change the config of a repository while `fetch()`, `push()`, `prune()` or `defaultBranch()` runs on one of its
 remotes. Wait until the returned promise settles. These methods read the config on another thread, and a change at the
@@ -89,12 +99,12 @@ await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
 ```
 
 A merge commit, and the committer of rebased commits, use the repository's default signature (`user.name` and
-`user.email`). Pass `signature` to use another one. Fetch options such as credentials go in `fetch`.
+`user.email`). Pass `committer` to use another one. Fetch options such as credentials go in `fetch`.
 
 ```ts
 await repo.pull({
   strategy: 'Merge',
-  signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
+  committer: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
   fetch: {
     credential: {
       type: 'Plain',
