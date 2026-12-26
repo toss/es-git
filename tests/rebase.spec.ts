@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openRepository, type Rebase, type RebaseOperation } from '../index';
+import { openRepository, type Rebase, type RebaseOperation, type Signature } from '../index';
 import { useFixture } from './fixtures';
 
 describe('rebase', () => {
@@ -24,7 +24,12 @@ describe('rebase', () => {
   ])('rebase (no-conflict): feature onto main, iterating with %s', async (_, iterate) => {
     const p = await useFixture('empty');
     const repo = await openRepository(p);
-    const sig = { name: 'Test User', email: 'test@example.com' };
+    const sig: Signature = {
+      name: 'Test User',
+      email: 'test@example.com',
+      timestamp: 1678886400,
+      offset: 0,
+    };
 
     // initial commit (o0)
     let index = repo.index();
@@ -92,6 +97,7 @@ describe('rebase', () => {
     const featureAfter = repo.getReference('refs/heads/feature').target()!;
     const featureCommit = repo.getCommit(featureAfter);
     expect(featureCommit.message()).toBe('feat-1');
+    expect(featureCommit.committer()).toEqual(sig);
     expect(repo.getMergeBase(featureAfter, o1)).toEqual(o1);
 
     const mainStatus = repo.getStatusFile('main.txt');

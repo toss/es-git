@@ -2,7 +2,7 @@ use crate::abort::{AbortSignal, AsyncTask};
 use crate::merge::MergeOptions;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::repository::Repository;
-use crate::signature::SignaturePayload;
+use crate::signature::{configured_signature, SignaturePayload};
 use git2::{ErrorCode, Oid};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -423,6 +423,9 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
   if merge_options.as_ref().and_then(|x| x.fail_on_conflict) == Some(true) {
     return Err(pull_error("`mergeOptions.failOnConflict` is not supported".to_string()));
   }
+  if let Some(payload) = &signature {
+    git2::Signature::try_from(payload.clone())?;
+  }
   ensure_can_pull(repo)?;
 
   let head = Head::read(repo)?;
@@ -803,7 +806,7 @@ fn fetch_upstream(
 fn resolve_signature(repo: &git2::Repository, payload: Option<SignaturePayload>) -> Result<git2::Signature<'static>> {
   match payload {
     Some(payload) => Ok(git2::Signature::try_from(payload)?),
-    None => repo.signature().map_err(|e| {
+    None => configured_signature(repo).map_err(|e| {
       pull_error(format!(
         "no `signature` given and no default signature (user.name / user.email) is configured: {e}"
       ))

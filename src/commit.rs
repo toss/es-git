@@ -1,6 +1,6 @@
 use crate::object::GitObject;
 use crate::repository::Repository;
-use crate::signature::{explicit_signature, Signature, SignaturePayload};
+use crate::signature::{configured_signature, to_git_signature, Signature, SignaturePayload};
 use crate::tree::{Tree, TreeInner};
 use crate::util::share_owner;
 use chrono::{DateTime, Utc};
@@ -36,7 +36,7 @@ pub struct CommitOptions {
   /// ASCII-armored signature over the exact UTF-8 commit content. It is not verified.
   ///
   /// Use `commitCreateBuffer` to obtain the content and pass the same author and
-  /// committer identities with fixed `timeOptions` to both calls.
+  /// committer identities with a fixed `timestamp` to both calls.
   /// A single trailing newline is removed from the signature before storing it.
   pub signature: Option<String>,
   /// Header field name for the signature. Must not be empty or contain whitespace or NUL bytes.
@@ -322,8 +322,8 @@ impl Commit {
   pub fn amend(&self, options: Option<AmendOptions>, tree: Option<&Tree>) -> crate::Result<String> {
     let opts = options.unwrap_or_default();
     let update_ref = opts.update_ref;
-    let author = explicit_signature(opts.author)?;
-    let committer = explicit_signature(opts.committer)?;
+    let author = to_git_signature(opts.author)?;
+    let committer = to_git_signature(opts.committer)?;
     let message = opts.message;
     let message_encoding = opts.message_encoding;
 
@@ -396,7 +396,7 @@ impl Repository {
   /// Changing the content, including whitespace or line endings, invalidates the signature.
   ///
   /// When using `commit`, pass the same tree, message, parents, author and committer
-  /// with fixed `timeOptions` to both calls. Otherwise timestamps can differ when
+  /// with a fixed `timestamp` to both calls. Otherwise timestamps can differ when
   /// `commit` rebuilds the content. Neither method verifies the signature.
   ///
   /// @category Repository/Methods
@@ -427,7 +427,8 @@ impl Repository {
   /// const identity = {
   ///   name: 'Seokju Na',
   ///   email: 'seokju.me@toss.im',
-  ///   timeOptions: { timestamp: Math.floor(Date.now() / 1000), offset: 0 },
+  ///   timestamp: Math.floor(Date.now() / 1000),
+  ///   offset: 0,
   /// };
   /// const options = { author: identity, committer: identity, parents: [repo.head().target()!] };
   /// const content = repo.commitCreateBuffer(tree, 'signed commit', options);
@@ -511,7 +512,7 @@ impl Repository {
   /// parent must be the tip of this branch.
   ///
   /// For external signing, obtain the content with `commitCreateBuffer` and pass
-  /// the same tree, message, parents, author and committer with fixed `timeOptions`
+  /// the same tree, message, parents, author and committer with a fixed `timestamp`
   /// to both calls. This method rebuilds the content and does not verify that
   /// `signature` matches it. Different timestamps or content invalidate the signature.
   ///
@@ -608,10 +609,10 @@ enum CommitUpdateRef<'repo> {
 }
 
 impl Repository {
-  fn resolve_signature(&self, payload: Option<SignaturePayload>) -> crate::Result<git2::Signature<'static>> {
+  pub(crate) fn resolve_signature(&self, payload: Option<SignaturePayload>) -> crate::Result<git2::Signature<'static>> {
     match payload {
       Some(payload) => git2::Signature::try_from(payload),
-      None => self.inner.signature().map_err(|_| crate::Error::SignatureNotFound),
+      None => configured_signature(&self.inner).map_err(|_| crate::Error::SignatureNotFound),
     }
   }
 

@@ -5,7 +5,10 @@ use napi::iterator::ScopedGenerator;
 use napi::Env;
 use napi_derive::napi;
 
-use crate::{repository::Repository, signature::Signature};
+use crate::{
+  repository::Repository,
+  signature::{Signature, SignaturePayload},
+};
 
 #[napi]
 /// A class to represent a git reflog entry.
@@ -159,15 +162,15 @@ impl Reflog {
   /// @signature
   /// ```ts
   /// class Reflog {
-  ///   append(newOid: string, committer: Signature, msg?: string | null | undefined): void;
+  ///   append(newOid: string, committer: SignaturePayload, msg?: string | null | undefined): void;
   /// }
   /// ```
   ///
   /// @param {string} newOid - New object ID (SHA1) for this reflog entry.
-  /// @param {Signature} committer - Committer signature for this reflog entry.
+  /// @param {SignaturePayload} committer - Committer signature for this reflog entry.
   /// @param {string} [msg] - Optional message for this reflog entry.
-  /// @throws Throws error if the OID is invalid or if appending fails.
-  pub fn append(&mut self, new_oid: String, committer: Signature, msg: Option<String>) -> crate::Result<()> {
+  /// @throws Throws error if the OID is invalid, the committer signature is invalid, or if appending fails.
+  pub fn append(&mut self, new_oid: String, committer: SignaturePayload, msg: Option<String>) -> crate::Result<()> {
     let git2_new_oid = Oid::from_str(&new_oid)?;
     let git2_committer: git2::Signature<'_> = git2::Signature::try_from(committer)?;
     self.inner.append(git2_new_oid, &git2_committer, msg.as_deref())?;

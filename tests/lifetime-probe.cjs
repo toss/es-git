@@ -201,7 +201,7 @@ const CASES = {
       [
         String(2),
         () => {
-          reflog.append(commitId, createSignature(SIGNATURE.name, SIGNATURE.email), 'appended');
+          reflog.append(commitId, createSignature(SIGNATURE), 'appended');
           reflog.write();
           return String(reflog.len());
         },

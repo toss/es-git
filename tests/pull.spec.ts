@@ -288,6 +288,17 @@ describe('pull', () => {
     expect(await readFile(local, 'base.txt')).toBe('uncommitted\n');
   });
 
+  it('rejects an invalid signature even when no commit is needed', async () => {
+    const { local, publish } = await setup();
+    await publish({ 'base.txt': 'remote\n' }, 'remote');
+    const before = headOf(local);
+    const signature = { ...sig, offset: 900 };
+
+    await expect(local.pull({ signature })).rejects.toThrow(/offset must be an integer/);
+
+    expect(headOf(local)).toBe(before);
+  });
+
   it.each<{
     name: string;
     stage: (local: Repository, file: (name: string) => string) => Promise<void>;

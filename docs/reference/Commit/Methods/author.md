@@ -29,9 +29,14 @@ class Commit {
         <p class="param-description">Name on the signature.</p>
       </li>
       <li class="param-li">
+        <span class="param-name">offset</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
+        <br>
+        <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>.</p>
+      </li>
+      <li class="param-li">
         <span class="param-name">timestamp</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>
         <br>
-        <p class="param-description">Time in seconds, from epoch</p>
+        <p class="param-description">Seconds since the Unix epoch (UTC).</p>
       </li>
     </ul>
   </li>

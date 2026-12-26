@@ -1,6 +1,6 @@
 use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
-use crate::signature::{explicit_signature, Signature, SignaturePayload};
+use crate::signature::{Signature, SignaturePayload};
 use crate::sync_callback::SyncCallback;
 use crate::util::{has_nul, share_owner};
 use napi::bindgen_prelude::*;
@@ -426,15 +426,12 @@ impl Repository {
   ) -> crate::Result<String> {
     let (tagger, force) = match options {
       Some(opts) => {
-        let tagger = explicit_signature(opts.tagger)?;
         let force = opts.force.unwrap_or_default();
-        (tagger, force)
+        (opts.tagger, force)
       }
       None => (None, false),
     };
-    let tagger = tagger
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let tagger = self.resolve_signature(tagger)?;
     let oid = self
       .inner
       .tag(&name, &target.inner, &tagger, &message, force)?
@@ -477,9 +474,7 @@ impl Repository {
     message: String,
     options: Option<CreateAnnotationTagOptions>,
   ) -> crate::Result<String> {
-    let tagger = explicit_signature(options.and_then(|x| x.tagger))?
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let tagger = self.resolve_signature(options.and_then(|x| x.tagger))?;
     let oid = self
       .inner
       .tag_annotation_create(&name, &target.inner, &tagger, &message)?

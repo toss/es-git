@@ -4,7 +4,7 @@ use crate::index::Index;
 use crate::iterable::{catch_next, throw_from_generator};
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
-use crate::signature::{explicit_signature, Signature, SignaturePayload};
+use crate::signature::{to_git_signature, SignaturePayload};
 use crate::util::reject_nul;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
@@ -143,8 +143,8 @@ impl Rebase {
   /// }
   /// ```
   pub fn commit(&mut self, options: RebaseCommitOptions) -> crate::Result<String> {
-    let author = explicit_signature(options.author)?;
-    let committer = Signature::try_from(options.committer).and_then(git2::Signature::try_from)?;
+    let author = to_git_signature(options.author)?;
+    let committer = git2::Signature::try_from(options.committer)?;
     let oid = self
       .inner
       .commit(author.as_ref(), &committer, options.message.as_deref())?;
@@ -181,7 +181,7 @@ impl Rebase {
   ///
   /// @params {SignaturePayload | undefined | null} [signature] - The identity that is finishing the rebase
   pub fn finish(&mut self, signature: Option<SignaturePayload>) -> crate::Result<()> {
-    let signature = explicit_signature(signature)?;
+    let signature = to_git_signature(signature)?;
     self.inner.finish(signature.as_ref())?;
     Ok(())
   }

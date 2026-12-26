@@ -1,6 +1,6 @@
 use crate::iterable::catch_next;
 use crate::repository::Repository;
-use crate::signature::{explicit_signature, Signature, SignaturePayload};
+use crate::signature::{Signature, SignaturePayload};
 use git2::Oid;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
@@ -185,12 +185,8 @@ impl Repository {
   pub fn note(&self, oid: String, note: String, options: Option<CreateNoteOptions>) -> crate::Result<String> {
     let opts = options.unwrap_or_default();
     let oid = Oid::from_str(&oid)?;
-    let author = explicit_signature(opts.author)?
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
-    let committer = explicit_signature(opts.committer)?
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let author = self.resolve_signature(opts.author)?;
+    let committer = self.resolve_signature(opts.committer)?;
     let notes_ref = opts.notes_ref;
     let force = opts.force.unwrap_or_default();
     let note_oid = self
@@ -345,12 +341,8 @@ impl Repository {
   pub fn delete_note(&self, id: String, options: Option<DeleteNoteOptions>) -> crate::Result<()> {
     let opts = options.unwrap_or_default();
     let id = Oid::from_str(&id)?;
-    let author = explicit_signature(opts.author)?
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
-    let committer = explicit_signature(opts.committer)?
-      .or_else(|| self.inner.signature().ok())
-      .ok_or(crate::Error::SignatureNotFound)?;
+    let author = self.resolve_signature(opts.author)?;
+    let committer = self.resolve_signature(opts.committer)?;
     let notes_ref = opts.notes_ref;
     self.inner.note_delete(id, notes_ref.as_deref(), &author, &committer)?;
     Ok(())
