@@ -109,8 +109,8 @@ libgit2가 아니라 es-git이 직접 발생시키는 에러는 일반 `Error`�
 필드가 더 있는 에러는 [`isPushRejectedError()`](../reference/Error/isPushRejectedError.md)와
 [`isPullConflictError()`](../reference/Error/isPullConflictError.md)로 확인하고 타입을 좁힐 수 있어요.
 
-비동기 작업이 시작되기 전에 `AbortSignal`로 취소되면, `name`이 `'AbortError'`이고 `code`가 `'Cancelled'`인 `Error`로
-거부돼요.
+`AbortSignal`로 비동기 작업을 멈추면 시그널의 `reason`으로 거부돼요. 직접 넘기지 않는 한 `reason`은 `GitError`가 아니에요.
+[AbortSignal로 취소하기](./async.md#abortsignal로-취소하기)를 참고하세요.
 
 ## 메시지 파싱에서 옮겨 오기
 

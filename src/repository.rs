@@ -1,8 +1,8 @@
-use crate::abort::{AbortSignal, AsyncTask};
+use crate::abort::{check_aborted, stop_checkout_when_aborted, stoppable, AbortSignal, AsyncTask};
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
 use crate::handle::Shared;
-use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
+use crate::remote::{CallbackError, FetchOptions};
 use crate::submodule::update_submodule;
 use crate::util;
 use crate::util::reject_nul;
@@ -652,6 +652,7 @@ impl RepositoryLocation {
 fn update_submodules(repo: &git2::Repository) -> crate::Result<()> {
   fn add_subrepos(repo: &git2::Repository, list: &mut Vec<git2::Repository>) -> crate::Result<()> {
     for mut subm in crate::submodule_list::submodules(repo)? {
+      check_aborted()?;
       update_submodule(repo, &mut subm, true, None)?;
       list.push(subm.open()?);
     }
@@ -875,9 +876,10 @@ impl Task for CloneRepositoryTask {
 
   fn compute(&mut self) -> Result<Self::Output> {
     let path = self.path.as_ref().map_err(|e| Error::from_reason(e.to_string()))?;
+    let default_options = FetchOptions::default();
+    let callback_error = CallbackError::default();
     let mut builder = git2::build::RepoBuilder::new();
     let mut recursive = false;
-    let callback_error = CallbackError::default();
     if let Some(opts) = &self.options {
       if let Some(bare) = opts.bare {
         builder.bare(bare);
@@ -885,17 +887,17 @@ impl Task for CloneRepositoryTask {
       if let Some(branch) = &opts.branch {
         builder.branch(reject_nul("branch", branch)?);
       }
-      if let Some(fetch) = &opts.fetch {
-        let fetch_options = fetch.to_git2_fetch_options(None, &callback_error)?;
-        builder.fetch_options(fetch_options);
-      }
       if let Some(true) = &opts.recursive {
         recursive = true;
       }
     }
-    let result = builder
-      .clone(&self.url, path)
-      .map_err(|e| restore_fetch_callback_failure(self.options.as_ref().and_then(|x| x.fetch.as_ref()), e));
+    let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
+    let fetch = fetch.unwrap_or(&default_options);
+    builder.fetch_options(fetch.to_git2_fetch_options(None, &callback_error)?);
+    let mut checkout = git2::build::CheckoutBuilder::new();
+    stop_checkout_when_aborted(&mut checkout);
+    builder.with_checkout(checkout);
+    let result = stoppable(|| builder.clone(&self.url, path)).map_err(|e| fetch.restore_callback_failure(e));
     let inner = callback_error.check(result)?;
     if recursive {
       update_submodules(&inner)?;

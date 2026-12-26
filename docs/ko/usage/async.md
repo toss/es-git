@@ -40,40 +40,45 @@ const [paths] = await once(worker, 'message');
 
 ## AbortSignal로 취소하기
 
-프로미스를 반환하는 함수는 모두 마지막 인자로 `AbortSignal`을 받아요. **단, 아직 작업을 시작하지 않은 호출만 취소돼요.** 취소된 호출은 아무 일도 하지 않고, 프로미스는 다음과 같이 거부돼요.
-
-- 이미 중단된 시그널을 넘겼다면 `signal.reason`으로 거부돼요.
-- 스레드를 기다리는 동안 시그널을 중단했다면 이름이 `AbortError`인 에러로 거부돼요.
-
-작업이 시작된 뒤에는 시그널을 중단해도 소용없어요. fetch는 끝까지 내려받아 레퍼런스를 갱신하고, 프로미스도 평소처럼 이행돼요.
-
-같은 시그널을 여러 호출에 넘겨도 돼요.
-
-### 진행 중인 fetch나 클론 멈추기
-
-`transferProgress` 콜백에서 에러를 던지세요. 전송이 멈추고, 프로미스는 던진 에러로 거부돼요.
+프로미스를 반환하는 함수는 모두 마지막 인자로 `AbortSignal`을 받아요. 시그널을 중단하면 프로미스는 시그널의 `reason`으로 거부돼요. `reason`을 따로 넘기지 않으면 이름이 `AbortError`인 에러이고, `AbortSignal.timeout()`이라면 `TimeoutError`예요. 같은 시그널을 여러 호출에 넘겨도 돼요.
 
 ```ts
-import { openRepository } from 'es-git';
+import { cloneRepository } from 'es-git';
 
-const repo = await openRepository('/path/to/repo');
-const remote = repo.getRemote('origin');
-const signal = AbortSignal.timeout(30_000);
-
-await remote.fetch(['main'], {
-  fetch: {
-    callbacks: {
-      transferProgress: () => signal.throwIfAborted(),
-    },
-  },
-});
+const repo = await cloneRepository('https://github.com/toss/es-git', '/path/to/clone', null, AbortSignal.timeout(30_000));
 ```
 
-이 콜백은 객체를 받는 동안에만 호출돼서, 응답이 없는 연결은 끊지 못해요. 그럴 때 기다리는 것만이라도 그만두려면 프로미스와 시그널을 경쟁시키세요. fetch 자체는 백그라운드에서 계속돼요.
+- 이미 중단된 시그널을 넘겼거나 아직 스레드를 기다리는 호출은 아무 일도 하지 않아요.
+- 실행 중인 `cloneRepository()`, `fetch()`, `push()`, `pull()`, `Submodule.update()`, `Submodule.clone()`은 서버에서 다음 메시지를 받거나 다음 단계로 넘어갈 때 멈춰요. 콜백을 넘기지 않아도 돼요.
+- `defaultBranch()`는 넘긴 콜백의 답을 기다리는 동안에만 멈춰요.
+- 나머지 호출은 짧아서, 시작하면 끝까지 실행돼요.
+
+멈추기 전에 작업이 끝나면 프로미스는 평소처럼 이행돼요. 다른 이유로 실패하면 그 오류로 거부돼요.
+
+### 중단한 뒤에 남는 것
+
+| 호출 | 상태 |
+| --- | --- |
+| `cloneRepository()` | 새로 만든 디렉터리를 지워요. `recursive`를 켜고 서브모듈을 업데이트하는 중에 중단하면, 클론한 리포지토리와 그때까지 끝난 서브모듈은 남아요. |
+| `fetch()` | 객체를 내려받는 중이었다면 레퍼런스를 갱신하지 않아요. |
+| `pull()` | 브랜치와 파일은 그대로예요. 리모트 추적 브랜치는 갱신됐을 수 있어요. 이미 시작한 병합이나 리베이스는 끝까지 진행돼요. |
+| `push()` | 리모트는 그대로예요. 객체를 다 보낸 뒤에는 멈출 수 없고, 프로미스는 푸시 결과대로 끝나요. |
+| `Submodule.update()`, `Submodule.clone()` | 서브모듈 디렉터리의 파일은 그대로 남아요. 이어서 하려면 같은 메서드를 다시 호출하세요. |
+
+### 멈출 수 없는 작업
+
+다음 작업은 libgit2가 멈출 방법을 제공하지 않아요. 프로미스는 이 작업이 끝나야 결정돼요.
+
+- 호스트 이름을 찾거나, 연결하거나, 아무것도 보내지 않는 서버를 기다리는 작업
+- 체크아웃에서 바뀐 파일 목록을 다 만든 뒤에 파일을 쓰는 작업
+- 로컬 경로에서 클론할 때 객체를 복사하는 작업. 멈출 수 있게 하려면 `file://` URL을 쓰세요.
+
+응답이 없는 서버를 그만 기다리려면 프로미스와 시그널을 경쟁시키세요. 호출은 백그라운드에서 계속되고, 연결이 끝날 때까지 스레드를 차지해요.
 
 ```ts
+const signal = AbortSignal.timeout(30_000);
 const aborted = new Promise<never>((_, reject) => {
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
 });
-await Promise.race([remote.fetch(['main']), aborted]);
+await Promise.race([remote.fetch(['main'], null, signal), aborted]);
 ```

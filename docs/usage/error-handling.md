@@ -110,8 +110,8 @@ each has a stable string `code`.
 [`isPullConflictError()`](../reference/Error/isPullConflictError.md) test for the errors with extra fields and narrow
 their type.
 
-An asynchronous operation cancelled with an `AbortSignal` before it starts rejects with an `Error` whose `name` is
-`'AbortError'` and `code` is `'Cancelled'`.
+An asynchronous operation stopped with an `AbortSignal` rejects with the signal's `reason`, which is not a `GitError`
+unless you pass one. See [Cancelling with an AbortSignal](./async.md#cancelling-with-an-abortsignal).
 
 ## Migrating From Message Parsing
 

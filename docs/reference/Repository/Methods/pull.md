@@ -287,7 +287,7 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
     <br>
-    <p class="param-description">Abort signal. It only cancels a pull that has not started yet; once the work has started, it runs to completion.</p>
+    <p class="param-description">Abort signal. A merge or rebase that has begun is finished.</p>
   </li>
 </ul>
 

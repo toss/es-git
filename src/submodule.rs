@@ -1,7 +1,7 @@
-use crate::abort::{AbortSignal, AsyncTask};
+use crate::abort::{check_aborted, stop_checkout_when_aborted, stoppable, AbortSignal, AsyncTask};
 use crate::checkout::CheckoutOptions;
 use crate::handle::{find, Parked, Shared};
-use crate::remote::{configured_redirect, restore_fetch_callback_failure, CallbackError, FetchOptions};
+use crate::remote::{configured_redirect, default_fetch_options, CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
 use crate::util;
 use crate::util::bitflags_contain;
@@ -414,10 +414,17 @@ fn fetch_options<'a>(
   match fetch {
     Some(fetch) => fetch.to_git2_fetch_options_with_redirect(None, follow_redirects, errors),
     None => {
-      let mut options = git2::FetchOptions::new();
+      let mut options = default_fetch_options();
       options.follow_redirects(follow_redirects.into());
       Ok(options)
     }
+  }
+}
+
+fn restore_callback_failure(fetch: Option<&FetchOptions>, error: git2::Error) -> git2::Error {
+  match fetch {
+    Some(fetch) => fetch.restore_callback_failure(error),
+    None => error,
   }
 }
 
@@ -632,6 +639,18 @@ fn is_free(repo: &git2::Repository, root: &Path, path: &Path, new_file: &git2::D
   }
 }
 
+/// Checks out `commit`. The signal of the current task stops it only before it writes files.
+fn checkout_tree(
+  repo: &git2::Repository,
+  commit: &git2::Commit<'_>,
+  mut builder: CheckoutBuilder<'static>,
+) -> GitResult<()> {
+  // libgit2 does not notify about files it only removes.
+  check_aborted()?;
+  stop_checkout_when_aborted(&mut builder);
+  stoppable(|| repo.checkout_tree(commit.as_object(), Some(&mut builder)))
+}
+
 /// Checks out into a directory that may have files of the user or of an attempt that failed halfway.
 ///
 /// Fails before it writes anything if a file is in the way, unless the file and what is staged for it are already what
@@ -639,13 +658,13 @@ fn is_free(repo: &git2::Repository, root: &Path, path: &Path, new_file: &git2::D
 fn checkout_first(
   repo: &git2::Repository,
   commit: &git2::Commit<'_>,
-  mut builder: CheckoutBuilder<'static>,
+  builder: CheckoutBuilder<'static>,
   options: Option<&SubmoduleUpdateOptions>,
 ) -> GitResult<()> {
   let checkout = options.and_then(|x| x.checkout.as_ref());
   let is_set = |x: Option<bool>| x == Some(true);
   if checkout.is_some_and(|x| is_set(x.force)) {
-    return repo.checkout_tree(commit.as_object(), Some(&mut builder));
+    return checkout_tree(repo, commit, builder);
   }
   let allow_conflicts = checkout.is_some_and(|x| is_set(x.allow_conflicts));
   let target_dir = checkout.and_then(|x| x.target_dir.as_deref());
@@ -662,12 +681,17 @@ fn checkout_first(
   });
   let mut kept = Vec::new();
   let mut blocker = None;
+  let mut is_stopped = false;
   let mut builder: CheckoutBuilder<'_> = builder;
   builder
     .allow_conflicts(true)
     .overwrite_ignored(checkout.is_some_and(|x| is_set(x.overwrite_ignored)))
     .notify_on(git2::CheckoutNotificationType::CONFLICT | git2::CheckoutNotificationType::UPDATED)
     .notify(|kind, path, _, new_file, existing_file| {
+      if check_aborted().is_err() {
+        is_stopped = true;
+        return false;
+      }
       let path = path.unwrap_or(Path::new("")).to_path_buf();
       let is_accepted = if kind.contains(git2::CheckoutNotificationType::CONFLICT) {
         let is_equal = equal_files.contains(&path);
@@ -683,8 +707,12 @@ fn checkout_first(
       }
       is_accepted
     });
-  let result = repo.checkout_tree(commit.as_object(), Some(&mut builder));
+  check_aborted()?;
+  let result = stoppable(|| repo.checkout_tree(commit.as_object(), Some(&mut builder)));
   drop(builder);
+  if is_stopped {
+    return check_aborted();
+  }
   if let Some(path) = blocker {
     return Err(git2::Error::new(
       git2::ErrorCode::Conflict,
@@ -838,7 +866,7 @@ pub(crate) fn update_submodule(
         .and_then(|submodule_repo| update_first(&submodule_repo, &url, target, &mut fetch_options, checkout, options))
     }
   };
-  callback_error.check(result.map_err(|e| restore_fetch_callback_failure(fetch, e)))?;
+  callback_error.check(result.map_err(|e| restore_callback_failure(fetch, e)))?;
   // Opening is what makes libgit2 read the submodule's HEAD again for `workdirId()`.
   submodule.open().map_err(crate::Error::from)?;
   Ok(())
@@ -903,6 +931,7 @@ fn update_first(
     Err(e) => return Err(e),
   }
   let head = fetch_new_submodule(repo, fetch)?;
+  check_aborted()?;
   if Path::new(url).is_dir() && !repo.odb()?.exists(target) {
     copy_commit(url, repo, target)?;
   }
@@ -917,7 +946,7 @@ fn update_existing(
   repo: &git2::Repository,
   target: git2::Oid,
   fetch: &mut git2::FetchOptions<'_>,
-  mut checkout: CheckoutBuilder<'static>,
+  checkout: CheckoutBuilder<'static>,
   options: Option<&SubmoduleUpdateOptions>,
 ) -> GitResult<()> {
   let allow_fetch = options.and_then(|x| x.allow_fetch).unwrap_or(true);
@@ -934,7 +963,7 @@ fn update_existing(
   if is_unborn(repo)? {
     checkout_first(repo, &commit, checkout, options)?;
   } else {
-    repo.checkout_tree(commit.as_object(), Some(&mut checkout))?;
+    checkout_tree(repo, &commit, checkout)?;
   }
   drop(transaction);
   repo.set_head_detached(target)
@@ -965,7 +994,7 @@ fn clone_submodule(
     }
     Ok(repo)
   };
-  let result = clone().map_err(|e| restore_fetch_callback_failure(fetch, e));
+  let result = clone().map_err(|e| restore_callback_failure(fetch, e));
   Ok(callback_error.check(result)?)
 }
 
