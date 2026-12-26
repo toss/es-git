@@ -94,7 +94,6 @@ async function createInstances(): Promise<Record<string, any>> {
     AnnotatedCommit: repo.getAnnotatedCommit(commit),
     Blame: blame,
     BlameHunks: blame.iter(),
-    BlameHunksByLine: blame.iterByLine(),
     Blob: blob,
     Branch: repo.getBranch('main', 'Local'),
     Branches: repo.branches(),

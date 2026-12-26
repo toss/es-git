@@ -129,30 +129,6 @@ export declare class Blame {
    */
   iter(): BlameHunks
   /**
-   * Collects blame hunks by scanning file lines as an iterator
-   *
-   * @category Blame/Methods
-   * @signature
-   * ```ts
-   * class Blame {
-   *   iterByLine(): Generator<BlameHunk>;
-   * }
-   * ```
-   *
-   * @returns Iterator of blame hunks collected by line scanning
-   * @example
-   * ```ts
-   * // Using for...of loop
-   * for (const hunk of blame.iterByLine()) {
-   *   console.log(hunk.finalCommitId);
-   * }
-   *
-   * // Using spread operator to collect all hunks
-   * const hunks = [...blame.iterByLine()];
-   * ```
-   */
-  iterByLine(): BlameHunksByLine
-  /**
    * Generates blame information from an in-memory buffer
    *
    * @category Blame/Methods
@@ -191,22 +167,6 @@ export declare class BlameHunks {
 }
 
 export interface BlameHunks extends IteratorObject<BlameHunk, void, void> {}
-
-/**
- * Iterator over blame hunks collected line by line.
- *
- * Iterator helper methods are available when supported by the runtime.
- *
- * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator#iterator_helper_methods
- * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
- */
-export declare class BlameHunksByLine {
-  private constructor();
- next(value?: void): IteratorResult<BlameHunk, void>
- [Symbol.iterator](): BlameHunksByLine;
-}
-
-export interface BlameHunksByLine extends IteratorObject<BlameHunk, void, void> {}
 
 /**
  * A class to represent a git [blob][1].
