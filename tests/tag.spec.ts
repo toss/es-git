@@ -1,3 +1,4 @@
+import './no-git-config';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -121,11 +122,46 @@ describe('tag', () => {
     expect(commit.message()).toEqual('A\n');
   });
 
+  it('tells the object a tag points to from the one it leads to', async () => {
+    const repo = await openRepository(await useFixture('tag'));
+    const commit = '828954df9f08dc8e172447cdacf0ddea1adf9e63';
+    const inner = repo.createTag('inner', repo.getObject(commit), 'inner', { tagger: signature });
+    const outer = repo.getTag(repo.createTag('outer', repo.getObject(inner), 'outer', { tagger: signature }));
+
+    expect(outer.id()).toBe(repo.getReference('refs/tags/outer').target());
+    expect([outer.targetId(), outer.targetType(), outer.target().type()]).toEqual([inner, 'Tag', 'Tag']);
+    expect([outer.peel().id(), outer.peel().type()]).toEqual([commit, 'Commit']);
+    expect([repo.getTag(inner).targetId(), repo.getTag(inner).targetType()]).toEqual([commit, 'Commit']);
+  });
+
+  it('creates a tag object that no reference points to', async () => {
+    const repo = await openRepository(await useFixture('tag'));
+    const target = repo.getCommit('828954d').asObject();
+    const tag = repo.getTag(repo.createAnnotationTag('unnamed', target, 'message', { tagger: signature }));
+    expect([tag.name(), tag.message(), tag.targetId()]).toEqual(['unnamed', 'message', target.id()]);
+    expect(tag.tagger()).toMatchObject(signature);
+    expect(repo.tagNames()).toEqual(['v0', 'v1', 'v2']);
+  });
+
+  it('creates a lightweight tag, and moves it only with force', async () => {
+    const repo = await openRepository(await useFixture('tag'));
+    const [first, second] = [repo.getCommit('828954d').asObject(), repo.getCommit('26cf7eb').asObject()];
+    const target = () => repo.getReference('refs/tags/light').target();
+
+    expect(repo.createLightweightTag('light', first)).toBe(first.id());
+    expect(target()).toBe(first.id());
+    expect(() => repo.createLightweightTag('light', second)).toThrow(expect.objectContaining({ code: 'Exists' }));
+    expect(target()).toBe(first.id());
+    repo.createLightweightTag('light', second, { force: true });
+    expect(target()).toBe(second.id());
+  });
+
   it('delete tag', async () => {
     const p = await useFixture('tag');
     const repo = await openRepository(p);
     repo.deleteTag('v0');
     expect(repo.tagNames()).toEqual(['v1', 'v2']);
+    expect(() => repo.deleteTag('v0')).toThrow(expect.objectContaining({ code: 'NotFound' }));
   });
 
   it('create tag', async () => {
