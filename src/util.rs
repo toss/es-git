@@ -1,6 +1,6 @@
 use bitflags::Flags;
-use napi::bindgen_prelude::{FromNapiValue, ToNapiValue};
-use napi::sys;
+use napi::bindgen_prelude::{Env, FromNapiValue, ToNapiValue, Unknown};
+use napi::{sys, JsValue, ValueType};
 use std::any::Any;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
@@ -92,3 +92,23 @@ macro_rules! renamed_option {
 
 renamed_option!(RenamedInmemory, "inmemory", "inMemory");
 renamed_option!(RenamedFilFavor, "filFavor", "fileFavor");
+renamed_option!(RenamedPullSignature, "signature", "committer");
+
+/// Reads the options of `method`, or returns an `InvalidArg` error if a number is in their place: `mainline` used to be a
+/// positional argument.
+pub(crate) fn options_with_mainline<T: Default + FromNapiValue>(
+  env: Env,
+  method: &str,
+  options: Option<Unknown>,
+) -> napi::Result<T> {
+  let Some(options) = options else {
+    return Ok(T::default());
+  };
+  if options.get_type()? == ValueType::Number {
+    return Err(napi::Error::new(
+      napi::Status::InvalidArg,
+      format!("{method}() takes options, not a number; use `{{ mainline: 1 }}` for a merge commit"),
+    ));
+  }
+  unsafe { T::from_napi_value(env.raw(), options.raw()) }
+}

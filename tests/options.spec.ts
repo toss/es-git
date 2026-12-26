@@ -135,7 +135,7 @@ const pullOptions: Record<keyof PullOptions, true | Level> = {
   remote: true,
   branch: true,
   strategy: true,
-  signature: true,
+  committer: true,
   fetch: fetchOptions,
   mergeOptions,
 };
@@ -264,8 +264,10 @@ describe('options of async functions', () => {
 
   it('accepts a misplaced option that is null or undefined', async () => {
     const calls = await setup();
-    await expect(calls.fetch({ credential: undefined, depth: null, signal: null })).resolves.toBeUndefined();
-    await expect(calls.fetch({ signal: undefined })).resolves.toBeUndefined();
+    await expect(calls.fetch({ credential: undefined, depth: null, signal: null })).resolves.toHaveProperty(
+      'references'
+    );
+    await expect(calls.fetch({ signal: undefined })).resolves.toHaveProperty('references');
   });
 
   it('accepts an object of the caller that has a url and auto of its own', async () => {

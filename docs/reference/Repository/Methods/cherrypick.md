@@ -23,7 +23,7 @@ class Repository {
     <p class="param-description">The commit to cherrypick.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | CherrypickOptions</span>
+    <span class="param-name">options</span><span class="param-type">CherrypickOptions | null</span>
     <br>
     <p class="param-description">Options for the cherrypick operation.</p>
     <ul class="param-ul">
@@ -162,7 +162,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">mainline</span><span class="param-type">number</span>
         <br>
-        <p class="param-description">Parent number for merge commits (1-based).  When cherrypicking a merge commit, the mainline parent is the one you want to cherrypick from. The mainline is the branch from which the merge was made.</p>
+        <p class="param-description">Parent number for merge commits (1-based).  The changes to apply are the ones the merge made relative to this parent. For a branch merged into main, <code>1</code> is main, so <code>1</code> applies the changes of the branch.</p>
       </li>
       <li class="param-li">
         <span class="param-name">mergeOptions</span><span class="param-type">MergeOptions</span>

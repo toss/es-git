@@ -146,7 +146,7 @@ impl AsyncOptions for RepositoryCloneOptions {
 }
 impl AsyncOptions for crate::pull::PullOptions {
   const LEVEL: Level = Level {
-    names: &["remote", "branch", "strategy", "signature"],
+    names: &["remote", "branch", "strategy", "committer"],
     nested: &[("fetch", &FETCH), ("mergeOptions", &MERGE)],
   };
 }
