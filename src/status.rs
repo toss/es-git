@@ -2,8 +2,8 @@ use crate::diff::DiffDelta;
 use crate::handle::{find, Shared};
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
-use crate::sparse_checkout::{bytes_to_path, with_present_files};
-use crate::util::{has_nul, reject_nul};
+use crate::sparse_checkout::{find_entry, with_present_files};
+use crate::util::{has_nul, reject_nul, to_repo_path};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -315,8 +315,7 @@ fn status_without_refresh(repo: &git2::Repository, path: &str) -> crate::Result<
 }
 
 fn is_skip_worktree(index: &git2::Index, path: &[u8]) -> bool {
-  index
-    .get_path(&bytes_to_path(path), 0)
+  find_entry(index, path)
     .is_some_and(|entry| entry.flags_extended & git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits() != 0)
 }
 
@@ -637,6 +636,7 @@ impl Repository {
   /// @returns The `Status` of this single file.
   /// @throws Throws error if the status file does not exist.
   pub fn get_status_file(&self, path: String) -> crate::Result<Status> {
+    let path = to_repo_path(&path);
     let repo = self.inner.get()?;
     let status = with_present_files(&self.inner, None, true, |has_cleared_bits| {
       let status = has_cleared_bits
@@ -644,7 +644,7 @@ impl Repository {
         .transpose()?;
       match status.flatten() {
         Some(status) => Ok(status),
-        None => Ok(repo.status_file(Path::new(&path))?),
+        None => Ok(repo.status_file(Path::new(&*path))?),
       }
     })?;
     let (status, _) = hide_skip_worktree_deletion(status, || Ok(is_skip_worktree(&repo.index()?, path.as_bytes())))?;

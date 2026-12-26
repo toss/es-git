@@ -2,13 +2,13 @@ use crate::checkout::CheckoutOptions;
 use crate::handle::{Changing, Shared};
 use crate::index::{file_checksum, has_checksum, loaded_checksum, same_entries, IndexChecksum, STAGE_MASK};
 use crate::repository::Repository;
-use crate::util::reject_nul;
+use crate::util::{reject_nul, to_repo_path};
 use napi_derive::napi;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SKIP_WORKTREE: u16 = git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits();
@@ -404,7 +404,7 @@ fn ensure_written_files_are_included<'repo>(
   };
   let diff = diff_head_to_target(head.as_ref())?;
   let is_staged = |head: &git2::DiffFile<'_>| {
-    let staged = head.path_bytes().and_then(|x| index.get_path(&bytes_to_path(x), 0));
+    let staged = head.path_bytes().and_then(|x| find_entry(index, x));
     staged.is_some_and(|x| x.id != head.id() || x.mode != u32::from(head.mode()))
   };
   let mut paths = diff
@@ -433,7 +433,7 @@ fn retain_matching(
 ) -> crate::Result<()> {
   let ignore_case = ignores_case(repo)?;
   if is_literal {
-    let selected = path_key(pathspec.trim_end_matches('/').as_bytes(), ignore_case);
+    let selected = path_key(to_repo_path(pathspec).trim_end_matches('/').as_bytes(), ignore_case);
     paths.retain(|path| {
       let rest = path_key(path, ignore_case);
       let rest = rest.strip_prefix(selected.as_slice());
@@ -446,7 +446,11 @@ fn retain_matching(
     false => git2::PathspecFlags::USE_CASE,
   };
   let pathspec = git2::Pathspec::new([reject_nul("path", pathspec)?])?;
-  paths.retain(|path| pathspec.matches_path(&bytes_to_path(path), flags));
+  paths.retain(|path| {
+    let path = bytes_to_path(path);
+    // git2 panics on the others.
+    !is_inside(&path) || pathspec.matches_path(&path, flags)
+  });
   Ok(())
 }
 
@@ -819,6 +823,29 @@ fn unchecked_changes<'a>(
   )
 }
 
+/// Whether `path` leads to a place below the directory it is joined to. On Windows, the name of an entry can start with a
+/// drive, such as `c:/file`.
+fn is_inside(path: &Path) -> bool {
+  path.components().all(|x| matches!(x, Component::Normal(_)))
+}
+
+/// The path of an entry below the working directory. `None` if no file there can have this name, as for some names on
+/// Windows.
+fn native_path(name: &[u8]) -> Option<PathBuf> {
+  let path = bytes_to_path(name);
+  let is_exact = path_to_bytes(&path) == name && (cfg!(unix) || !name.contains(&b'\\'));
+  (is_exact && is_inside(&path)).then_some(path)
+}
+
+/// The entry that is not in conflict at `path`, which must be separated by forward slashes.
+pub(crate) fn find_entry(index: &git2::Index, path: &[u8]) -> Option<git2::IndexEntry> {
+  // git2 panics on a path that is not relative.
+  if let Some(native) = native_path(path) {
+    return index.get_path(&native, 0);
+  }
+  index.iter().find(|x| x.flags & STAGE_MASK == 0 && x.path == path)
+}
+
 /// Whether `path` exists in the working directory without going through a symlinked or
 /// non-directory ancestor, so a removal can never reach outside the working directory.
 fn is_in_workdir(workdir: &Path, path: &Path, real_dirs: &mut HashMap<PathBuf, bool>) -> bool {
@@ -834,7 +861,7 @@ fn is_in_workdir(workdir: &Path, path: &Path, real_dirs: &mut HashMap<PathBuf, b
           .is_ok_and(|meta| meta.file_type().is_dir())
       })
     });
-  ancestors_are_dirs && workdir.join(path).symlink_metadata().is_ok()
+  is_inside(path) && ancestors_are_dirs && workdir.join(path).symlink_metadata().is_ok()
 }
 
 /// Runs `read` with the skip-worktree bit cleared for the files that are in the working directory all the same, so
@@ -856,6 +883,9 @@ pub(crate) fn with_present_files<T>(
   let Some(workdir) = repo.workdir() else {
     return read(false);
   };
+  if refresh {
+    guard_index(shared, IndexUse::Reloaded)?;
+  }
   if !has_active_patterns(&repo)? {
     return read(false);
   }
@@ -865,7 +895,6 @@ pub(crate) fn with_present_files<T>(
   };
   let mut index = repo.index()?;
   if refresh {
-    guard_index(shared, IndexUse::Reloaded)?;
     index.read(false)?;
   }
   let odb = repo.odb()?;
@@ -899,7 +928,7 @@ fn obstruction<'a>(workdir: &Path, path: &'a Path) -> Option<&'a Path> {
 }
 
 fn update_flags(index: &mut git2::Index, path: &[u8], update: impl FnOnce(u16) -> u16) -> crate::Result<()> {
-  if let Some(mut entry) = index.get_path(&bytes_to_path(path), 0) {
+  if let Some(mut entry) = find_entry(index, path) {
     entry.flags_extended = update(entry.flags_extended);
     index.add(&entry)?;
   }
@@ -966,6 +995,11 @@ fn update_worktree(repo: &git2::Repository, cone: Option<&Cone>) -> crate::Resul
       }
       // A submodule that is not checked out is an empty directory. Without it, the submodule looks deleted.
       let path = bytes_to_path(&entry.path);
+      if included && native_path(&entry.path).is_none() {
+        return Err(sparse_error(format!(
+          "cannot check out the submodule {path:?}, because its directory cannot be created in the working directory"
+        )));
+      }
       if let Some(obstruction) = obstruction(&workdir, &path).filter(|_| included) {
         obstructions.insert(obstruction.to_string_lossy().replace('\\', "/"));
         continue;
@@ -988,7 +1022,7 @@ fn update_worktree(repo: &git2::Repository, cone: Option<&Cone>) -> crate::Resul
           continue;
         }
         if !is_in_workdir(&workdir, &path, &mut real_dirs) {
-          checkout_paths.push(path);
+          checkout_paths.push(entry.path.clone());
         }
         include.push(entry);
       }
@@ -1071,7 +1105,7 @@ fn update_worktree(repo: &git2::Repository, cone: Option<&Cone>) -> crate::Resul
       .overwrite_ignored(false)
       .disable_pathspec_match(true);
     for path in &checkout_paths {
-      builder.path(path);
+      builder.path(path.as_slice());
     }
     repo.checkout_index(Some(&mut index), Some(&mut builder))?;
     Ok(())

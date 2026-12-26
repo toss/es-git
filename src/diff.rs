@@ -5,7 +5,7 @@ use crate::repository::Repository;
 use crate::sparse_checkout::{guard_index, IndexUse};
 use crate::tree::Tree;
 use crate::util::panic_message;
-use crate::util::{bitflags_contain, path_to_string, reject_nul};
+use crate::util::{bitflags_contain, reject_nul};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -704,7 +704,8 @@ impl From<git2::DiffFile<'_>> for DiffFile {
   fn from(file: git2::DiffFile<'_>) -> Self {
     Self {
       id: file.id(),
-      path: file.path().map(path_to_string),
+      // On Windows, `path()` panics if the name is not UTF-8.
+      path: file.path_bytes().map(|x| String::from_utf8_lossy(x).into_owned()),
       size: file.size(),
       is_binary: file.is_binary(),
       is_valid_id: file.is_valid_id(),

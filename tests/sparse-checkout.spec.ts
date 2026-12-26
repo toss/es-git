@@ -452,7 +452,7 @@ describe('sparse checkout', () => {
       ['pkgs/a/deep/x.txt', false, true],
     ]);
     expect(repo.statuses().len()).toBe(2);
-    expect(repo.getStatusFile('pkgs/b/b.txt')).toMatchObject({ current: true, wtDeleted: false });
+    expect(repo.getStatusFile(path.join('pkgs', 'b', 'b.txt'))).toMatchObject({ current: true, wtDeleted: false });
     expect(repo.getStatusFile('pkgs/a/deep/x.txt')).toMatchObject({ wtDeleted: true });
     const unmodified = [...repo.statuses({ includeUnmodified: true })].find(entry => entry.path() === 'pkgs/b/b.txt')!;
     expect(unmodified.status()).toMatchObject({ current: true, wtDeleted: false });
@@ -610,6 +610,19 @@ describe('sparse checkout', () => {
     (await openRepository(dir)).sparseCheckoutSet(['pkgs/a']);
 
     await expect((async () => run(repo, tree))()).rejects.toThrow();
+    expect(repo.index().getByPath('README.md')!.id).toBe(staged);
+  });
+
+  it('`statuses()` keeps unsaved index changes if another process disabled the sparse checkout', async () => {
+    const { dir, repo } = await createRepository();
+    repo.sparseCheckoutSet(['pkgs/a']);
+    await writeFiles(dir, { 'README.md': 'staged\n' });
+    repo.index().addPath('README.md');
+    const staged = repo.index().getByPath('README.md')!.id;
+
+    (await openRepository(dir)).sparseCheckoutDisable();
+
+    expect(() => repo.statuses()).toThrow(expect.objectContaining({ code: 'SparseCheckout' }));
     expect(repo.index().getByPath('README.md')!.id).toBe(staged);
   });
 
@@ -801,6 +814,12 @@ describe('sparse checkout', () => {
     ['a literal path in another case', true, { path: 'DOCS', disablePathspecMatch: true }, true],
     ['a pattern in another case', false, { path: 'DOCS' }, false],
     ['a literal path in another case', false, { path: 'DOCS', disablePathspecMatch: true }, false],
+    [
+      'a literal path with native separators',
+      true,
+      { path: path.join('docs', 'new.md'), disablePathspecMatch: true },
+      true,
+    ],
     ['a literal path of another directory', true, { path: 'doc', disablePathspecMatch: true }, false],
   ])('checkouts of %s, core.ignoreCase=%s, never write excluded files', async (_, ignoreCase, options, isRefused) => {
     const { dir, repo, next } = await createSparseWithCommit('docs/new.md', ignoreCase);

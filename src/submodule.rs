@@ -1409,12 +1409,17 @@ impl Submodule {
   /// Otherwise, you must explicitly call `write()` on an `Index` later on.
   pub fn add_to_index(&self, write_index: Option<bool>) -> crate::Result<()> {
     let mut submodule = self.inner.get_mut()?;
-    self.parent.index()?.change_entries(|| {
+    let index = self.parent.index()?;
+    if write_index != Some(true) {
+      return index.change_entry(|| {
+        let _index = self.inner.change_index()?;
+        Ok(submodule.add_to_index(false)?)
+      });
+    }
+    index.save_entries(|| {
       let _index = self.inner.change_index()?;
-      if write_index == Some(true) {
-        guard_index(&self.parent, IndexUse::InMemory)?;
-      }
-      Ok(submodule.add_to_index(write_index.unwrap_or_default())?)
+      guard_index(&self.parent, IndexUse::InMemory)?;
+      Ok(submodule.add_to_index(true)?)
     })
   }
 
@@ -1435,10 +1440,11 @@ impl Submodule {
   /// ```
   pub fn add_finalize(&self) -> crate::Result<()> {
     let mut submodule = self.inner.get_mut()?;
-    let _index = self.inner.change_index()?;
-    guard_index(&self.parent, IndexUse::InMemory)?;
-    submodule.add_finalize()?;
-    Ok(())
+    self.parent.index()?.save_entries(|| {
+      let _index = self.inner.change_index()?;
+      guard_index(&self.parent, IndexUse::InMemory)?;
+      Ok(submodule.add_finalize()?)
+    })
   }
 
   #[napi(catch_unwind)]

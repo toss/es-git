@@ -284,28 +284,60 @@ pub(crate) fn loaded_checksum(index: &git2::Index) -> IndexChecksum {
   }
 }
 
-/// Whether two indexes hold the same content, ignoring cached file stats.
+type EntryContent = (Vec<u8>, git2::Oid, u32, u16, u16);
+
+/// The version and entries of an index, without cached file stats, for a comparison.
 ///
-/// The index of a repository with `core.ignorecase` is ordered differently from one opened by its path. Version 2 turns
-/// into 3 in the file, but not in memory, when an entry needs extended flags.
+/// Version 2 turns into 3 in the file, but not in memory, when an entry needs extended flags.
+#[derive(PartialEq, Eq)]
+pub(crate) struct IndexContent {
+  version: u32,
+  entries: Vec<EntryContent>,
+}
+
+impl IndexContent {
+  pub(crate) fn of(index: &git2::Index) -> Self {
+    Self {
+      version: Self::version(index),
+      entries: Self::entries(index).collect(),
+    }
+  }
+
+  /// Whether `index`, which this content is from, still has it.
+  pub(crate) fn is_still_in(&self, index: &git2::Index) -> bool {
+    self.version == Self::version(index)
+      && self.entries.len() == index.len()
+      && Self::entries(index).zip(&self.entries).all(|(x, y)| x == *y)
+  }
+
+  fn version(index: &git2::Index) -> u32 {
+    index.version().max(3)
+  }
+
+  fn entries(index: &git2::Index) -> impl Iterator<Item = EntryContent> + '_ {
+    const ASSUME_UNCHANGED: u16 = 0x8000;
+    const INTENT_TO_ADD_AND_SKIP_WORKTREE: u16 = 0x6000;
+    let content = |x: git2::IndexEntry| {
+      (
+        x.path,
+        x.id,
+        x.mode,
+        x.flags & (STAGE_MASK | ASSUME_UNCHANGED),
+        x.flags_extended & INTENT_TO_ADD_AND_SKIP_WORKTREE,
+      )
+    };
+    index.iter().map(content)
+  }
+
+  /// The index of a repository with `core.ignorecase` is ordered differently from one opened by its path.
+  fn sorted(mut self) -> Self {
+    self.entries.sort_unstable();
+    self
+  }
+}
+
 pub(crate) fn same_entries(a: &git2::Index, b: &git2::Index) -> bool {
-  const ASSUME_UNCHANGED: u16 = 0x8000;
-  const INTENT_TO_ADD_AND_SKIP_WORKTREE: u16 = 0x6000;
-  let content = |x: git2::IndexEntry| {
-    (
-      x.path,
-      x.id,
-      x.mode,
-      x.flags & (STAGE_MASK | ASSUME_UNCHANGED),
-      x.flags_extended & INTENT_TO_ADD_AND_SKIP_WORKTREE,
-    )
-  };
-  let sorted = |index: &git2::Index| {
-    let mut entries = index.iter().map(content).collect::<Vec<_>>();
-    entries.sort_unstable();
-    entries
-  };
-  a.version().max(3) == b.version().max(3) && a.len() == b.len() && sorted(a) == sorted(b)
+  a.len() == b.len() && IndexContent::of(a).sorted() == IndexContent::of(b).sorted()
 }
 
 /// Runs a libgit2 pathspec operation that passes over what `skip` protects, which it would otherwise remove from the
@@ -376,7 +408,7 @@ impl Index {
   pub fn set_version(&self, version: u32) -> crate::Result<()> {
     self
       .inner
-      .change_entries(|| Ok(self.inner.get_mut()?.set_version(version)?))
+      .change_entry(|| Ok(self.inner.get_mut()?.set_version(version)?))
   }
 
   #[napi(catch_unwind)]
@@ -429,7 +461,7 @@ impl Index {
   pub fn add_path(&self, path: String) -> crate::Result<()> {
     self
       .inner
-      .change_entries(|| Ok(self.inner.get_mut()?.add_path(Path::new(&path))?))
+      .change_entry(|| Ok(self.inner.get_mut()?.add_path(Path::new(&path))?))
   }
 
   #[napi(catch_unwind)]
@@ -616,7 +648,7 @@ impl Index {
   /// @param {string} path - Relative file path to the repository's working directory.
   /// @param {IndexRemoveOptions} options - Options for remove an index entry.
   pub fn remove_path(&self, path: String, options: Option<IndexRemoveOptions>) -> crate::Result<()> {
-    self.inner.change_entries(|| {
+    self.inner.change_entry(|| {
       let mut index = self.inner.get_mut()?;
       match options {
         Some(IndexRemoveOptions { stage: Some(stage) }) => index.remove(Path::new(&path), i32::from(stage))?,
@@ -653,7 +685,7 @@ impl Index {
   ) -> crate::Result<()> {
     self
       .inner
-      .change_entries(|| self.remove_unskipped(env, pathspecs, options.and_then(|x| x.on_match)))
+      .remove_entries(|| self.remove_unskipped(env, pathspecs, options.and_then(|x| x.on_match)))
   }
 
   #[napi(catch_unwind)]

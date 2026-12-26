@@ -491,6 +491,30 @@ describe('pull', () => {
     expect(await readFile(local, 'base.txt')).toBe('remote\n');
   });
 
+  it.each<[string, (repo: Repository) => void]>([
+    ['addPath() failed', repo => expect(() => repo.index().addPath('missing.txt')).toThrow()],
+    ['addAll() changed nothing', repo => repo.index().addAll(['base.txt'])],
+    ['Submodule.addToIndex(true) wrote the index', repo => repo.getSubmodule('sub').addToIndex(true)],
+  ])('pulls over index changes of another process after %s', async (_, run) => {
+    const { local, localPath, publish } = await setup();
+    const submodule = await initRepository(path.join(localPath, 'sub'));
+    await commitFiles(submodule, { 's.txt': 's\n' }, 'sub', { parents: [], updateRef: 'HEAD' });
+    await fs.writeFile(path.join(localPath, '.gitmodules'), '[submodule "sub"]\n\tpath = sub\n\turl = ../sub\n');
+    local.index().addPath('.gitmodules');
+    local.index().addPath('sub');
+    local.index().write();
+    const fetched = await publish({ 'a.txt': 'a\n' }, 'remote');
+    run(local);
+
+    const other = (await openRepository(localPath)).index();
+    await fs.writeFile(path.join(localPath, 'other.txt'), 'other\n');
+    other.addPath('other.txt');
+    other.write();
+
+    await expect(local.pull({ strategy: 'FfOnly' })).resolves.toMatchObject({ head: fetched });
+    expect(local.index().getByPath('other.txt')).not.toBeNull();
+  });
+
   it('never discards unsaved index changes when the index file has no checksum', async () => {
     const { localPath, publish } = await setup();
     const fetched = await publish({ 'a.txt': 'a\n' }, 'remote');

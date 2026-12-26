@@ -186,6 +186,8 @@ yet. Move the file away and call `sparseCheckoutReapply()`. `sparseCheckoutDisab
   `checkoutHead()`, `checkoutTree()`, `statuses()`, `getStatusFile()`, `findStatusFile()`, `diffIndexToWorkdir()` and
   `diffTreeToWorkdirWithIndex()`, because libgit2 would read the index again and drop the changes. Call `write()` on the index, or
   `read(true)` to discard its unsaved changes, first.
+- **File names that are not UTF-8 on Windows.** `addAll()`, `updateAll()` and `removeAll()` throw in a sparse checkout if
+  they match such a name, and a directory with such a file cannot be checked out.
 - **No sparse index.** libgit2 cannot read a sparse index, so es-git cannot read the index of a repository where git
   wrote one (`index.sparse=true`, or `git sparse-checkout set --sparse-index`). Run
   `git sparse-checkout set --no-sparse-index` to convert it back.

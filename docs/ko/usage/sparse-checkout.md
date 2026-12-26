@@ -185,6 +185,8 @@ console.log(repo.isSparseCheckout()); // false
   `checkoutHead()`, `checkoutTree()`, `statuses()`, `getStatusFile()`, `findStatusFile()`, `diffIndexToWorkdir()`,
   `diffTreeToWorkdirWithIndex()`도 에러를 던져요. libgit2가 인덱스를 다시 읽으면서 변경을 버리기 때문이에요. 먼저 인덱스의 `write()`를 호출하거나, 저장하지 않은
   변경을 버리려면 `read(true)`를 호출하세요.
+- **Windows에서는 UTF-8이 아닌 파일 이름을 일부만 지원해요.** 스파스 체크아웃에서 `addAll()`, `updateAll()`, `removeAll()`이 그런
+  이름과 일치하면 에러를 던지고, 그런 파일이 있는 디렉터리는 체크아웃할 수 없어요.
 - **스파스 인덱스는 지원하지 않아요.** libgit2는 스파스 인덱스를 읽지 못해서, git이 스파스 인덱스를 쓴 리포지토리
   (`index.sparse=true`나 `git sparse-checkout set --sparse-index`)는 es-git이 인덱스를 읽을 수 없어요.
   `git sparse-checkout set --no-sparse-index`로 되돌리세요.
