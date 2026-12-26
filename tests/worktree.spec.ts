@@ -1,3 +1,4 @@
+import './no-git-config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -102,6 +103,13 @@ describe('worktree', () => {
     expect(worktree.lockStatus()).toEqual({ status: 'Locked', reason: 'a\uFFFDb' });
   });
 
+  it('does not take a worktree for unlocked if it cannot read the lock', async () => {
+    const worktree = repo.worktree('test', worktreePath);
+    await fs.mkdir(path.join(repo.path(), 'worktrees', 'test', 'locked'));
+    expect(() => worktree.isLocked()).toThrow(expect.objectContaining({ errorClass: 'Os' }));
+    expect(() => worktree.lockStatus()).toThrow(expect.objectContaining({ errorClass: 'Os' }));
+  });
+
   it('validate worktree', async () => {
     const worktree = repo.worktree('test', worktreePath);
     expect(() => worktree.validate()).not.toThrow();
@@ -161,5 +169,14 @@ describe('worktree', () => {
         message: "worktree 'test' is already locked",
       })
     );
+  });
+
+  it('prune keeps the files of the worktree without workingTree', async () => {
+    const worktree = repo.worktree('test', worktreePath, { lock: true });
+    const file = path.join(worktreePath, 'mine');
+    await fs.writeFile(file, 'unsaved');
+    worktree.prune({ valid: true, locked: true });
+    expect(repo.worktreeNames()).toEqual([]);
+    expect(await fs.readFile(file, 'utf8')).toBe('unsaved');
   });
 });
