@@ -519,10 +519,11 @@ describe('submodule', () => {
   it('init replaces an existing entry only with the overwrite option', async () => {
     const repo = await openRepository(await useFixture('empty'));
     const submodule = repo.submodule('https://example.com/new.git', 'child', true);
-    repo.config().setString('submodule.child.url', 'https://example.com/old.git');
+    // libgit2 rereads a config file only if its size or time changes, so the two URLs differ in length.
+    repo.config().setString('submodule.child.url', 'https://example.com/previous.git');
 
     await submodule.init();
-    expect(repo.config().getString('submodule.child.url')).toBe('https://example.com/old.git');
+    expect(repo.config().getString('submodule.child.url')).toBe('https://example.com/previous.git');
     await submodule.init({ overwrite: true });
     expect(repo.config().getString('submodule.child.url')).toBe('https://example.com/new.git');
   });
