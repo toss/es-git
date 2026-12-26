@@ -1,13 +1,20 @@
 use crate::handle::{Parked, Positions, Shared};
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
+use crate::sparse_checkout::{ensure_skip_bits_current, path_to_bytes, SkippedEntries};
 use crate::sync_callback::{SyncCallback, PROCEED, SKIP};
 use crate::util;
 use chrono::{DateTime, Utc};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
+use std::ffi::c_void;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
+
+/// The bits of `git2::IndexEntry::flags` that hold the stage.
+pub(crate) const STAGE_MASK: u16 = 0x3000;
 
 #[napi(object)]
 /// A file recorded in the index.
@@ -245,6 +252,83 @@ pub struct IndexUpdateAllOptions {
   pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
+pub(crate) type IndexChecksum = [u8; 20];
+
+/// The checksum at the end of an index file.
+pub(crate) fn file_checksum(index: &Path) -> std::io::Result<IndexChecksum> {
+  const CHECKSUM_START: SeekFrom = SeekFrom::End(-20);
+  let mut checksum = IndexChecksum::default();
+  let mut file = File::open(index)?;
+  file.seek(CHECKSUM_START)?;
+  file.read_exact(&mut checksum)?;
+  Ok(checksum)
+}
+
+/// git writes zeros in place of the checksum when `index.skipHash` is set.
+pub(crate) fn has_checksum(index: &Path) -> std::io::Result<bool> {
+  Ok(file_checksum(index)? != IndexChecksum::default())
+}
+
+/// The checksum of the content that `index` last read from its file or wrote to it. `read(false)` replaces the entries
+/// if the file has another one.
+pub(crate) fn loaded_checksum(index: &git2::Index) -> IndexChecksum {
+  extern "C" {
+    fn git_index_checksum(index: *mut c_void) -> *const IndexChecksum;
+  }
+  const { assert!(size_of::<git2::Index>() == size_of::<*mut c_void>()) };
+  // SAFETY: the only field of `git2::Index` is its pointer to the `git_index`, which lives as long as `index`. libgit2
+  // returns a pointer to the SHA-1 inside it.
+  unsafe {
+    let raw = *std::ptr::from_ref(index).cast::<*mut c_void>();
+    *git_index_checksum(raw)
+  }
+}
+
+/// Whether two indexes hold the same content, ignoring cached file stats.
+///
+/// The index of a repository with `core.ignorecase` is ordered differently from one opened by its path. Version 2 turns
+/// into 3 in the file, but not in memory, when an entry needs extended flags.
+pub(crate) fn same_entries(a: &git2::Index, b: &git2::Index) -> bool {
+  const ASSUME_UNCHANGED: u16 = 0x8000;
+  const INTENT_TO_ADD_AND_SKIP_WORKTREE: u16 = 0x6000;
+  let content = |x: git2::IndexEntry| {
+    (
+      x.path,
+      x.id,
+      x.mode,
+      x.flags & (STAGE_MASK | ASSUME_UNCHANGED),
+      x.flags_extended & INTENT_TO_ADD_AND_SKIP_WORKTREE,
+    )
+  };
+  let sorted = |index: &git2::Index| {
+    let mut entries = index.iter().map(content).collect::<Vec<_>>();
+    entries.sort_unstable();
+    entries
+  };
+  a.version().max(3) == b.version().max(3) && a.len() == b.len() && sorted(a) == sorted(b)
+}
+
+/// Runs a libgit2 pathspec operation that passes over what `skip` protects, which it would otherwise remove from the
+/// index, and asks `on_match` about every other path.
+fn match_unskipped(
+  mut on_match: Option<&mut git2::IndexMatchedPath<'_>>,
+  skip: &SkippedEntries,
+  pathspecs: Vec<String>,
+  run: impl FnOnce(&[String], Option<&mut git2::IndexMatchedPath<'_>>) -> std::result::Result<(), git2::Error>,
+) -> crate::Result<std::result::Result<(), git2::Error>> {
+  if on_match.is_none() && skip.is_empty() {
+    return Ok(run(&pathspecs, None));
+  }
+  let pathspecs = pathspecs_for_callback(pathspecs)?;
+  let mut callback = |path: &Path, pathspec: &[u8]| {
+    if skip.protects(&path_to_bytes(path)) {
+      return SKIP;
+    }
+    on_match.as_mut().map_or(PROCEED, |x| x(path, pathspec))
+  };
+  Ok(run(&pathspecs, Some(&mut callback)))
+}
+
 #[napi]
 /// A class to represent a git [index][1].
 ///
@@ -290,8 +374,9 @@ impl Index {
   /// write an index with version 3 instead, if necessary to accurately
   /// represent the index.
   pub fn set_version(&self, version: u32) -> crate::Result<()> {
-    self.inner.get_mut()?.set_version(version)?;
-    Ok(())
+    self
+      .inner
+      .change_entries(|| Ok(self.inner.get_mut()?.set_version(version)?))
   }
 
   #[napi(catch_unwind)]
@@ -342,12 +427,18 @@ impl Index {
   ///
   /// @throws This method will fail in bare index instances.
   pub fn add_path(&self, path: String) -> crate::Result<()> {
-    self.inner.get_mut()?.add_path(Path::new(&path))?;
-    Ok(())
+    self
+      .inner
+      .change_entries(|| Ok(self.inner.get_mut()?.add_path(Path::new(&path))?))
   }
 
   #[napi(catch_unwind)]
   /// Add or update index entries matching files in the working directory.
+  ///
+  /// Entries with the skip-worktree bit set, such as the files outside a
+  /// sparse checkout, are skipped and `onMatch` is not called for them.
+  /// A file is also skipped if adding it would remove such an entry, for example
+  /// a file `docs` while `docs/a.md` is excluded.
   ///
   /// @category Index/Methods
   /// @signature
@@ -363,6 +454,8 @@ impl Index {
   /// @param {IndexAddAllOptions} [options] - Options for add or update index entries.
   ///
   /// @throws This method will fail in bare index instances.
+  /// @throws Throws if another process changed the sparse checkout after the index was read. Call `read(true)` first,
+  /// which discards unsaved changes.
   ///
   /// @example
   ///
@@ -381,8 +474,10 @@ impl Index {
       .as_ref()
       .map_or(git2::IndexAddOption::DEFAULT, IndexAddAllOptions::get_flag);
     let on_match = options.and_then(|x| x.on_match);
-    self.change_matches(env, on_match, pathspecs, |index, pathspecs, cb| {
-      index.add_all(pathspecs, flag, cb)
+    self.inner.change_entries(|| {
+      self.change_matches(env, on_match, pathspecs, |index, pathspecs, cb| {
+        index.add_all(pathspecs, flag, cb)
+      })
     })
   }
 
@@ -422,7 +517,11 @@ impl Index {
   ///   write(): void;
   /// }
   /// ```
+  ///
+  /// @throws Throws if another process changed the sparse checkout after the index was read, because this would undo it.
+  /// Call `read(true)` first, which discards unsaved changes.
   pub fn write(&self) -> crate::Result<()> {
+    self.ensure_skip_bits_current()?;
     self.inner.get_mut()?.write()?;
     Ok(())
   }
@@ -517,16 +616,21 @@ impl Index {
   /// @param {string} path - Relative file path to the repository's working directory.
   /// @param {IndexRemoveOptions} options - Options for remove an index entry.
   pub fn remove_path(&self, path: String, options: Option<IndexRemoveOptions>) -> crate::Result<()> {
-    if let Some(IndexRemoveOptions { stage: Some(stage) }) = options {
-      self.inner.get_mut()?.remove(Path::new(&path), i32::from(stage))?;
-    } else {
-      self.inner.get_mut()?.remove_path(Path::new(&path))?;
-    }
-    Ok(())
+    self.inner.change_entries(|| {
+      let mut index = self.inner.get_mut()?;
+      match options {
+        Some(IndexRemoveOptions { stage: Some(stage) }) => index.remove(Path::new(&path), i32::from(stage))?,
+        _ => index.remove_path(Path::new(&path))?,
+      }
+      Ok(())
+    })
   }
 
   #[napi(catch_unwind)]
   /// Remove all matching index entries.
+  ///
+  /// Entries with the skip-worktree bit set, such as the files outside a
+  /// sparse checkout, are skipped and `onMatch` is not called for them.
   ///
   /// @category Index/Methods
   /// @signature
@@ -539,32 +643,17 @@ impl Index {
   /// @param {string[]} pathspecs - A List of file names of shell glob patterns that will matched
   /// against files in the repository's working directory
   /// @param {IndexRemoveAllOptions} options - Options for remove all matching index entry.
+  /// @throws Throws if another process changed the sparse checkout after the index was read. Call `read(true)` first,
+  /// which discards unsaved changes.
   pub fn remove_all(
     &self,
     env: Env,
     pathspecs: Vec<String>,
     options: Option<IndexRemoveAllOptions>,
   ) -> crate::Result<()> {
-    let mut index = self.inner.get_mut()?;
-    let Some(on_match) = options.and_then(|x| x.on_match) else {
-      index.remove_all(&pathspecs, None)?;
-      return Ok(());
-    };
-    let pathspecs = pathspecs_for_callback(pathspecs)?;
-    let mut callback = SyncCallback::new(env, &on_match);
-    // libgit2 reads the entry again after the callback returns, when the callback may have removed it.
-    let mut matches = Vec::new();
-    index.remove_all(
-      &pathspecs,
-      Some(&mut |path: &Path, pathspec: &[u8]| {
-        matches.push((path.to_path_buf(), pathspec.to_vec()));
-        SKIP
-      }),
-    )?;
-    drop(index);
-    let parked = self.inner.park()?;
-    let result = remove_matches(env, &parked, &matches, &mut callback)?;
-    callback.check(result)
+    self
+      .inner
+      .change_entries(|| self.remove_unskipped(env, pathspecs, options.and_then(|x| x.on_match)))
   }
 
   #[napi(catch_unwind)]
@@ -574,6 +663,9 @@ impl Index {
   /// working directory, deleting them if the corresponding working directory
   /// file no longer exists otherwise updating the information (including
   /// adding the latest version of file to the ODB if needed).
+  ///
+  /// Entries with the skip-worktree bit set, such as the files outside a
+  /// sparse checkout, are skipped and `onMatch` is not called for them.
   ///
   /// @category Index/Methods
   /// @signature
@@ -588,6 +680,8 @@ impl Index {
   /// @param {IndexUpdateAllOptions} options - Options for update all matching index entry.
   ///
   /// @throws This method will fail in bare index instances.
+  /// @throws Throws if another process changed the sparse checkout after the index was read. Call `read(true)` first,
+  /// which discards unsaved changes.
   pub fn update_all(
     &self,
     env: Env,
@@ -595,8 +689,10 @@ impl Index {
     options: Option<IndexUpdateAllOptions>,
   ) -> crate::Result<()> {
     let on_match = options.and_then(|x| x.on_match);
-    self.change_matches(env, on_match, pathspecs, |index, pathspecs, cb| {
-      index.update_all(pathspecs, cb)
+    self.inner.change_entries(|| {
+      self.change_matches(env, on_match, pathspecs, |index, pathspecs, cb| {
+        index.update_all(pathspecs, cb)
+      })
     })
   }
 
@@ -684,6 +780,56 @@ impl Index {
 }
 
 impl Index {
+  /// Fails if writing the index would undo a change of the sparse checkout by another process, or while it is in use.
+  pub(crate) fn ensure_skip_bits_current(&self) -> crate::Result<()> {
+    let index = self.inner.get_mut()?;
+    match self.inner.owner() {
+      Some(repo) => ensure_skip_bits_current(&*repo.get()?, &index),
+      None => Ok(()),
+    }
+  }
+
+  /// The entries that a pathspec operation must leave alone. Fails while the index is in use.
+  fn skipped_entries(&self) -> crate::Result<SkippedEntries> {
+    let index = self.inner.get_mut()?;
+    match self.inner.owner() {
+      Some(repo) => SkippedEntries::of_repository(&*repo.get()?, &index),
+      None => Ok(SkippedEntries::new(&index, false)),
+    }
+  }
+
+  fn remove_unskipped(
+    &self,
+    env: Env,
+    pathspecs: Vec<String>,
+    on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
+  ) -> crate::Result<()> {
+    let skip = self.skipped_entries()?;
+    let mut index = self.inner.get_mut()?;
+    let Some(on_match) = on_match else {
+      return Ok(match_unskipped(None, &skip, pathspecs, |pathspecs, cb| {
+        index.remove_all(pathspecs, cb)
+      })??);
+    };
+    let pathspecs = pathspecs_for_callback(pathspecs)?;
+    let mut callback = SyncCallback::new(env, &on_match);
+    // libgit2 reads the entry again after the callback returns, when the callback may have removed it.
+    let mut matches = Vec::new();
+    index.remove_all(
+      &pathspecs,
+      Some(&mut |path: &Path, pathspec: &[u8]| {
+        if !skip.protects(&path_to_bytes(path)) {
+          matches.push((path.to_path_buf(), pathspec.to_vec()));
+        }
+        SKIP
+      }),
+    )?;
+    drop(index);
+    let parked = self.inner.park()?;
+    let result = remove_matches(env, &parked, &matches, &mut callback)?;
+    callback.check(result)
+  }
+
   /// Runs `git_index_add_all` or `git_index_update_all`, whose callback may use and change the index or close the
   /// repository: libgit2 first lists the files that differ and copies their paths, and then no longer needs the entries
   /// to stay in place. It reads each listed file only just before its callback, so changing a later file may make the
@@ -699,20 +845,25 @@ impl Index {
       Option<&mut git2::IndexMatchedPath<'_>>,
     ) -> std::result::Result<(), git2::Error>,
   ) -> crate::Result<()> {
+    // The second handle does not check that the index is free.
+    let skip = self.skipped_entries()?;
     let Some(on_match) = on_match else {
-      run(&mut *self.inner.get_mut()?, &pathspecs, None)?;
-      return Ok(());
+      let mut index = self.inner.get_mut()?;
+      return Ok(match_unskipped(None, &skip, pathspecs, |pathspecs, cb| {
+        run(&mut index, pathspecs, cb)
+      })??);
     };
-    let pathspecs = pathspecs_for_callback(pathspecs)?;
     let mut callback = SyncCallback::new(env, &on_match);
     let mut on_match =
       |path: &Path, pathspec: &[u8]| callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec));
-    // The second handle does not check that the index is free.
-    drop(self.inner.get_mut()?);
     let _parked = self.inner.park()?;
+    let on_match: Option<&mut git2::IndexMatchedPath<'_>> = Some(&mut on_match);
     let result = match self.inner.second_handle()? {
-      Some(mut index) => run(&mut index, &pathspecs, Some(&mut on_match)),
-      None => run(&mut *self.inner.get_mut()?, &pathspecs, Some(&mut on_match)),
+      Some(mut index) => match_unskipped(on_match, &skip, pathspecs, |x, cb| run(&mut index, x, cb))?,
+      None => {
+        let mut index = self.inner.get_mut()?;
+        match_unskipped(on_match, &skip, pathspecs, |x, cb| run(&mut index, x, cb))?
+      }
     };
     callback.check(result)
   }

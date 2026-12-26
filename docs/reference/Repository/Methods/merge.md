@@ -30,7 +30,7 @@ class Repository {
     <p class="param-description">Commits to merge.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">mergeOptions</span><span class="param-type">null | MergeOptions</span>
+    <span class="param-name">mergeOptions</span><span class="param-type">MergeOptions | null</span>
     <br>
     <p class="param-description">Merge options.</p>
     <ul class="param-ul">
@@ -117,7 +117,7 @@ class Repository {
     </ul>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">checkoutOptions</span><span class="param-type">null | CheckoutOptions</span>
+    <span class="param-name">checkoutOptions</span><span class="param-type">CheckoutOptions | null</span>
     <br>
     <p class="param-description">Checkout options.</p>
     <ul class="param-ul">
@@ -247,5 +247,15 @@ class Repository {
         <p class="param-description">Indicate whether the checkout should proceed on conflicts by using the stage 3 version of the file (&quot;theirs&quot;).  Defaults to false.</p>
       </li>
     </ul>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws if sparse checkout is enabled, because merging does not respect it. Call<br> <code>sparseCheckoutDisable()</code>  first.</p>
   </li>
 </ul>

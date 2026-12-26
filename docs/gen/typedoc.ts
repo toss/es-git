@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import { isNotNil } from 'es-toolkit';
 import type { DeclarationReflection, ParameterReflection, Reflection, SignatureReflection, SomeType } from 'typedoc';
 import type { ParameterDoc, ReferenceDoc, ReturnsDoc } from './doc';
 
@@ -7,6 +8,8 @@ const ReflectionKind = {
   Interface: 256,
   TypeAlias: 2097152,
 } as const;
+
+const EXPERIMENTAL_NOTICE = 'Experimental: this API may change in a minor release.';
 
 function stripTodoComments(text: string): string | undefined {
   const stripped = text
@@ -19,8 +22,12 @@ function stripTodoComments(text: string): string | undefined {
 }
 
 function getSummary(reflection: Reflection): string | undefined {
-  const summary = reflection.comment?.summary.map(x => x.text).join('');
-  return summary != null ? stripTodoComments(summary) : undefined;
+  const text = reflection.comment?.summary.map(x => x.text).join('');
+  const summary = text != null ? stripTodoComments(text) : undefined;
+  if (reflection.comment?.modifierTags.has('@experimental')) {
+    return [summary, EXPERIMENTAL_NOTICE].filter(isNotNil).join('\n\n');
+  }
+  return summary;
 }
 
 function getSignature(reflection: SignatureReflection): string {
@@ -215,6 +222,7 @@ export async function runTypedoc({ entryPoints, tsconfig }: RunTypedocOptions) {
   const app = await Application.bootstrap({
     entryPoints,
     blockTags: ['@signature'],
+    cascadedModifierTags: [],
     tsconfig,
     exclude: ['docs/**/*.ts'],
   });

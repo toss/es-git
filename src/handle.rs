@@ -1,3 +1,4 @@
+use crate::index::{loaded_checksum, IndexChecksum};
 use napi::Env;
 use std::any::Any;
 use std::cell::{Cell, RefCell, UnsafeCell};
@@ -82,6 +83,9 @@ struct State {
   /// The borrow of the repository's index. libgit2 keeps one per repository, whoever asks for it. Calls that may only
   /// re-read the index from disk, such as `statuses()`, do not take it, so nothing may rely on entries staying in place.
   index: Rc<Borrow>,
+  /// The checksum that the index had when it was last changed through JavaScript. The changes are not saved as long as
+  /// it still has this checksum, because reading and writing the file replace it.
+  unsaved_index: Cell<Option<IndexChecksum>>,
   reported_to: Cell<Option<Env>>,
 }
 
@@ -178,6 +182,12 @@ impl Shared<git2::Repository> {
     let borrow = state.index.clone();
     Ok(Shared::insert(state, Some(parent), borrow, None, index))
   }
+
+  /// Whether the index may have changes that were made through JavaScript and never written to its file.
+  pub(crate) fn has_unsaved_index(&self) -> crate::Result<bool> {
+    let index = self.get()?.index()?;
+    Ok(self.0.state.unsaved_index.get() == Some(loaded_checksum(&index)))
+  }
 }
 
 impl Shared<git2::Index> {
@@ -185,17 +195,32 @@ impl Shared<git2::Index> {
     Rc::ptr_eq(&self.0.borrow, &repository.0.state.index)
   }
 
+  /// Runs `change`, which changes the entries, and remembers that they are not saved.
+  pub(crate) fn change_entries<T>(&self, change: impl FnOnce() -> crate::Result<T>) -> crate::Result<T> {
+    let changed = change();
+    // A callback of `change` may have closed the repository.
+    if let Ok(index) = self.get() {
+      self.0.state.unsaved_index.set(Some(loaded_checksum(&index)));
+    }
+    changed
+  }
+
   /// Another git2 handle to the same index, for a call that leaves this one free for its JavaScript callback.
   /// `None` if this is not the index of a repository.
   pub(crate) fn second_handle(&self) -> crate::Result<Option<git2::Index>> {
-    if !Rc::ptr_eq(&self.0.borrow, &self.0.state.index) {
-      return Ok(None);
-    }
-    let parent = self.0.parent.clone();
-    match parent.and_then(|x| x.downcast::<Slot<git2::Repository>>().ok()) {
-      Some(slot) => Ok(Some(Shared(slot).get()?.index()?)),
+    match self.owner() {
+      Some(repository) => Ok(Some(repository.get()?.index()?)),
       None => Ok(None),
     }
+  }
+
+  /// The repository whose index this is.
+  pub(crate) fn owner(&self) -> Option<Shared<git2::Repository>> {
+    if !Rc::ptr_eq(&self.0.borrow, &self.0.state.index) {
+      return None;
+    }
+    let parent = self.0.parent.clone()?;
+    parent.downcast::<Slot<git2::Repository>>().ok().map(Shared)
   }
 }
 

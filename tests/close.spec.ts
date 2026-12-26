@@ -258,6 +258,8 @@ function methodArguments(open: Record<string, any>): Record<string, unknown[]> {
     'Repository.setHead': name,
     'Repository.setHeadDetached': [Commit],
     'Repository.setHeadDetachedFromAnnotated': [AnnotatedCommit],
+    'Repository.sparseCheckoutAdd': [['docs']],
+    'Repository.sparseCheckoutSet': [['docs']],
     'Repository.stashApply': [0],
     'Repository.stashDrop': [0],
     'Repository.stashPop': [0],

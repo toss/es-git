@@ -1017,6 +1017,12 @@ describe('pull', () => {
       error: /another operation is in progress/,
     },
     {
+      name: 'sparse checkout is set',
+      change: other => other.sparseCheckoutSet([]),
+      strategies: ['FfOnly', 'Merge', 'Rebase'],
+      error: /pull is not supported in a sparse checkout/,
+    },
+    {
       name: 'a change is staged',
       change: other => {
         const index = other.index();

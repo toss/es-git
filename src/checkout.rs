@@ -1,6 +1,9 @@
 use crate::index::Index;
 use crate::object::GitObject;
 use crate::repository::Repository;
+use crate::sparse_checkout::{
+  ensure_checkout_stays_sparse, ensure_index_checkout_stays_sparse, ensure_not_sparse, guard_index, IndexUse,
+};
 use crate::util::reject_nul;
 use napi_derive::napi;
 use std::path::Path;
@@ -194,6 +197,26 @@ impl TryFrom<CheckoutOptions> for git2::build::CheckoutBuilder<'static> {
   }
 }
 
+fn ensure_checkout_allowed(
+  repo: &git2::Repository,
+  operation: &str,
+  options: Option<&CheckoutOptions>,
+) -> crate::Result<()> {
+  let rewrites_excluded_files = options.is_some_and(|x| x.force == Some(true) || x.recreate_missing == Some(true));
+  if rewrites_excluded_files {
+    return ensure_not_sparse(repo, operation);
+  }
+  Ok(())
+}
+
+/// How a checkout of anything but the index itself uses the index.
+fn index_use(options: Option<&CheckoutOptions>) -> IndexUse {
+  match options.and_then(|x| x.refresh) {
+    Some(false) => IndexUse::InMemory,
+    _ => IndexUse::Reloaded,
+  }
+}
+
 #[napi]
 impl Repository {
   #[napi(catch_unwind)]
@@ -209,10 +232,14 @@ impl Repository {
   /// ```
   ///
   /// @param {CheckoutOptions} [options] - Options for checkout.
+  /// @throws Throws if sparse checkout is enabled and `force` or `recreateMissing` is set,
+  /// because those write every file regardless of it. Call `sparseCheckoutDisable()` first.
   pub fn checkout_head(&self, options: Option<CheckoutOptions>) -> crate::Result<()> {
     let repo = self.inner.get()?;
-    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
+    ensure_checkout_allowed(&repo, "checkoutHead with force or recreateMissing", options.as_ref())?;
     let _index = self.inner.change_index()?;
+    guard_index(&self.inner, index_use(options.as_ref()))?;
+    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
     repo.checkout_head(builder.as_mut())?;
     Ok(())
   }
@@ -233,8 +260,32 @@ impl Repository {
   ///
   /// @param {Index} [index] - Index to checkout. If not given, the repository's index will be used.
   /// @param {CheckoutOptions} [options] - Options for checkout.
+  /// @throws Throws if sparse checkout is enabled and `force` or `recreateMissing` is set,
+  /// because those write every file regardless of it, or if the index has added or changed files outside the sparse
+  /// checkout, or a file in place of a directory with such files. Call `sparseCheckoutDisable()` first.
   pub fn checkout_index(&self, index: Option<&Index>, options: Option<CheckoutOptions>) -> crate::Result<()> {
     let repo = self.inner.get()?;
+    ensure_checkout_allowed(&repo, "checkoutIndex with force or recreateMissing", options.as_ref())?;
+    let is_own_index = index.is_none_or(|x| x.inner.is_index_of(&self.inner));
+    let changing = self.inner.change_index()?;
+    let staged = guard_index(
+      &self.inner,
+      match is_own_index {
+        true => IndexUse::InMemory,
+        false => index_use(options.as_ref()),
+      },
+    )?;
+    drop(changing);
+    // Not held during the checkout, which changes the index.
+    let given = index.map(|x| x.inner.get()).transpose()?;
+    ensure_index_checkout_stays_sparse(
+      &repo,
+      &staged,
+      given.as_deref().unwrap_or(&staged),
+      options.as_ref(),
+      "checkoutIndex of an index",
+    )?;
+    drop(given);
     let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
     let _index = match index {
       Some(index) if index.inner.is_index_of(&self.inner) => None,
@@ -259,10 +310,23 @@ impl Repository {
   ///
   /// @param {GitObject} treeish - Git object which tree pointed.
   /// @param {CheckoutOptions} [options] - Options for checkout.
+  /// @throws Throws if sparse checkout is enabled and `force` or `recreateMissing` is set,
+  /// because those write every file regardless of it, or if the tree adds or changes files outside the sparse checkout,
+  /// deletes one that has staged changes, or has a file in place of a directory with such files. Call
+  /// `sparseCheckoutDisable()` first.
   pub fn checkout_tree(&self, treeish: &GitObject, options: Option<CheckoutOptions>) -> crate::Result<()> {
     let repo = self.inner.get()?;
-    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
+    ensure_checkout_allowed(&repo, "checkoutTree with force or recreateMissing", options.as_ref())?;
     let _index = self.inner.change_index()?;
+    let staged = guard_index(&self.inner, index_use(options.as_ref()))?;
+    ensure_checkout_stays_sparse(
+      &repo,
+      &staged,
+      &*treeish.inner.get()?,
+      options.as_ref(),
+      "checkoutTree of a tree",
+    )?;
+    let mut builder = options.map(git2::build::CheckoutBuilder::try_from).transpose()?;
     repo.checkout_tree(&*treeish.inner.get()?, builder.as_mut())?;
     Ok(())
   }

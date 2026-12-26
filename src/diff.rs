@@ -2,6 +2,7 @@ use crate::handle::{Positions, Shared};
 use crate::index::Index;
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
+use crate::sparse_checkout::{guard_index, IndexUse};
 use crate::tree::Tree;
 use crate::util::panic_message;
 use crate::util::{bitflags_contain, path_to_string, reject_nul};
@@ -1194,6 +1195,11 @@ impl Repository {
     let _index = (updates_index && !is_own_index)
       .then(|| self.inner.change_index())
       .transpose()?;
+    match index {
+      Some(index) if updates_index => index.ensure_skip_bits_current()?,
+      Some(_) => {}
+      None => drop(guard_index(&self.inner, IndexUse::Reloaded)?),
+    }
     let inner = match index {
       Some(index) if updates_index => diff(Some(&*index.inner.get_mut()?))?,
       Some(index) => diff(Some(&*index.inner.get()?))?,
@@ -1281,6 +1287,7 @@ impl Repository {
       .unwrap_or_default();
     let old_tree = old_tree.map(|x| x.inner.get()).transpose()?;
     let _index = updates_index.then(|| self.inner.change_index()).transpose()?;
+    guard_index(&self.inner, IndexUse::Reloaded)?;
     let inner = self
       .inner
       .derive(|repo| repo.diff_tree_to_workdir_with_index(old_tree.as_deref(), Some(&mut opts)))?;

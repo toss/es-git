@@ -7,6 +7,10 @@ status, then the results from rename detection (if you enable it) may
 not be accurate. To do rename detection properly, this must be called
 with no pathspec so that all files can be considered.
 
+A file with the skip-worktree bit set that is missing from the working
+directory, such as a file outside a sparse checkout, is not reported as
+deleted, matching git.
+
 ## Signature
 
 ```ts
@@ -117,7 +121,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">updateIndex</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Write refreshed stat information for unchanged files back to the index file, which speeds up later calls. Cannot be combined with <code>noRefresh</code>. Default: <code>false</code>.</p>
+        <p class="param-description">Write refreshed stat information for unchanged files back to the index file, which speeds up later calls. Cannot be combined with <code>noRefresh</code>. Has no effect while a file outside a sparse checkout is in the working directory. Default: <code>false</code>.</p>
       </li>
     </ul>
   </li>

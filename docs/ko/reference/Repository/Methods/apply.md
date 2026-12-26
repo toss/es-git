@@ -37,3 +37,13 @@ class Repository {
     </ul>
   </li>
 </ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">스파스 체크아웃이 켜져 있고 diff가 그 밖의 파일을 건드리거나 그런 파일이 있는 디렉터리의 자리에 파일을 추가하면 에러를 던져요. 먼저 <code>sparseCheckoutDisable()</code>을 호출하세요.</p>
+  </li>
+</ul>

@@ -59,6 +59,7 @@ function sidebar(): DefaultTheme.Sidebar {
             { text: 'Commit History', link: '/usage/history' },
             { text: 'Commit Changes', link: '/usage/commit' },
             { text: 'Tags', link: '/usage/tag' },
+            { text: 'Sparse Checkout', link: '/usage/sparse-checkout' },
             { text: 'Error Handling', link: '/usage/error-handling' },
             { text: 'Sync and Async Calls', link: '/usage/async' },
             { text: 'Unsupported Features', link: '/usage/limitations' },

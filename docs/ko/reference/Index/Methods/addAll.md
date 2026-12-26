@@ -2,6 +2,8 @@
 
 작업 디렉터리 내의 파일과 일치하는 인덱스 항목들을 추가 또는 업데이트해요.
 
+스파스 체크아웃 밖의 파일처럼 skip-worktree 비트가 설정된 엔트리는 건너뛰고, 이 엔트리에 대해서는 `onMatch`를 호출하지 않아요. 추가하면 이런 엔트리가 지워지는 파일도 건너뛰어요. 예를 들어 `docs/a.md`가 제외된 상태의 `docs` 파일이에요.
+
 ## 시그니처
 
 ```ts
@@ -54,6 +56,11 @@ class Index {
     <span class="param-type">Error</span>
     <br>
     <p class="param-description"><code>bare</code> 인덱스 인스턴스인 경우 오류가 발생해요.</p>
+  </li>
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">인덱스를 읽은 뒤에 다른 프로세스가 스파스 체크아웃을 바꿨으면 에러를 던져요. 먼저 <code>read(true)</code>를 호출하세요. 저장하지 않은 변경은 버려져요.</p>
   </li>
 </ul>
 

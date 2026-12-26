@@ -2,6 +2,7 @@ use crate::diff::Diff;
 use crate::handle::Shared;
 use crate::index::Index;
 use crate::repository::Repository;
+use crate::sparse_checkout::{ensure_diff_stays_sparse, guard_index, IndexUse};
 use crate::tree::Tree;
 use napi_derive::napi;
 
@@ -68,10 +69,15 @@ impl Repository {
   /// @param {Diff} diff - The diff to apply
   /// @param {ApplyLocation} location - The location to apply
   /// @param {ApplyOptions} [options] - The options for the apply
+  /// @throws Throws if sparse checkout is enabled and the diff touches files outside it, or adds a file in place of a
+  /// directory with such files. Call `sparseCheckoutDisable()` first.
   pub fn apply(&self, diff: &Diff, location: ApplyLocation, options: Option<ApplyOptions>) -> crate::Result<()> {
     let repo = self.inner.get()?;
     let _index = self.inner.change_index()?;
-    repo.apply(&*diff.inner.get()?, location.into(), options.map(|x| x.into()).as_mut())?;
+    let diff = diff.inner.get()?;
+    guard_index(&self.inner, IndexUse::InMemory)?;
+    ensure_diff_stays_sparse(&repo, &diff)?;
+    repo.apply(&diff, location.into(), options.map(|x| x.into()).as_mut())?;
     Ok(())
   }
 

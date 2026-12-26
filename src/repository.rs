@@ -3,6 +3,7 @@ use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
 use crate::handle::Shared;
 use crate::remote::{CallbackError, FetchOptions};
+use crate::sparse_checkout::{ensure_valid_directories, setup_cloned_repository};
 use crate::submodule::update_submodule;
 use crate::util;
 use crate::util::reject_nul;
@@ -232,6 +233,17 @@ pub struct RepositoryCloneOptions {
   pub recursive: Option<bool>,
   /// Options which can be specified to various fetch operations.
   pub fetch: Option<FetchOptions>,
+  /// Set up a cone-mode sparse checkout of these directories instead of
+  /// checking out every file, like `git clone --sparse` followed by
+  /// `git sparse-checkout set`. Pass an empty array to check out only the
+  /// files at the root.
+  ///
+  /// The whole history is still fetched. Cannot be combined with `bare` or
+  /// `recursive`. See `Repository.sparseCheckoutSet()` for how directories
+  /// are interpreted.
+  ///
+  /// @experimental
+  pub sparse_checkout: Option<Vec<String>>,
 }
 
 #[napi(object)]
@@ -880,7 +892,16 @@ impl Task for CloneRepositoryTask {
     let callback_error = CallbackError::default();
     let mut builder = git2::build::RepoBuilder::new();
     let mut recursive = false;
+    let sparse_directories = self.options.as_ref().and_then(|opts| opts.sparse_checkout.as_deref());
+    if let Some(directories) = sparse_directories {
+      ensure_valid_directories(directories)?;
+    }
     if let Some(opts) = &self.options {
+      if sparse_directories.is_some() && (opts.bare == Some(true) || opts.recursive == Some(true)) {
+        return Err(
+          crate::Error::SparseCheckout("sparseCheckout cannot be combined with bare or recursive".to_string()).into(),
+        );
+      }
       if let Some(bare) = opts.bare {
         builder.bare(bare);
       }
@@ -895,10 +916,16 @@ impl Task for CloneRepositoryTask {
     let fetch = fetch.unwrap_or(&default_options);
     builder.fetch_options(fetch.to_git2_fetch_options(None, &callback_error)?);
     let mut checkout = git2::build::CheckoutBuilder::new();
+    if sparse_directories.is_some() {
+      checkout.dry_run();
+    }
     stop_checkout_when_aborted(&mut checkout);
     builder.with_checkout(checkout);
     let result = stoppable(|| builder.clone(&self.url, path)).map_err(|e| fetch.restore_callback_failure(e));
     let inner = callback_error.check(result)?;
+    if let Some(directories) = sparse_directories {
+      setup_cloned_repository(&inner, directories)?;
+    }
     if recursive {
       update_submodules(&inner)?;
     }

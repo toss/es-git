@@ -44,6 +44,11 @@ class Repository {
     <br>
     <p class="param-description">If the stash index is invalid or if there are conflicts during application.</p>
   </li>
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">If sparse checkout is enabled, because applying a stash does not respect it.<br>Call  <code>sparseCheckoutDisable()</code>  first.</p>
+  </li>
 </ul>
 
 ## Examples

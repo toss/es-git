@@ -93,18 +93,20 @@ try {
 Errors raised by es-git itself, not by libgit2, are plain `Error`s. `isGitError()` returns `false` for them, and
 each has a stable string `code`.
 
-| `code`                   | When                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------- |
-| `'InvalidArg'`           | An argument was rejected by es-git, e.g. an invalid signature field or index.               |
-| `'StringExpected'`, …    | An argument has the wrong JavaScript type. These codes come from napi-rs.                   |
-| `'InvalidUtf8'`          | Data read from the repository, such as a commit message, is not valid UTF-8.                |
-| `'InvalidTime'`          | A timestamp stored in the repository cannot be represented as a `Date`.                     |
-| `'SignatureNotFound'`    | No signature was given and none is configured (`user.name` and `user.email`).               |
-| `'PushRejected'`         | `Remote.push()`: the remote rejected a reference. `references` has each one and the reason. |
-| `'LocalChangesConflict'` | `Repository.pull()`: uncommitted changes are in the way. `conflicts` has the paths.         |
-| `'IndexConflict'`        | `Repository.pull()`: the index still has conflicts. `conflicts` has the paths.              |
-| `'RepositoryClosed'`     | The repository was closed with `Repository.close()`.                                        |
-| `'GenericFailure'`       | Any other failure inside es-git.                                                            |
+| `code`                   | When                                                                                                  |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `'InvalidArg'`           | An argument was rejected by es-git, e.g. an invalid signature field or index.                         |
+| `'StringExpected'`, …    | An argument has the wrong JavaScript type. These codes come from napi-rs.                             |
+| `'InvalidUtf8'`          | Data read from the repository, such as a commit message, is not valid UTF-8.                          |
+| `'InvalidTime'`          | A timestamp stored in the repository cannot be represented as a `Date`.                               |
+| `'SignatureNotFound'`    | No signature was given and none is configured (`user.name` and `user.email`).                         |
+| `'PushRejected'`         | `Remote.push()`: the remote rejected a reference. `references` has each one and the reason.           |
+| `'LocalChangesConflict'` | `Repository.pull()`: uncommitted changes are in the way. `conflicts` has the paths.                   |
+| `'IndexConflict'`        | `Repository.pull()`: the index still has conflicts. `conflicts` has the paths.                        |
+| `'RepositoryClosed'`     | The repository was closed with `Repository.close()`.                                                  |
+| `'SparseCheckout'`       | A sparse checkout operation was refused, e.g. an invalid directory, or `pull()` in a sparse checkout. |
+| `'Io'`                   | es-git could not read, write or delete a file, e.g. the sparse checkout patterns.                     |
+| `'GenericFailure'`       | Any other failure inside es-git.                                                                      |
 
 [`isPushRejectedError()`](../reference/Error/isPushRejectedError.md) and
 [`isPullConflictError()`](../reference/Error/isPullConflictError.md) test for the errors with extra fields and narrow

@@ -3,6 +3,7 @@ use crate::handle::{Positions, Shared};
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::signature::SignaturePayload;
+use crate::sparse_checkout::{ensure_not_sparse, ensure_skip_bits_current};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -361,6 +362,8 @@ impl Repository {
   /// @param {StashSaveOptions} [options] - Options for saving the stash.
   /// @returns {string} The object ID (40-character SHA1) of the commit containing the stashed state.
   /// @throws {Error} If there are no local changes to stash or if the stash operation fails.
+  /// @throws {Error} If sparse checkout is enabled, because stashing does not respect it. Call
+  /// `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -382,6 +385,7 @@ impl Repository {
   /// ```
   pub fn stash_save(&self, options: Option<StashSaveOptions>) -> crate::Result<String> {
     let mut repo = self.inner.get_mut()?;
+    ensure_not_sparse(&repo, "stashSave")?;
     let _index = self.inner.change_index()?;
     let options = options.unwrap_or_default();
 
@@ -420,6 +424,8 @@ impl Repository {
   /// @param {number} index - The index of the stash to apply (0 is the most recent).
   /// @param {StashApplyOptions} [options] - Options for applying the stash.
   /// @throws {Error} If the stash index is invalid or if there are conflicts during application.
+  /// @throws {Error} If sparse checkout is enabled, because applying a stash does not respect it.
+  /// Call `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -435,7 +441,10 @@ impl Repository {
   /// ```
   pub fn stash_apply(&self, index: u32, options: Option<StashApplyOptions>) -> crate::Result<()> {
     let mut repo = self.inner.get_mut()?;
+    ensure_not_sparse(&repo, "stashApply")?;
     let _index = self.inner.change_index()?;
+    // Without a sparse checkout, the index may still have the skip-worktree bits of one that another process disabled.
+    ensure_skip_bits_current(&repo, &repo.index()?)?;
     let idx = index as usize;
     match options {
       Some(o) => {
@@ -502,6 +511,8 @@ impl Repository {
   /// @param {number} index - The index of the stash to pop (0 is the most recent).
   /// @param {StashApplyOptions} [options] - Options for applying the stash.
   /// @throws {Error} If the stash index is invalid or if there are conflicts during application.
+  /// @throws {Error} If sparse checkout is enabled, because applying a stash does not respect it.
+  /// Call `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -517,7 +528,10 @@ impl Repository {
   /// ```
   pub fn stash_pop(&self, index: u32, options: Option<StashApplyOptions>) -> crate::Result<()> {
     let mut repo = self.inner.get_mut()?;
+    ensure_not_sparse(&repo, "stashPop")?;
     let _index = self.inner.change_index()?;
+    // Without a sparse checkout, the index may still have the skip-worktree bits of one that another process disabled.
+    ensure_skip_bits_current(&repo, &repo.index()?)?;
     let idx = index as usize;
     match options {
       Some(o) => {
