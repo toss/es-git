@@ -3,7 +3,7 @@ use napi::{sys, JsValue, ValueType};
 use std::any::Any;
 use std::borrow::Cow;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// Converts a count or a position for JavaScript. Saturates.
 pub(crate) fn to_u32(value: usize) -> u32 {
@@ -27,6 +27,12 @@ pub(crate) fn to_repo_path(path: &str) -> Cow<'_, str> {
   } else {
     Cow::Borrowed(path)
   }
+}
+
+/// Whether `path` starts with a name, as the path of every entry of a tree or an index does. git2 rejects or panics on
+/// any other path, such as `/file` or `./file`.
+pub(crate) fn starts_with_name(path: &Path) -> bool {
+  matches!(path.components().next(), Some(Component::Normal(_)))
 }
 
 pub(crate) fn has_nul(value: &str) -> bool {

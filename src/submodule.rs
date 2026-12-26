@@ -13,7 +13,7 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::collections::HashSet;
 use std::io::{ErrorKind, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 #[napi(string_enum)]
 /// Submodule ignore values
@@ -192,8 +192,7 @@ pub struct Submodule {
 
 fn find_index_entry(index: &git2::Index, path: &Path) -> Option<git2::IndexEntry> {
   // git2 panics on a path that no index entry can have, such as `./child`.
-  let is_relative = matches!(path.components().next(), Some(Component::Normal(_)));
-  is_relative.then(|| index.get_path(path, 0)).flatten()
+  util::starts_with_name(path).then(|| index.get_path(path, 0)).flatten()
 }
 
 /// The submodule an async task works on, through its own handle to the parent repository.

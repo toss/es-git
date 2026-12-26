@@ -3,7 +3,7 @@ use crate::iterable::next_or_throw;
 use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
 use crate::sync_callback::SyncCallback;
-use crate::util::has_nul;
+use crate::util::{has_nul, starts_with_name};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -217,10 +217,15 @@ impl Tree {
   ///
   /// @param {string} path - Relative path to tree entry.
   ///
-  /// @returns Tree entry.
+  /// @returns Tree entry, or `null` if the path does not exist in the tree.
+  /// @throws Throws if a subtree on the way to the entry cannot be read.
   pub fn get_path(&self, path: String) -> crate::Result<Option<TreeEntry>> {
     let tree = self.inner.get()?;
-    Ok(tree.get_path(Path::new(&path)).ok().map(|inner| TreeEntry { inner }))
+    if !starts_with_name(Path::new(&path)) || has_nul(&path) {
+      return Ok(None);
+    }
+    let entry = find(tree.get_path(Path::new(&path)))?;
+    Ok(entry.map(|inner| TreeEntry { inner }))
   }
 
   #[napi(catch_unwind)]

@@ -925,7 +925,7 @@ blameFile(path: string, options?: BlameOptions): Blame;
       <li class="param-li">
         <span class="param-name">newestCommit</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">The oid of the newest commit to consider. The blame algorithm will stop when this commit is reached.</p>
+        <p class="param-description">The oid of the newest commit to consider. Defaults to HEAD.</p>
       </li>
       <li class="param-li">
         <span class="param-name">oldestCommit</span><span class="param-type">string</span>
@@ -982,7 +982,7 @@ blameFile(path: string, options?: BlameOptions): Blame;
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">If the file doesn&#39;t exist or can&#39;t be opened</p>
+    <p class="param-description">If the file doesn&#39;t exist or can&#39;t be opened, or if <code>newestCommit</code> or <code>oldestCommit</code> is not an object ID</p>
   </li>
 </ul>
 
