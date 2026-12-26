@@ -64,13 +64,13 @@ pub fn zero_oid() -> String {
 /// @category Oid
 /// @signature
 /// ```ts
-/// function hashObjectOid(objType: ObjectType, bytes: Buffer): string;
+/// function hashObjectOid(objType: ObjectType, bytes: Uint8Array): string;
 /// ```
 ///
 /// @param {ObjectType} objType - Git object type.
-/// @param {Buffer} bytes - Data to hashed.
+/// @param {Uint8Array} bytes - Data to hash.
 /// @returns Hashed string.
-pub fn hash_object_oid(obj_type: ObjectType, bytes: Buffer) -> crate::Result<String> {
+pub fn hash_object_oid(obj_type: ObjectType, bytes: Uint8Array) -> crate::Result<String> {
   let oid = git2::Oid::hash_object(obj_type.into(), bytes.as_ref())?;
   Ok(oid.to_string())
 }

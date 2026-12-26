@@ -6,7 +6,7 @@
 
 ```ts
 class Blame {
-  buffer(buffer: Buffer): Blame;
+  buffer(buffer: Uint8Array): Blame;
 }
 ```
 
@@ -14,7 +14,7 @@ class Blame {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">buffer</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">Buffer</span>
+    <span class="param-name">buffer</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">Uint8Array</span>
     <br>
     <p class="param-description">blame할 파일 내용을 담고 있는 버퍼</p>
   </li>

@@ -832,7 +832,7 @@ impl From<git2::Progress<'_>> for RemoteTransferProgress {
   }
 }
 
-#[napi(string_enum = "snake_case")]
+#[napi(string_enum)]
 pub enum PackBuilderStage {
   AddingObjects,
   Deltafication,
@@ -888,24 +888,40 @@ pub type PushNegotiation = WaitableCallback<Vec<PushUpdate>>;
 /// Callbacks invoked during a fetch, push or clone. Each runs before the
 /// operation's promise settles.
 ///
-/// If a callback throws, no further callback is called, the operation stops
-/// and its promise rejects with the thrown error. A thrown value that is not an
+/// If a callback returns a promise, the operation waits for it. Other returned
+/// values are ignored, except from `certificateCheck`. They are reserved, so
+/// return nothing.
+///
+/// If a callback other than `certificateCheck` throws or rejects, no further callback is called,
+/// the operation stops and its promise rejects with the same error. A value that is not an
 /// `Error` is wrapped in one, with the value as its `cause`. libgit2 cannot be stopped
-/// from `pushTransferProgress` or `packProgress`, so after a throw there the
+/// from `pushTransferProgress` or `packProgress`, so after an error there the
 /// push may still complete before the promise rejects.
+///
+/// Do not wait in a callback for the promise of its own operation: each then waits for the other.
+/// Other calls on the same `Remote` are fine. A waiting callback occupies a
+/// libuv threadpool thread, so do not make it wait for other threadpool work (such as
+/// `fs.promises`) when the pool may be exhausted by waiting operations.
+///
+/// Aborting the signal ends the wait, and a promise that rejects after the abort does not replace the
+/// signal's `reason`. An error thrown without a promise still does. An abort does not apply where the
+/// operation can no longer be stopped: in
+/// `updateTips`, `pushUpdateReference`, and, during a push, `sidebandProgress` and every
+/// `pushTransferProgress` whose `current` equals `total`. A promise that never settles there can keep
+/// the operation waiting.
 pub struct RemoteCallbacks {
   /// Called with transfer progress during fetch.
-  #[napi(ts_type = "(data: RemoteTransferProgress) => void")]
+  #[napi(ts_type = "(data: RemoteTransferProgress) => void | Promise<void>")]
   pub transfer_progress: Option<TransferProgress>,
   /// Textual progress from the remote.
   ///
   /// Text sent over the progress side-band will be passed to this function
   /// (this is the 'counting objects' output).
-  #[napi(ts_type = "(data: Uint8Array) => void")]
+  #[napi(ts_type = "(data: Uint8Array) => void | Promise<void>")]
   pub sideband_progress: Option<SidebandProgress>,
   /// Each time a reference is updated locally, the callback will be called
   /// with information about it.
-  #[napi(ts_type = "(refname: string, oldId: string, newId: string) => void")]
+  #[napi(ts_type = "(refname: string, oldId: string, newId: string) => void | Promise<void>")]
   pub update_tips: Option<UpdateTips>,
   /// Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.
   ///
@@ -927,22 +943,22 @@ pub struct RemoteCallbacks {
   /// The first argument to the callback is the name of the reference and the
   /// second is a status message sent by the server. If the status is not `null`
   /// then the push was rejected.
-  #[napi(ts_type = "(refname: string, status: string | null) => void")]
+  #[napi(ts_type = "(refname: string, status: string | null) => void | Promise<void>")]
   pub push_update_reference: Option<PushUpdateReference>,
   /// The callback through which progress of push transfer is monitored
-  #[napi(ts_type = "(current: number, total: number, bytes: number) => void")]
+  #[napi(ts_type = "(current: number, total: number, bytes: number) => void | Promise<void>")]
   pub push_transfer_progress: Option<PushTransferProgress>,
   /// Function to call with progress information during pack building.
   ///
   /// Be aware that this is called inline with pack building operations,
   /// so performance may be affected.
-  #[napi(ts_type = "(stage: PackBuilderStage, current: number, total: number) => void")]
+  #[napi(ts_type = "(stage: PackBuilderStage, current: number, total: number) => void | Promise<void>")]
   pub pack_progress: Option<PackProgress>,
-  /// The callback is called once between the negotiation step and the upload.
+  /// Called once after connecting, before any reference or object is sent. Throw or reject to prevent the push.
   ///
   /// The argument to the callback is a slice containing the updates which
   /// will be sent as commands to the destination.
-  #[napi(ts_type = "(update: PushUpdate[]) => void")]
+  #[napi(ts_type = "(update: PushUpdate[]) => void | Promise<void>")]
   pub push_negotiation: Option<PushNegotiation>,
 }
 
@@ -964,6 +980,9 @@ pub struct FetchOptions {
     ts_type = "Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)"
   )]
   pub credential: Option<CredentialOption>,
+  /// Functions called while the operation runs. It waits for a promise they return. If one throws or
+  /// rejects, the operation stops and rejects with the same error, except for `certificateCheck`, whose
+  /// error becomes the message of a `GitError`.
   pub callbacks: Option<RemoteCallbacks>,
   /// Set the proxy options to use for the fetch operation.
   pub proxy: Option<ProxyOptions>,
@@ -1015,8 +1034,10 @@ pub(crate) struct CallbackError(Arc<Mutex<Option<Error>>>);
 
 impl CallbackError {
   /// Runs `callback` unless an earlier callback already threw, and records
-  /// what it throws. Returns `true` if the operation may continue.
-  fn run<Args>(&self, callback: &WaitableCallback<Args>, args: Args) -> bool
+  /// what it throws or rejects with. Returns `true` if the operation may continue.
+  ///
+  /// `abort` ends the wait for a promise. Pass `None` where the signal must not stop the operation.
+  fn run<Args>(&self, callback: &WaitableCallback<Args>, args: Args, abort: Option<&AbortFlag>) -> bool
   where
     Args: 'static + Send + JsValuesTupleIntoVec,
   {
@@ -1024,7 +1045,7 @@ impl CallbackError {
     if slot.is_some() {
       return false;
     }
-    match callback.invoke_and_wait(args) {
+    match callback.invoke_and_wait(args, abort) {
       Some(err) => {
         *slot = Some(err);
         false
@@ -1072,7 +1093,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       self.transfer_progress(move |progress| {
         let goes_on = transfer_progress
           .as_ref()
-          .is_none_or(|cb| errors.run(cb, RemoteTransferProgress::from(progress)));
+          .is_none_or(|cb| errors.run(cb, RemoteTransferProgress::from(progress), flag.as_ref()));
         goes_on && !is_aborted(&flag)
       });
     }
@@ -1084,7 +1105,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       self.sideband_progress(move |data| {
         let goes_on = sideband_progress
           .as_ref()
-          .is_none_or(|cb| errors.run(cb, Uint8Array::from(data)));
+          .is_none_or(|cb| errors.run(cb, Uint8Array::from(data), sideband_flag.as_ref()));
         goes_on && !is_aborted(&sideband_flag)
       });
     }
@@ -1092,7 +1113,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       let (cb, errors) = (cb.clone(), errors.clone());
       self.update_tips(move |refname, old_oid, new_oid| {
         let args = (refname.to_string(), old_oid.to_string(), new_oid.to_string());
-        errors.run(&cb, args.into())
+        errors.run(&cb, args.into(), None)
       });
     }
     if let Some(cb) = cbs.and_then(|x| x.certificate_check.as_ref()) {
@@ -1103,15 +1124,16 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
     if push_transfer_progress.is_some() || flag.is_some() {
       let (flag, errors) = (flag.clone(), errors.clone());
       self.push_transfer_progress(move |current, total, bytes| {
+        // libgit2 makes the last of these calls after the server has answered.
+        let flag = flag.as_ref().filter(|_| current < total);
         if let Some(cb) = &push_transfer_progress {
           #[expect(
             clippy::cast_possible_truncation,
             reason = "libgit2 reports the counts as unsigned int"
           )]
-          errors.run(cb, (current as u32, total as u32, bytes as f64).into());
+          errors.run(cb, (current as u32, total as u32, bytes as f64).into(), flag);
         }
-        // libgit2 makes the last of these calls after the server has answered.
-        if current < total && is_aborted(&flag) {
+        if flag.is_some_and(AbortFlag::stops) {
           stop_from_callback();
         }
       });
@@ -1122,7 +1144,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       self.pack_progress(move |stage, current, total| {
         if let Some(cb) = &pack_progress {
           #[expect(clippy::cast_possible_truncation, reason = "libgit2 reports the counts as uint32_t")]
-          errors.run(cb, (stage.into(), current as u32, total as u32).into());
+          errors.run(cb, (stage.into(), current as u32, total as u32).into(), flag.as_ref());
         }
         if is_aborted(&flag) {
           stop_from_callback();
@@ -1133,9 +1155,13 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
     if push_negotiation.is_some() || flag.is_some() {
       let errors = errors.clone();
       self.push_negotiation(move |update| {
-        let goes_on = push_negotiation
-          .as_ref()
-          .is_none_or(|cb| errors.run(cb, update.iter().map(PushUpdate::from).collect::<Vec<_>>()));
+        let goes_on = push_negotiation.as_ref().is_none_or(|cb| {
+          errors.run(
+            cb,
+            update.iter().map(PushUpdate::from).collect::<Vec<_>>(),
+            flag.as_ref(),
+          )
+        });
         match goes_on && !is_aborted(&flag) {
           true => Ok(()),
           false => Err(stop_with_callback_error()),
@@ -1202,7 +1228,7 @@ impl<'a> FetchOptions {
       });
       on_update.as_ref().is_none_or(|cb| {
         let args = (refname.to_string(), old_id.to_string(), new_id.to_string());
-        errors.run(cb, args.into())
+        errors.run(cb, args.into(), None)
       })
     });
     self.to_git2_fetch_options_with_callbacks(callbacks, follow_redirects)
@@ -1359,6 +1385,9 @@ pub struct PushOptions {
     ts_type = "Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)"
   )]
   pub credential: Option<CredentialOption>,
+  /// Functions called while the operation runs. It waits for a promise they return. If one throws or
+  /// rejects, the operation stops and rejects with the same error, except for `certificateCheck`, whose
+  /// error becomes the message of a `GitError`.
   pub callbacks: Option<RemoteCallbacks>,
   /// Set the proxy options to use for the push operation.
   pub proxy: Option<ProxyOptions>,
@@ -1419,7 +1448,7 @@ impl<'a> PushOptions {
         status: status.clone(),
       });
       match &on_reference {
-        Some(cb) if !errors.run(cb, (refname, status).into()) => Err(stop_with_callback_error()),
+        Some(cb) if !errors.run(cb, (refname, status).into(), None) => Err(stop_with_callback_error()),
         _ => Ok(()),
       }
     });

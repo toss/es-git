@@ -7,7 +7,7 @@ inside any object database or repository.
 ## Signature
 
 ```ts
-function hashObjectOid(objType: ObjectType, bytes: Buffer): string;
+function hashObjectOid(objType: ObjectType, bytes: Uint8Array): string;
 ```
 
 ### Parameters
@@ -20,9 +20,9 @@ function hashObjectOid(objType: ObjectType, bytes: Buffer): string;
     <p class="param-description">- <code>Any</code> : Any kind of git object<br>- <code>Commit</code> : An object which corresponds to a git commit<br>- <code>Tree</code> : An object which corresponds to a git tree<br>- <code>Blob</code> : An object which corresponds to a git blob<br>- <code>Tag</code> : An object which corresponds to a git tag</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">bytes</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">Buffer</span>
+    <span class="param-name">bytes</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">Uint8Array</span>
     <br>
-    <p class="param-description">Data to hashed.</p>
+    <p class="param-description">Data to hash.</p>
   </li>
 </ul>
 

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { cloneRepository, initRepository, openRepository, type Remote } from '../index';
@@ -318,13 +319,29 @@ describe('remote', () => {
           dstRefname: 'refs/heads/main',
         },
       ]);
-      expect(packProgress).toHaveBeenCalled();
+      expect(packProgress).toHaveBeenCalledWith('AddingObjects', expect.any(Number), expect.any(Number));
     });
   });
 
+  const failures: Array<[string, (reason: unknown) => () => void | Promise<void>]> = [
+    [
+      'throwing',
+      reason => () => {
+        throw reason;
+      },
+    ],
+    [
+      'rejecting',
+      reason => async () => {
+        await sleep(20);
+        throw reason;
+      },
+    ],
+  ];
+
   const throwingCallbackCases: Array<{
     callback: string;
-    start: (throwing: () => never) => Promise<{ operation: Promise<unknown>; stopped?: () => boolean }>;
+    start: (throwing: () => void | Promise<void>) => Promise<{ operation: Promise<unknown>; stopped?: () => boolean }>;
   }> = [
     {
       callback: 'transferProgress (clone)',
@@ -401,13 +418,11 @@ describe('remote', () => {
     },
   ];
 
-  it.each(throwingCallbackCases)('a throwing $callback callback rejects the operation with the thrown error', async ({
-    start,
-  }) => {
+  it.each(
+    throwingCallbackCases.flatMap(x => failures.map(([kind, fail]) => ({ ...x, kind, fail })))
+  )('a $kind $callback callback rejects the operation with the same error', async ({ start, fail }) => {
     const thrown = new Error('callback failed');
-    const throwing = vi.fn((): never => {
-      throw thrown;
-    });
+    const throwing = vi.fn(fail(thrown));
 
     const { operation, stopped } = await start(throwing);
 
@@ -416,6 +431,34 @@ describe('remote', () => {
     if (stopped) {
       expect(stopped()).toBe(true);
     }
+  });
+
+  it('a callback rejecting with a value that is not an Error gives it as the cause', async () => {
+    const localRepo = await openRepository(await useFixture('commits'));
+    const remotePath = await makeTmpDir('remote-bare');
+    await initRepository(remotePath, { bare: true });
+    const remote = localRepo.createRemote('origin', remotePath);
+
+    const operation = remote.push(['refs/heads/main'], {
+      callbacks: { pushNegotiation: () => Promise.reject('cancelled') },
+    });
+
+    await expect(operation).rejects.toMatchObject({ message: 'cancelled', cause: 'cancelled' });
+  });
+
+  it('waits for a callback that uses the same remote', async () => {
+    const source = pathToFileURL(await useFixture('commits')).href;
+    const repo = await initRepository(await makeTmpDir('fetch'));
+    const remote = repo.createRemote('origin', source);
+    const order: string[] = [];
+    const updateTips = async () => {
+      order.push(await remote.defaultBranch());
+    };
+
+    await remote.fetch(['main'], { fetch: { callbacks: { updateTips } } });
+    order.push('fetched');
+
+    expect(order).toEqual(['refs/heads/main', 'fetched']);
   });
 
   it.each([

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -287,6 +288,47 @@ describe('AbortSignal', () => {
       expect(target.findReference('refs/heads/main')).not.toBeNull();
     });
 
+    it.each([
+      'transferProgress',
+      'packProgress',
+      'pushNegotiation',
+    ])('stops waiting for the promise of %s', async name => {
+      const url = pathToFileURL(await useFixture('commits')).href;
+      const parent = await makeTmpDir('abort');
+      const controller = new AbortController();
+      const reason = new Error('no longer needed');
+      const callbacks = {
+        [name]: () => {
+          setTimeout(() => controller.abort(reason), 20);
+          return new Promise<void>(() => {});
+        },
+      };
+      const call = async () => {
+        if (name === 'transferProgress') {
+          return cloneRepository(url, path.join(parent, 'clone'), { fetch: { callbacks } }, controller.signal);
+        }
+        await initRepository(parent, { bare: true });
+        const repo = await openRepository(await useFixture('commits'));
+        return repo.createRemote('origin', parent).push(['refs/heads/main'], { callbacks }, controller.signal);
+      };
+      await expect(call()).rejects.toBe(reason);
+    });
+
+    it('rejects with the reason when a callback awaits work with the same signal', async () => {
+      const url = pathToFileURL(await useFixture('commits')).href;
+      const controller = new AbortController();
+      const { signal } = controller;
+      const callbacks = {
+        transferProgress: () => {
+          const work = sleep(60_000, undefined, { signal });
+          controller.abort('changed my mind');
+          return work;
+        },
+      };
+      const clone = cloneRepository(url, await makeTmpDir('abort'), { fetch: { callbacks } }, signal);
+      await expect(clone).rejects.toBe('changed my mind');
+    });
+
     it('lets a push finish once all objects are sent', { skip: !hasGit }, async () => {
       const root = await makeTmpDir('abort');
       const target = await initRepository(path.join(root, 'repo.git'), { bare: true });
@@ -297,10 +339,13 @@ describe('AbortSignal', () => {
         `${server.url}/repo.git`
       );
       const controller = new AbortController();
+      let hasWaited = false;
       const callbacks = {
-        pushTransferProgress: (current: number, total: number) => {
+        pushTransferProgress: async (current: number, total: number) => {
           if (current === total) {
             controller.abort();
+            await sleep(300);
+            hasWaited = true;
           }
         },
       };
@@ -308,6 +353,7 @@ describe('AbortSignal', () => {
       const { references } = await remote.push(['refs/heads/main'], { callbacks }, controller.signal);
 
       expect(controller.signal.aborted).toBe(true);
+      expect(hasWaited).toBe(true);
       expect(references).toEqual([{ refname: 'refs/heads/main', status: null }]);
       expect(target.findReference('refs/heads/main')).not.toBeNull();
       await server.close();

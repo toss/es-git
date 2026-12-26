@@ -6,7 +6,7 @@ Generates blame information from an in-memory buffer
 
 ```ts
 class Blame {
-  buffer(buffer: Buffer): Blame;
+  buffer(buffer: Uint8Array): Blame;
 }
 ```
 
@@ -14,9 +14,9 @@ class Blame {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">buffer</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">Buffer</span>
+    <span class="param-name">buffer</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">Uint8Array</span>
     <br>
-    <p class="param-description">Buffer containing file content to blame</p>
+    <p class="param-description">File content to blame</p>
   </li>
 </ul>
 

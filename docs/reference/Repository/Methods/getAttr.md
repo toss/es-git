@@ -10,7 +10,7 @@ class Repository {
     path: string,
     name: string,
     options?: AttrOptions | null | undefined
-  ): boolean | string | Buffer | null;
+  ): boolean | string | Uint8Array | null;
 ```
 
 ### Parameters
@@ -27,7 +27,7 @@ class Repository {
     <p class="param-description">The name of the attribute to look up.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | AttrOptions</span>
+    <span class="param-name">options</span><span class="param-type">AttrOptions | null</span>
     <br>
     <p class="param-description">Options for attribute lookup.</p>
     <ul class="param-ul">
@@ -59,7 +59,7 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-type">null | string | boolean | Buffer&lt;ArrayBufferLike&gt;</span>
+    <span class="param-type">string | boolean | Uint8Array&lt;ArrayBufferLike&gt; | null</span>
     <br>
     <p class="param-description">Output of the value of the attribute.</p>
   </li>

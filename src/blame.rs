@@ -394,7 +394,7 @@ impl Blame {
   /// @signature
   /// ```ts
   /// class Blame {
-  ///   buffer(buffer: Buffer): Blame;
+  ///   buffer(buffer: Uint8Array): Blame;
   /// }
   /// ```
   ///
@@ -404,9 +404,9 @@ impl Blame {
   /// const bufferBlame = blame.buffer(buffer);
   /// ```
   ///
-  /// @param {Buffer} buffer - Buffer containing file content to blame
+  /// @param {Uint8Array} buffer - File content to blame
   /// @returns A new Blame object for the buffer content
-  pub fn buffer(&self, buffer: Buffer) -> crate::Result<Blame> {
+  pub fn buffer(&self, buffer: Uint8Array) -> crate::Result<Blame> {
     Ok(Blame {
       inner: self.inner.derive(|blame| blame.blame_buffer(buffer.as_ref()))?,
     })
