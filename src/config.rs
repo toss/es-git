@@ -1,7 +1,7 @@
 use crate::handle::{find, Shared};
 use crate::iterable::{next_or_throw, Fallible};
 use crate::repository::Repository;
-use crate::util::path_to_string;
+use crate::util::{path_to_string, to_repo_path};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -608,7 +608,8 @@ impl Config {
 /// @param {string} path - Path to config file.
 /// @returns Config instance representing a git configuration key/value store.
 pub fn open_config(path: String) -> crate::Result<Config> {
-  let inner = git2::Config::open(Path::new(&path))?;
+  // libgit2 resolves a relative `include.path` against what is before the last `/`.
+  let inner = git2::Config::open(Path::new(to_repo_path(&path).as_ref()))?;
   Ok(Config {
     inner: Shared::standalone(inner),
   })
