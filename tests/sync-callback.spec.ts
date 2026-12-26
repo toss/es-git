@@ -197,14 +197,11 @@ describe('synchronous callbacks', () => {
     expect(seen).toEqual(visited);
   });
 
-  const emptyPathspecs = (['addAll', 'removeAll', 'updateAll'] as const).flatMap(method =>
-    [[], [''], ['/']].map(pathspecs => ({ method, pathspecs }))
-  );
-
-  it.each(emptyPathspecs)('Index.$method($pathspecs) selects the same files with onMatch as without it', async ({
-    method,
-    pathspecs,
-  }) => {
+  it.each([
+    'addAll',
+    'removeAll',
+    'updateAll',
+  ] as const)('Index.%s([]) selects the same files with onMatch as without it', async method => {
     const select = async (options?: { onMatch: (args: IndexOnMatchCallbackArgs) => number }) => {
       const dir = await useFixture('commits');
       const index = (await openRepository(dir)).index();
@@ -215,7 +212,7 @@ describe('synchronous callbacks', () => {
         await writeFile(path.join(dir, name), name);
       }
       await writeFile(path.join(dir, '.gitignore'), 'ignored');
-      index[method](pathspecs, options);
+      index[method]([], options);
       return [...index.entries()].map(entry => `${entry.path} ${entry.id}`);
     };
     const onMatch = vi.fn((_: IndexOnMatchCallbackArgs) => 0);

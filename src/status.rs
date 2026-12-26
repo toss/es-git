@@ -1,9 +1,10 @@
 use crate::diff::DiffDelta;
 use crate::handle::{find_through_objects, Shared};
 use crate::iterable::next_or_throw;
+use crate::pathspec;
 use crate::repository::Repository;
 use crate::sparse_checkout::{find_entry, is_skipped, with_present_files};
-use crate::util::{has_nul, reject_nul, to_repo_path};
+use crate::util::{has_nul, reject_nul_in, to_repo_path};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -224,8 +225,11 @@ impl TryFrom<StatusOptions> for git2::StatusOptions {
       opts.show(show.into());
     }
     if let Some(pathspecs) = value.pathspecs {
-      for pathspec in pathspecs {
-        opts.pathspec(reject_nul("pathspecs", pathspec)?);
+      let pathspecs = reject_nul_in("pathspecs", &pathspecs)?;
+      let (patterns, is_literal) = pathspec::for_options(&pathspecs, value.disable_pathspec_match);
+      opts.disable_pathspec_match(is_literal);
+      for pattern in patterns {
+        opts.pathspec(pattern);
       }
     }
     if let Some(include_unmodified) = value.include_unmodified {
@@ -233,9 +237,6 @@ impl TryFrom<StatusOptions> for git2::StatusOptions {
     }
     if let Some(exclude_submodules) = value.exclude_submodules {
       opts.exclude_submodules(exclude_submodules);
-    }
-    if let Some(disable_pathspec_match) = value.disable_pathspec_match {
-      opts.disable_pathspec_match(disable_pathspec_match);
     }
     if let Some(recurse_ignored_dirs) = value.recurse_ignored_dirs {
       opts.recurse_ignored_dirs(recurse_ignored_dirs);

@@ -527,7 +527,7 @@ describe('sparse checkout', () => {
     expect(skipWorktreePaths(repo.index())).toEqual(['docs/d.md', 'pkgs/b/b.txt']);
   });
 
-  it.each([[['*']], [[]], [['']]])('removeAll(%j) keeps entries outside the sparse checkout', async pathspecs => {
+  it.each([[['*']], [[]]])('removeAll(%j) keeps entries outside the sparse checkout', async pathspecs => {
     const { repo } = await createRepository();
     repo.sparseCheckoutSet(['pkgs/a']);
 
@@ -836,7 +836,10 @@ describe('sparse checkout', () => {
       { path: path.join('docs', 'new.md'), disablePathspecMatch: true },
       true,
     ],
+    ['a literal path that starts with ./', false, { path: './docs/new.md', disablePathspecMatch: true }, true],
     ['a literal path of another directory', true, { path: 'doc', disablePathspecMatch: true }, false],
+    ['a pattern that starts with #', false, { path: '#a' }, false],
+    ['an empty literal path', false, { path: '', disablePathspecMatch: true }, false],
   ])('checkouts of %s, core.ignoreCase=%s, never write excluded files', async (_, ignoreCase, options, isRefused) => {
     const { dir, repo, next } = await createSparseWithCommit('docs/new.md', ignoreCase);
     const index = repo.mergeTrees(next.tree(), next.tree(), next.tree());

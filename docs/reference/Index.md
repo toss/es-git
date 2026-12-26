@@ -44,7 +44,7 @@ addAll(pathspecs: string[], options?: IndexAddAllOptions | null | undefined): vo
       <li class="param-li">
         <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number | void | &#39;skip&#39; | &#39;stop&#39; | null</span>
         <br>
-        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the working directory immediately before it is added to / updated in the index. Return nothing, <code>null</code> or <code>0</code> to add the item, <code>&#39;skip&#39;</code> or a positive number to skip it, and <code>&#39;stop&#39;</code> to end the scan before it. A negative number ends the scan by throwing an error. Either way, items that were already handled stay changed in the index. Any other value throws a <code>TypeError</code>.</p>
+        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the working directory immediately before it is added to / updated in the index. Return nothing, <code>null</code> or <code>0</code> to add the item, <code>&#39;skip&#39;</code> or a positive number to skip it, and <code>&#39;stop&#39;</code> to end the scan before it. A negative number ends the scan by throwing an error. Either way, items that were already handled stay changed in the index. Any other value throws a <code>TypeError</code>. In the argument, <code>pathspec</code> can lack <code>./</code> at the start and a slash at the end.</p>
       </li>
     </ul>
   </li>
@@ -370,7 +370,7 @@ removeAll(pathspecs: string[], options?: IndexRemoveAllOptions | null | undefine
       <li class="param-li">
         <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number | void | &#39;skip&#39; | &#39;stop&#39; | null</span>
         <br>
-        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the index immediately before it is removed. Return nothing, <code>null</code> or <code>0</code> to remove the item, <code>&#39;skip&#39;</code> or a positive number to skip it, and <code>&#39;stop&#39;</code> to end the scan before it. A negative number ends the scan by throwing an error. Either way, items that were already handled stay changed in the index. Any other value throws a <code>TypeError</code>.</p>
+        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the index immediately before it is removed. Return nothing, <code>null</code> or <code>0</code> to remove the item, <code>&#39;skip&#39;</code> or a positive number to skip it, and <code>&#39;stop&#39;</code> to end the scan before it. A negative number ends the scan by throwing an error. Either way, items that were already handled stay changed in the index. Any other value throws a <code>TypeError</code>. In the argument, <code>pathspec</code> can lack <code>./</code> at the start and a slash at the end.</p>
       </li>
     </ul>
   </li>
@@ -470,7 +470,7 @@ updateAll(pathspecs: string[], options?: IndexUpdateAllOptions | null | undefine
       <li class="param-li">
         <span class="param-name">onMatch</span><span class="param-type">(args: IndexOnMatchCallbackArgs) =&gt; number | void | &#39;skip&#39; | &#39;stop&#39; | null</span>
         <br>
-        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the index immediately before it is updated (either refreshed or removed depending on working directory state). Return nothing, <code>null</code> or <code>0</code> to update the item, <code>&#39;skip&#39;</code> or a positive number to skip it, and <code>&#39;stop&#39;</code> to end the scan before it. A negative number ends the scan by throwing an error. Either way, items that were already handled stay changed in the index. Any other value throws a <code>TypeError</code>.</p>
+        <p class="param-description">If you provide a callback function, it will be invoked on each matching item in the index immediately before it is updated (either refreshed or removed depending on working directory state). Return nothing, <code>null</code> or <code>0</code> to update the item, <code>&#39;skip&#39;</code> or a positive number to skip it, and <code>&#39;stop&#39;</code> to end the scan before it. A negative number ends the scan by throwing an error. Either way, items that were already handled stay changed in the index. Any other value throws a <code>TypeError</code>. In the argument, <code>pathspec</code> can lack <code>./</code> at the start and a slash at the end.</p>
       </li>
     </ul>
   </li>

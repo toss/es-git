@@ -24,6 +24,7 @@ pub mod note;
 pub mod object;
 pub mod oid;
 mod options;
+mod pathspec;
 pub mod pull;
 pub mod rebase;
 pub mod reference;
