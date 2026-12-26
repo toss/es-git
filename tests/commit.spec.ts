@@ -1,9 +1,11 @@
+import './no-git-config';
+import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { initRepository, openRepository } from '../index';
+import { initRepository, openDefaultConfig, openRepository } from '../index';
 import { useFixture } from './fixtures';
 import { makeTmpDir } from './tmp';
 
@@ -46,6 +48,98 @@ describe('commit', () => {
     expect(commit.summary()).toEqual('second');
     expect(commit.body()).toEqual(null);
     expect(commit.time().toISOString()).toEqual('2024-11-30T09:00:16.000Z');
+  });
+
+  it('amends only what the options give', async () => {
+    const p = await useFixture('commits');
+    const repo = await openRepository(p);
+    const original = repo.getCommit('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
+    const parent = repo.getCommit('b33e0101b828225f77eeff4dfa31259dcf379002');
+    const [originalAuthor, committer] = [original.author(), { ...fixedSignature, name: 'Committer', offset: 60 }];
+    const describeCommit = (oid: string) => {
+      const commit = repo.getCommit(oid);
+      const revwalk = repo.revwalk().push(oid);
+      revwalk.next();
+      return {
+        author: commit.author(),
+        committer: commit.committer(),
+        summary: commit.summary(),
+        body: commit.body(),
+        treeId: commit.treeId(),
+        parent: revwalk.next(),
+      };
+    };
+    const unchanged = {
+      author: originalAuthor,
+      committer: original.committer(),
+      summary: 'second',
+      body: null,
+      treeId: original.tree().id(),
+      parent: parent.id(),
+    };
+
+    const withCommitter = original.amend({ committer });
+    expect(describeCommit(withCommitter)).toEqual({ ...unchanged, committer });
+    expect(repo.head().target()).toBe(original.id());
+
+    const author = { ...fixedSignature, name: 'Author' };
+    const amended = original.amend({ updateRef: 'HEAD', author, message: 'amended\n\nthe body\n' }, parent.tree());
+    expect(describeCommit(amended)).toEqual({
+      ...unchanged,
+      author,
+      summary: 'amended',
+      body: 'the body',
+      treeId: parent.tree().id(),
+    });
+    expect(repo.head().target()).toBe(amended);
+    expect(() => original.amend({ updateRef: 'HEAD', message: 'late' })).toThrow(
+      expect.objectContaining({ errorClass: 'Reference' })
+    );
+    expect(repo.head().target()).toBe(amended);
+  });
+
+  it('amend stores the encoding of the message, and keeps it if omitted', async () => {
+    const p = await useFixture('commits');
+    const repo = await openRepository(p);
+    const readObject = async (oid: string) =>
+      inflateSync(await fs.readFile(path.join(p, '.git', 'objects', oid.slice(0, 2), oid.slice(2)))).toString('latin1');
+
+    const encoded = repo.getCommit(repo.head().target()!).amend({ messageEncoding: 'ISO-8859-1' });
+    expect(await readObject(encoded)).toContain('\nencoding ISO-8859-1\n');
+    const amended = repo.getCommit(encoded).amend({ message: 'amended' });
+    expect(await readObject(amended)).toContain('\nencoding ISO-8859-1\n');
+  });
+
+  it('takes the author and committer from the config, and throws without one', async () => {
+    const p = await useFixture('commits');
+    const run = async (config: string) => {
+      const home = await makeTmpDir('commit-home');
+      await fs.writeFile(path.join(home, '.gitconfig'), config);
+      // libgit2 looks up the home directory once per process.
+      return execFileSync(
+        process.execPath,
+        [
+          '-e',
+          `require('./index').openRepository(process.argv[1]).then(repo => {
+            const commit = repo.getCommit(repo.commit(repo.head().peelToTree(), 'message'));
+            return [commit.author(), commit.committer()].map(x => x.name + ' <' + x.email + '>').join();
+          }).catch(e => e.code).then(x => process.stdout.write(x));`,
+          p,
+        ],
+        {
+          cwd: path.join(__dirname, '..'),
+          env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home },
+          encoding: 'utf8',
+        }
+      );
+    };
+    await expect(run('[user]\n\tname = Configured\n\temail = me@example.com\n')).resolves.toBe(
+      'Configured <me@example.com>,Configured <me@example.com>'
+    );
+    // libgit2 always reads the config of the system.
+    if (openDefaultConfig().findString('user.name') == null) {
+      await expect(run('')).resolves.toBe('SignatureNotFound');
+    }
   });
 
   it('returns null if oid of commit does not exists', async () => {
