@@ -56,6 +56,44 @@ just typecheck
 just docs
 ```
 
+### Mutation Tests
+
+`yarn mutate` changes one small thing in `src` at a time, such as a `<` to a `<=` or a function body to `Ok(())`, builds
+the addon, and runs the tests. A change that no test notices is a survivor. It needs macOS or Linux, the Node.js version
+in `.node-version`, and [cargo-mutants](https://mutants.rs) to find what to change:
+
+```shell
+cargo install cargo-mutants --version 27.1.0 --locked
+
+# One source file, or the mutants whose name matches a regex
+yarn mutate run --file src/diff.rs
+yarn mutate run --re 'Diff::print'
+
+# Only the lines that your branch changes
+mkdir -p target && git diff --default-prefix --merge-base main > target/branch.diff
+yarn mutate run --in-diff target/branch.diff
+
+# After you added tests, only what was not caught before
+yarn mutate run --rerun target/mutants/results/results-0-of-1.json
+```
+
+Your working tree does not change, because the mutants are applied to a copy in `target/mutants`. The first run builds
+libgit2 and OpenSSL again for it. Do not edit tests while it runs: every mutant runs them from the working tree.
+
+All mutants together take many hours on one machine. Maintainers run them with the
+[Mutation tests](https://github.com/toss/es-git/actions/workflows/mutation.yml) workflow, which writes the survivors to
+the summary of the run. Its `mutation-report` artifact has a `results.json`, which `--rerun` accepts too.
+
+For each survivor, ask what a user of es-git would notice if the change were real:
+
+- Something would go wrong: add a test for that behavior, or extend one. Do not write a test for the mutant itself.
+- Nothing, because the code is not needed: remove the code.
+- Nothing, because the changed code does the same: add it to `.cargo/mutants.toml` with the reason.
+
+Look at the skipped tests in the report first. A survivor may only be there because the test for it did not run on that
+platform. "Flaky" means that tests failed, but not the same one twice in a row, so it needs a look as well. "Unchecked"
+mutants need another run, which `--rerun` includes.
+
 ### Generated Files
 
 `index.js` and `index.d.ts` are written by the build, but they are committed to the repository:

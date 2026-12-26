@@ -1,0 +1,149 @@
+name: Mutation tests
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: Only mutants in source files that match this glob, such as src/diff.rs
+        type: string
+      re:
+        description: Only mutants whose name matches this regex
+        type: string
+      rerun:
+        description: ID of an earlier run, to check only the mutants that it did not see caught
+        type: string
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To download the report of an earlier run.
+      actions: read
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Setup node
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version-file: ".node-version"
+      - name: Install rust
+        uses: dtolnay/rust-toolchain@4be9e76fd7c4901c61fb841f559994984270fce7 # stable
+        with:
+          toolchain: 1.91.0
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --version 27.1.0 --locked
+      - name: Download the earlier report
+        if: ${{ inputs.rerun != '' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mutation-report
+          path: earlier
+          run-id: ${{ inputs.rerun }}
+          github-token: ${{ github.token }}
+      - name: List mutants
+        env:
+          FILE: ${{ inputs.file }}
+          RE: ${{ inputs.re }}
+          RERUN: ${{ inputs.rerun && 'earlier/results.json' }}
+        run: node --no-warnings .scripts/mutate.ts list --file="$FILE" --re="$RE" --rerun="$RERUN" > list.json
+      - name: Choose the number of shards
+        id: shards
+        env:
+          MAX_SHARDS: 20
+          MIN_MUTANTS_PER_SHARD: 20
+        run: |
+          jq -r '
+            length as $mutants
+            | ($mutants / (env.MIN_MUTANTS_PER_SHARD | tonumber) | ceil) as $shards
+            | [$shards, (env.MAX_SHARDS | tonumber)] | min as $count
+            | "shards=\([range($count) | "\(.)/\($count)"] | tojson)"
+          ' list.json >> "$GITHUB_OUTPUT"
+      - name: Upload the list
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-list
+          path: list.json
+  mutate:
+    name: mutate (${{ matrix.shard }})
+    needs: plan
+    if: ${{ needs.plan.outputs.shards != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Setup node
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version-file: ".node-version"
+          cache: yarn
+      - name: Install rust
+        uses: dtolnay/rust-toolchain@4be9e76fd7c4901c61fb841f559994984270fce7 # stable
+        with:
+          toolchain: 1.91.0
+      - name: Install dependencies
+        run: yarn install --immutable
+      - name: Download the list
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mutation-list
+      - name: Check the mutants
+        timeout-minutes: 120
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: yarn mutate run --list list.json --shard "$SHARD" --out results
+      - name: Upload the results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          # Artifact names must not contain a slash.
+          name: mutation-results-${{ strategy.job-index }}
+          path: results
+  report:
+    needs:
+      - plan
+      - mutate
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Setup node
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version-file: ".node-version"
+      - name: Download the list
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mutation-list
+      - name: Download the results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mutation-results-*
+          path: results
+          merge-multiple: true
+      - name: Merge the results
+        run: |
+          mkdir -p results
+          node --no-warnings .scripts/mutate.ts report results --list list.json
+          # GitHub drops a summary above 1 MiB. The artifact has all of it.
+          head -c 1000000 results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-report
+          path: |
+            results/results.json
+            results/report.md
