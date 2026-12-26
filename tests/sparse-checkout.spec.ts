@@ -798,11 +798,15 @@ describe('sparse checkout', () => {
     const { dir, repo: writer } = await createRepository();
     writer.sparseCheckoutSet(['pkgs/a']);
     await rewriteIndex(writer, 'zero');
-    await writeFiles(dir, { 'docs/d.md': 'local change\n' });
+    await fs.writeFile(path.join(writer.path(), 'info', 'exclude'), '*.log\n');
+    await writeFiles(dir, { 'docs/d.md': 'local change\n', 'pkgs/a/ignored.log': '', 'pkgs/new/untracked.txt': '' });
     const repo = await openRepository(dir);
 
-    expect([...repo.statuses()].map(entry => entry.path())).toEqual(['docs/d.md']);
-    expect([...repo.statuses({ includeUntracked: false })].map(entry => entry.path())).toEqual(['docs/d.md']);
+    const listed = ['docs/d.md', 'pkgs/a/ignored.log', 'pkgs/new/untracked.txt'];
+    expect([...repo.statuses()].map(entry => entry.path())).toEqual(listed);
+    expect([...repo.statuses({ includeUntracked: false, includeIgnored: false })].map(entry => entry.path())).toEqual([
+      'docs/d.md',
+    ]);
     expect(repo.getStatusFile('docs/d.md').wtModified).toBe(true);
     expect(() => repo.getStatusFile('docs')).toThrow(expect.objectContaining({ code: 'Ambiguous' }));
   });
