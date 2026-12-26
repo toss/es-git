@@ -1,5 +1,6 @@
 use bitflags::Flags;
-use napi::bindgen_prelude::SharedReference;
+use napi::bindgen_prelude::{FromNapiValue, SharedReference, ToNapiValue};
+use napi::sys;
 use napi::Env;
 use std::any::Any;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -72,3 +73,30 @@ pub(crate) fn panic_message(panic: &(dyn Any + Send)) -> String {
 pub(crate) fn bitflags_contain<T: Flags>(source: T, target: T) -> bool {
   source.contains(target)
 }
+
+/// Defines the type of an option that was renamed. It has no values: passing the old name throws, because ignoring it
+/// would change what the call does.
+macro_rules! renamed_option {
+  ($type:ident, $old:literal, $new:literal) => {
+    #[derive(Clone)]
+    pub enum $type {}
+
+    impl FromNapiValue for $type {
+      unsafe fn from_napi_value(_env: sys::napi_env, _value: sys::napi_value) -> napi::Result<Self> {
+        Err(napi::Error::new(
+          napi::Status::InvalidArg,
+          concat!("`", $old, "` is not supported, use `", $new, "`"),
+        ))
+      }
+    }
+
+    impl ToNapiValue for $type {
+      unsafe fn to_napi_value(_env: sys::napi_env, value: Self) -> napi::Result<sys::napi_value> {
+        match value {}
+      }
+    }
+  };
+}
+
+renamed_option!(RenamedInmemory, "inmemory", "inMemory");
+renamed_option!(RenamedFilFavor, "filFavor", "fileFavor");

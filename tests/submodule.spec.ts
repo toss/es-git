@@ -218,10 +218,10 @@ describe('submodule', () => {
         status: [],
       };
       const updated = await submodule.open();
-      expect(updated.headDetached()).toBe(true);
+      expect(updated.isHeadDetached()).toBe(true);
       expect(submodule.workdirId()).toBe(tagged);
       expect(describeRepository(updated, branch)).toEqual({ ...expected, head: tagged });
-      expect(cloned.headDetached()).toBe(false);
+      expect(cloned.isHeadDetached()).toBe(false);
       expect(describeRepository(cloned, branch)).toEqual({ ...expected, head: tip });
     });
 
@@ -321,7 +321,7 @@ describe('submodule', () => {
 
         const repo = await submodule.clone();
 
-        expect(repo.headDetached()).toBe(true);
+        expect(repo.isHeadDetached()).toBe(true);
         expect(repo.head().target()).toBe(tagged);
         expect(await fs.readdir(repo.path())).not.toContain('FETCH_HEAD');
       });

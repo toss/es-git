@@ -2197,8 +2197,6 @@ export declare class Rebase {
    * This is only applicable for in-memory rebases; for rebases within a
    * working directory, the changes were applied to the repository's index.
    *
-   * `inmemoryIndex()` is the deprecated name of this method.
-   *
    * @category Rebase/Methods
    * @signature
    * ```ts
@@ -2210,12 +2208,6 @@ export declare class Rebase {
    * @returns The index produced by the last operation.
    */
   inMemoryIndex(): Index
-  /**
-   * Deprecated name of `inMemoryIndex()`.
-   *
-   * @deprecated Use `inMemoryIndex()` instead.
-   */
-  inmemoryIndex(): Index
   /**
    * Commits the current patch.  You must have resolved any conflicts that
    * were introduced during the patch application from the rebase next
@@ -2680,8 +2672,6 @@ export declare class ReflogEntry {
   /**
    * Get the new object ID (SHA1) of this reflog entry.
    *
-   * `idNew()` is the deprecated name of this method.
-   *
    * @category ReflogEntry/Methods
    *
    * @signature
@@ -2695,15 +2685,7 @@ export declare class ReflogEntry {
    */
   newId(): string
   /**
-   * Deprecated name of `newId()`.
-   *
-   * @deprecated Use `newId()` instead.
-   */
-  idNew(): string
-  /**
    * Get the old object ID (SHA1) of this reflog entry.
-   *
-   * `idOld()` is the deprecated name of this method.
    *
    * @category ReflogEntry/Methods
    *
@@ -2717,12 +2699,6 @@ export declare class ReflogEntry {
    * @returns Old object ID (SHA1) of this reflog entry.
    */
   oldId(): string
-  /**
-   * Deprecated name of `oldId()`.
-   *
-   * @deprecated Use `oldId()` instead.
-   */
-  idOld(): string
   /**
    * Get the message of this reflog entry.
    *
@@ -2794,8 +2770,6 @@ export declare class Remote {
   /**
    * Get the remote's push URL.
    *
-   * `pushurl()` is the deprecated name of this method.
-   *
    * @category Remote/Methods
    * @signature
    * ```ts
@@ -2808,12 +2782,6 @@ export declare class Remote {
    * @throws Throws error if the URL is not valid utf-8.
    */
   pushUrl(): string | null
-  /**
-   * Deprecated name of `pushUrl()`.
-   *
-   * @deprecated Use `pushUrl()` instead.
-   */
-  pushurl(): string | null
   /**
    * List all refspecs.
    *
@@ -4680,8 +4648,6 @@ export declare class Repository {
   /**
    * Determines whether the repository `HEAD` is detached.
    *
-   * `headDetached()` is the deprecated name of this method.
-   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -4693,12 +4659,6 @@ export declare class Repository {
    * @returns Returns `true` if the repository `HEAD` is detached.
    */
   isHeadDetached(): boolean
-  /**
-   * Deprecated name of `isHeadDetached()`.
-   *
-   * @deprecated Use `isHeadDetached()` instead.
-   */
-  headDetached(): boolean
   /**
    * Make the repository HEAD directly point to the commit.
    *
@@ -9134,12 +9094,6 @@ export interface MergeOptions {
   recursionLimit?: number
   /** Specify a side to favor for resolving conflicts */
   fileFavor?: FileFavor
-  /**
-   * Deprecated name of `fileFavor`. Ignored when `fileFavor` is given.
-   *
-   * @deprecated Use `fileFavor` instead.
-   */
-  filFavor?: FileFavor
   /** Create standard conflicted merge files */
   standardStyle?: boolean
   /** Create diff3-style file */
@@ -9725,12 +9679,6 @@ export interface RebaseOptions {
    * the working directory (if there is one).
    */
   inMemory?: boolean
-  /**
-   * Deprecated name of `inMemory`. Ignored when `inMemory` is given.
-   *
-   * @deprecated Use `inMemory` instead.
-   */
-  inmemory?: boolean
   /**
    * Used by `finish()`, this is the name of the notes reference
    * used to rewrite notes for rebased commits when finishing the rebase;

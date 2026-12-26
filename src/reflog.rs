@@ -53,8 +53,6 @@ impl ReflogEntry {
   #[napi(catch_unwind)]
   /// Get the new object ID (SHA1) of this reflog entry.
   ///
-  /// `idNew()` is the deprecated name of this method.
-  ///
   /// @category ReflogEntry/Methods
   ///
   /// @signature
@@ -70,17 +68,7 @@ impl ReflogEntry {
   }
 
   #[napi(catch_unwind)]
-  /// Deprecated name of `newId()`.
-  ///
-  /// @deprecated Use `newId()` instead.
-  pub fn id_new(&self) -> String {
-    self.new_id()
-  }
-
-  #[napi(catch_unwind)]
   /// Get the old object ID (SHA1) of this reflog entry.
-  ///
-  /// `idOld()` is the deprecated name of this method.
   ///
   /// @category ReflogEntry/Methods
   ///
@@ -94,14 +82,6 @@ impl ReflogEntry {
   /// @returns Old object ID (SHA1) of this reflog entry.
   pub fn old_id(&self) -> String {
     self.id_old.to_string()
-  }
-
-  #[napi(catch_unwind)]
-  /// Deprecated name of `oldId()`.
-  ///
-  /// @deprecated Use `oldId()` instead.
-  pub fn id_old(&self) -> String {
-    self.old_id()
   }
 
   #[napi(catch_unwind)]

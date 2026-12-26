@@ -69,18 +69,18 @@ describe('reflog', async () => {
       expect(committer.name).toBe(signature.name);
       expect(committer.email).toBe(signature.email);
 
-      const idNew = entry.idNew();
-      const idOld = entry.idOld();
+      const newId = entry.newId();
+      const oldId = entry.oldId();
 
-      expect(idNew).toBeDefined();
-      expect(idOld).toBeDefined();
+      expect(newId).toBeDefined();
+      expect(oldId).toBeDefined();
 
       // Hex string with 40 characters
-      expect(idNew).toMatch(/^[0-9a-f]{40}$/);
-      expect(idOld).toMatch(/^[0-9a-f]{40}$/);
+      expect(newId).toMatch(/^[0-9a-f]{40}$/);
+      expect(oldId).toMatch(/^[0-9a-f]{40}$/);
 
-      // Oid(first commit) should be the same as the reflog entry idNew
-      expect(idNew).toBe(oid);
+      // Oid(first commit) should be the same as the reflog entry newId
+      expect(newId).toBe(oid);
 
       const message = entry.message();
       expect(message).toBeDefined();
@@ -114,11 +114,11 @@ describe('reflog', async () => {
     });
 
     const reflog = repo.reflog('HEAD');
-    const entries: Array<{ idNew: string }> = [];
+    const entries: Array<{ newId: string }> = [];
 
     for (const entry of reflog.iter()) {
       entries.unshift({
-        idNew: entry.idNew(),
+        newId: entry.newId(),
       });
     }
 
@@ -126,17 +126,17 @@ describe('reflog', async () => {
 
     const firstEntry = entries.at(0);
     if (firstEntry) {
-      expect(firstEntry.idNew === oid1).toBe(true);
+      expect(firstEntry.newId === oid1).toBe(true);
     }
 
     const middleEntry = entries.at(1);
     if (middleEntry) {
-      expect(middleEntry.idNew === oid1).toBe(true);
+      expect(middleEntry.newId === oid1).toBe(true);
     }
 
     const lastEntry = entries.at(2);
     if (lastEntry) {
-      expect(lastEntry.idNew === oid2).toBe(true);
+      expect(lastEntry.newId === oid2).toBe(true);
     }
   });
 
@@ -192,7 +192,7 @@ describe('reflog', async () => {
     expect(newEntry).toBeDefined();
 
     if (newEntry) {
-      expect(newEntry.idNew()).toBe(newOid);
+      expect(newEntry.newId()).toBe(newOid);
       expect(newEntry.message()).toBe(newMessage);
     }
   });
@@ -257,7 +257,7 @@ describe('reflog', async () => {
 
     // Type guard for entries, is not null
     if (c1Entry && c3Entry) {
-      expect(c1Entry.idNew()).toBe(c3Entry.idOld());
+      expect(c1Entry.newId()).toBe(c3Entry.oldId());
     }
   });
 

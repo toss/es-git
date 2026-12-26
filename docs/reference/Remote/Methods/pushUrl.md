@@ -2,8 +2,6 @@
 
 Get the remote's push URL.
 
-`pushurl()` is the deprecated name of this method.
-
 ## Signature
 
 ```ts

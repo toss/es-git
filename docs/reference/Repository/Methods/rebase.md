@@ -173,11 +173,6 @@ class Repository {
         </ul>
       </li>
       <li class="param-li">
-        <span class="param-name">inmemory</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">Deprecated name of <code>inMemory</code>. Ignored when <code>inMemory</code> is given.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">inMemory</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">This will begin an in-memory rebase, which will allow callers to step through the rebase operations and commit the rebased changes, but will not rewind HEAD or update the repository to be in a rebasing state.  This will not interfere with the working directory (if there is one).</p>
@@ -201,11 +196,6 @@ class Repository {
             <span class="param-name">fileFavor</span><span class="param-type">FileFavor</span>
             <br>
             <p class="param-description">Specify a side to favor for resolving conflicts</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">filFavor</span><span class="param-type">FileFavor</span>
-            <br>
-            <p class="param-description">Deprecated name of <code>fileFavor</code>. Ignored when <code>fileFavor</code> is given.</p>
           </li>
           <li class="param-li">
             <span class="param-name">findRenames</span><span class="param-type">boolean</span>

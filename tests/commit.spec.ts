@@ -200,7 +200,7 @@ describe('commit', () => {
       signature: gpgSignature,
     });
     const entry = repo.reflog('HEAD').get(0);
-    expect(entry?.idNew()).toEqual(oid);
+    expect(entry?.newId()).toEqual(oid);
     expect(entry?.message()).toEqual('commit: signed commit');
   });
 
@@ -401,7 +401,7 @@ describe('commit', () => {
     const repo = await openRepository(p);
     const tree = repo.head().peelToTree();
     const headBefore = repo.head().target()!;
-    const reflogBefore = repo.reflog('HEAD').get(0)?.idNew();
+    const reflogBefore = repo.reflog('HEAD').get(0)?.newId();
     const options = { author: fixedSignature, committer: fixedSignature, parents: [headBefore] };
     const content = repo.commitCreateBuffer(tree, 'signed commit', options);
     const externalSignature = signCommitContent(content);
@@ -410,7 +410,7 @@ describe('commit', () => {
     const doubleNewlineOid = repo.commitSigned(content, `${externalSignature}\n\n`);
     expect(repo.extractSignature(doubleNewlineOid)?.signature).toEqual(`${externalSignature}\n`);
     expect(repo.head().target()).toEqual(headBefore);
-    expect(repo.reflog('HEAD').get(0)?.idNew()).toEqual(reflogBefore);
+    expect(repo.reflog('HEAD').get(0)?.newId()).toEqual(reflogBefore);
     expect(
       repo.commit(tree, 'signed commit', { ...options, signature: `${externalSignature}\n`, updateRef: 'HEAD' })
     ).toEqual(oid);

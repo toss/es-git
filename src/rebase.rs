@@ -5,7 +5,7 @@ use crate::iterable::{catch_next, throw_from_generator};
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
 use crate::signature::{to_git_signature, SignaturePayload};
-use crate::util::reject_nul;
+use crate::util::{reject_nul, RenamedInmemory};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -91,8 +91,6 @@ impl Rebase {
   /// This is only applicable for in-memory rebases; for rebases within a
   /// working directory, the changes were applied to the repository's index.
   ///
-  /// `inmemoryIndex()` is the deprecated name of this method.
-  ///
   /// @category Rebase/Methods
   /// @signature
   /// ```ts
@@ -105,14 +103,6 @@ impl Rebase {
   pub fn in_memory_index(&mut self) -> crate::Result<Index> {
     let index = self.inner.inmemory_index().map(|inner| Index { inner, _repo: None })?;
     Ok(index)
-  }
-
-  #[napi(catch_unwind)]
-  /// Deprecated name of `inMemoryIndex()`.
-  ///
-  /// @deprecated Use `inMemoryIndex()` instead.
-  pub fn inmemory_index(&mut self) -> crate::Result<Index> {
-    self.in_memory_index()
   }
 
   #[napi(catch_unwind)]
@@ -334,10 +324,8 @@ pub struct RebaseOptions {
   /// repository to be in a rebasing state.  This will not interfere with
   /// the working directory (if there is one).
   pub in_memory: Option<bool>,
-  /// Deprecated name of `inMemory`. Ignored when `inMemory` is given.
-  ///
-  /// @deprecated Use `inMemory` instead.
-  pub inmemory: Option<bool>,
+  #[napi(skip_typescript)]
+  pub inmemory: Option<RenamedInmemory>,
   /// Used by `finish()`, this is the name of the notes reference
   /// used to rewrite notes for rebased commits when finishing the rebase;
   /// if NULL, the contents of the configuration option `notes.rewriteRef`
@@ -357,7 +345,7 @@ pub struct RebaseOptions {
 
 impl RebaseOptions {
   fn is_in_memory(&self) -> bool {
-    self.in_memory.or(self.inmemory).unwrap_or(false)
+    self.in_memory.unwrap_or(false)
   }
 }
 

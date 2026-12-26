@@ -45,9 +45,7 @@ function startRebase(repo: Repository, branch: string, upstream: string, options
 describe('renamed API', () => {
   it.each<{ options: RebaseOptions; state: string }>([
     { options: { inMemory: true }, state: 'Clean' },
-    { options: { inmemory: true }, state: 'Clean' },
-    { options: { inMemory: true, inmemory: false }, state: 'Clean' },
-    { options: { inMemory: false, inmemory: true }, state: 'RebaseMerge' },
+    { options: { inMemory: false }, state: 'RebaseMerge' },
   ])('rebase with $options leaves the repository in $state', async ({ options, state }) => {
     const { repo, ours, theirs } = await createConflictingBranches();
     const rebase = startRebase(repo, ours, theirs, options);
@@ -57,8 +55,7 @@ describe('renamed API', () => {
 
   it.each<{ options: MergeOptions; content: string }>([
     { options: { fileFavor: 'Theirs' }, content: 'theirs\n' },
-    { options: { filFavor: 'Theirs' }, content: 'theirs\n' },
-    { options: { fileFavor: 'Theirs', filFavor: 'Ours' }, content: 'theirs\n' },
+    { options: { fileFavor: 'Ours' }, content: 'ours\n' },
   ])('merge with $options resolves the conflict', async ({ options, content }) => {
     const { repo, ours, theirs } = await createConflictingBranches();
     const index = repo.mergeCommits(repo.getCommit(ours), repo.getCommit(theirs), options);
@@ -67,25 +64,57 @@ describe('renamed API', () => {
     expect(Buffer.from(blob.content()).toString()).toBe(content);
   });
 
-  it('methods return the same value under the new and the deprecated name', async () => {
+  it.each<{ name: string; call: (repo: Repository, ours: string, theirs: string) => unknown; replacement: string }>([
+    {
+      name: 'inmemory in rebase()',
+      call: (repo, ours, theirs) => startRebase(repo, ours, theirs, { inmemory: true } as RebaseOptions),
+      replacement: 'inMemory',
+    },
+    {
+      name: 'filFavor in mergeCommits()',
+      call: (repo, ours, theirs) =>
+        repo.mergeCommits(repo.getCommit(ours), repo.getCommit(theirs), { filFavor: 'Ours' } as MergeOptions),
+      replacement: 'fileFavor',
+    },
+    {
+      name: 'filFavor in the merge options of rebase()',
+      call: (repo, ours, theirs) =>
+        startRebase(repo, ours, theirs, { mergeOptions: { filFavor: 'Ours' } as MergeOptions }),
+      replacement: 'fileFavor',
+    },
+  ])('rejects the removed option $name', async ({ call, replacement }) => {
+    const { repo, ours, theirs } = await createConflictingBranches();
+    expect(() => call(repo, ours, theirs)).toThrow(
+      expect.objectContaining({ code: 'InvalidArg', message: expect.stringContaining(`use \`${replacement}\``) })
+    );
+    expect(repo.state()).toBe('Clean');
+  });
+
+  it('accepts a removed option when it is undefined', async () => {
+    const { repo, ours, theirs } = await createConflictingBranches();
+    startRebase(repo, ours, theirs, { inMemory: true, inmemory: undefined } as RebaseOptions);
+    expect(repo.state()).toBe('Clean');
+  });
+
+  it('methods work under their new names', async () => {
     const { repo, head, base, ours, theirs } = await createConflictingBranches();
 
     const entry = repo.reflog('refs/heads/main').get(0)!;
-    expect([entry.newId(), entry.idNew()]).toEqual([base, base]);
-    expect([entry.oldId(), entry.idOld()]).toEqual([head, head]);
+    expect(entry.newId()).toBe(base);
+    expect(entry.oldId()).toBe(head);
 
     repo.createRemote('origin', 'https://example.com/fetch.git');
-    expect([repo.getRemote('origin').pushUrl(), repo.getRemote('origin').pushurl()]).toEqual([null, null]);
+    expect(repo.getRemote('origin').pushUrl()).toBe(null);
     repo.config().setString('remote.origin.pushurl', 'https://example.com/push.git');
     const remote = repo.getRemote('origin');
-    expect([remote.pushUrl(), remote.pushurl()]).toEqual(Array(2).fill('https://example.com/push.git'));
+    expect(remote.pushUrl()).toBe('https://example.com/push.git');
 
-    expect([repo.isHeadDetached(), repo.headDetached()]).toEqual([false, false]);
+    expect(repo.isHeadDetached()).toBe(false);
     repo.setHeadDetached(repo.getCommit(ours));
-    expect([repo.isHeadDetached(), repo.headDetached()]).toEqual([true, true]);
+    expect(repo.isHeadDetached()).toBe(true);
 
     const rebase = startRebase(repo, ours, theirs, { inMemory: true });
     rebase.next();
-    expect([rebase.inMemoryIndex().hasConflicts(), rebase.inmemoryIndex().hasConflicts()]).toEqual([true, true]);
+    expect(rebase.inMemoryIndex().hasConflicts()).toBe(true);
   });
 });

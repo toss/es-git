@@ -5,6 +5,7 @@ use crate::index::Index;
 use crate::reference::Reference;
 use crate::repository::Repository;
 use crate::tree::Tree;
+use crate::util::RenamedFilFavor;
 use git2::Oid;
 use napi_derive::napi;
 use std::ops::Deref;
@@ -69,10 +70,8 @@ pub struct MergeOptions {
   pub recursion_limit: Option<u32>,
   /// Specify a side to favor for resolving conflicts
   pub file_favor: Option<FileFavor>,
-  /// Deprecated name of `fileFavor`. Ignored when `fileFavor` is given.
-  ///
-  /// @deprecated Use `fileFavor` instead.
-  pub fil_favor: Option<FileFavor>,
+  #[napi(skip_typescript)]
+  pub fil_favor: Option<RenamedFilFavor>,
   /// Create standard conflicted merge files
   pub standard_style: Option<bool>,
   /// Create diff3-style file
@@ -115,7 +114,7 @@ impl From<MergeOptions> for git2::MergeOptions {
     if let Some(limit) = value.recursion_limit {
       options.recursion_limit(limit);
     }
-    if let Some(favor) = value.file_favor.or(value.fil_favor) {
+    if let Some(favor) = value.file_favor {
       options.file_favor(git2::FileFavor::from(favor));
     }
     if let Some(standard) = value.standard_style {
