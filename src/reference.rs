@@ -1,7 +1,7 @@
+use crate::handle::{find, Shared};
 use crate::repository::Repository;
-use crate::tree::{Tree, TreeInner};
+use crate::tree::Tree;
 use crate::util::has_nul;
-use napi::Env;
 use napi_derive::napi;
 
 #[napi(string_enum)]
@@ -35,7 +35,7 @@ impl From<git2::ReferenceType> for ReferenceType {
 ///
 /// [1]: https://git-scm.com/book/en/Git-Internals-Git-References
 pub struct Reference {
-  pub(crate) inner: napi::bindgen_prelude::SharedReference<Repository, git2::Reference<'static>>,
+  pub(crate) inner: Shared<git2::Reference<'static>>,
 }
 
 #[napi(catch_unwind)]
@@ -186,8 +186,8 @@ impl Reference {
   ///
   /// @throws This method will throws an error if the reference has changed from the
   /// time it was looked up.
-  pub fn delete(&mut self) -> crate::Result<()> {
-    self.inner.delete()?;
+  pub fn delete(&self) -> crate::Result<()> {
+    self.inner.get_mut()?.delete()?;
     Ok(())
   }
 
@@ -203,8 +203,8 @@ impl Reference {
   /// ```
   ///
   /// @returns Returns `true` if a reference is a local branch.
-  pub fn is_branch(&self) -> bool {
-    self.inner.is_branch()
+  pub fn is_branch(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_branch())
   }
 
   #[napi(catch_unwind)]
@@ -219,8 +219,8 @@ impl Reference {
   /// ```
   ///
   /// @returns Returns `true` if a reference is a note.
-  pub fn is_note(&self) -> bool {
-    self.inner.is_note()
+  pub fn is_note(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_note())
   }
 
   #[napi(catch_unwind)]
@@ -235,8 +235,8 @@ impl Reference {
   /// ```
   ///
   /// @returns Returns `true` if a reference is a remote tracking branch.
-  pub fn is_remote(&self) -> bool {
-    self.inner.is_remote()
+  pub fn is_remote(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_remote())
   }
 
   #[napi(catch_unwind)]
@@ -251,8 +251,8 @@ impl Reference {
   /// ```
   ///
   /// @returns Returns `true` if a reference is a tag.
-  pub fn is_tag(&self) -> bool {
-    self.inner.is_tag()
+  pub fn is_tag(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_tag())
   }
 
   #[napi(js_name = "type", catch_unwind)]
@@ -267,8 +267,8 @@ impl Reference {
   /// ```
   ///
   /// @returns Returns `null` if the type is unknown.
-  pub fn kind(&self) -> Option<ReferenceType> {
-    self.inner.kind().map(|x| x.into())
+  pub fn kind(&self) -> crate::Result<Option<ReferenceType>> {
+    Ok(self.inner.get()?.kind().map(|x| x.into()))
   }
 
   #[napi(catch_unwind)]
@@ -285,7 +285,7 @@ impl Reference {
   /// @returns Full name of a reference.
   /// @throws Throws error if the name is not valid utf-8.
   pub fn name(&self) -> crate::Result<String> {
-    let name = std::str::from_utf8(self.inner.name_bytes())?.to_string();
+    let name = std::str::from_utf8(self.inner.get()?.name_bytes())?.to_string();
     Ok(name)
   }
 
@@ -306,7 +306,7 @@ impl Reference {
   /// @returns Full shorthand of a reference.
   /// @throws Throws error if the shorthand is not valid utf-8.
   pub fn shorthand(&self) -> crate::Result<String> {
-    let shorthand = std::str::from_utf8(self.inner.shorthand_bytes())?.to_string();
+    let shorthand = std::str::from_utf8(self.inner.get()?.shorthand_bytes())?.to_string();
     Ok(shorthand)
   }
 
@@ -325,8 +325,8 @@ impl Reference {
   /// ```
   ///
   /// @returns OID pointed to by a direct reference.
-  pub fn target(&self) -> Option<String> {
-    self.inner.target().map(|x| x.to_string())
+  pub fn target(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.target().map(|x| x.to_string()))
   }
 
   #[napi(catch_unwind)]
@@ -344,8 +344,8 @@ impl Reference {
   /// ```
   ///
   /// @returns Peeled OID of this reference.
-  pub fn target_peel(&self) -> Option<String> {
-    self.inner.target_peel().map(|x| x.to_string())
+  pub fn target_peel(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.target_peel().map(|x| x.to_string()))
   }
 
   #[napi(catch_unwind)]
@@ -363,15 +363,9 @@ impl Reference {
   /// ```
   ///
   /// @returns Peeled `Tree` of this reference.
-  pub fn peel_to_tree(&self, this: napi::bindgen_prelude::Reference<Reference>, env: Env) -> crate::Result<Tree> {
+  pub fn peel_to_tree(&self) -> crate::Result<Tree> {
     Ok(Tree {
-      inner: TreeInner::Reference(this.share_with(env, |reference| {
-        reference
-          .inner
-          .peel_to_tree()
-          .map_err(crate::Error::from)
-          .map_err(|e| e.into())
-      })?),
+      inner: self.inner.sibling(self.inner.get()?.peel_to_tree()?),
     })
   }
 
@@ -390,7 +384,7 @@ impl Reference {
   ///
   /// @returns Full name of the reference pointed to by a symbolic reference.
   pub fn symbolic_target(&self) -> crate::Result<Option<String>> {
-    match self.inner.symbolic_target_bytes() {
+    match self.inner.get()?.symbolic_target_bytes() {
       Some(bytes) => Ok(Some(std::str::from_utf8(bytes)?.to_string())),
       None => Ok(None),
     }
@@ -414,10 +408,8 @@ impl Reference {
   /// ```
   ///
   /// @returns Resolved reference.
-  pub fn resolve(&self, env: Env) -> crate::Result<Reference> {
-    let inner = self.inner.clone(env)?.share_with(env, |reference| {
-      reference.resolve().map_err(crate::Error::from).map_err(|e| e.into())
-    })?;
+  pub fn resolve(&self) -> crate::Result<Reference> {
+    let inner = self.inner.sibling(self.inner.get()?.resolve()?);
     Ok(Self { inner })
   }
 
@@ -437,24 +429,16 @@ impl Reference {
   /// @param {string} newName - Name to rename an existing reference.
   /// @param {RenameReferenceOptions} [options] - Options to rename an existing reference.
   /// @returns Renamed reference.
-  pub fn rename(
-    &mut self,
-    env: Env,
-    new_name: String,
-    options: Option<RenameReferenceOptions>,
-  ) -> crate::Result<Reference> {
-    let inner = self.inner.clone(env)?.share_with(env, |reference| {
-      let (force, msg) = options.map(|x| (x.force, x.log_message)).unwrap_or((None, None));
-      reference
-        .rename(
-          &new_name,
-          force.unwrap_or_default(),
-          &msg.unwrap_or(format!("Renaming reference into {new_name}")),
-        )
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
-    Ok(Self { inner })
+  pub fn rename(&self, new_name: String, options: Option<RenameReferenceOptions>) -> crate::Result<Reference> {
+    let (force, msg) = options.map(|x| (x.force, x.log_message)).unwrap_or((None, None));
+    let renamed = self.inner.get_mut()?.rename(
+      &new_name,
+      force.unwrap_or_default(),
+      &msg.unwrap_or(format!("Renaming reference into {new_name}")),
+    )?;
+    Ok(Self {
+      inner: self.inner.sibling(renamed),
+    })
   }
 }
 
@@ -484,13 +468,8 @@ impl Repository {
   /// const repo = await openRepository('.');
   /// const reference = repo.findReference('HEAD');
   /// ```
-  pub fn find_reference(
-    &self,
-    this: napi::bindgen_prelude::Reference<Repository>,
-    env: Env,
-    name: String,
-  ) -> Option<Reference> {
-    self.get_reference(this, env, name).ok()
+  pub fn find_reference(&self, name: String) -> crate::Result<Option<Reference>> {
+    find(self.get_reference(name))
   }
 
   #[napi(catch_unwind)]
@@ -518,19 +497,8 @@ impl Repository {
   /// const repo = await openRepository('.');
   /// const reference = repo.getReference('HEAD');
   /// ```
-  pub fn get_reference(
-    &self,
-    this: napi::bindgen_prelude::Reference<Repository>,
-    env: Env,
-    name: String,
-  ) -> crate::Result<Reference> {
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .find_reference(&name)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn get_reference(&self, name: String) -> crate::Result<Reference> {
+    let inner = self.inner.derive(|repo| repo.find_reference(&name))?;
     Ok(Reference { inner })
   }
 }

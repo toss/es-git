@@ -1,8 +1,8 @@
 use crate::commit::Commit;
-use crate::iterable::catch_next;
+use crate::handle::{find, Shared};
+use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::util::has_nul;
-use crate::util::share_owner;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -33,13 +33,13 @@ pub fn is_valid_branch_name(name: String) -> crate::Result<bool> {
 ///
 /// [1]: http://git-scm.com/book/en/Git-Branching-What-a-Branch-Is
 pub struct Branch {
-  pub(crate) inner: SharedReference<Repository, git2::Branch<'static>>,
+  pub(crate) inner: Shared<git2::Branch<'static>>,
 }
 
 #[napi(iterator)]
 /// An iterator over the branches inside of a repository.
 pub struct Branches {
-  pub(crate) inner: SharedReference<Repository, git2::Branches<'static>>,
+  pub(crate) inner: Shared<git2::Branches<'static>>,
 }
 
 #[napi(object)]
@@ -56,16 +56,18 @@ impl<'env> ScopedGenerator<'env> for Branches {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || {
-      self.inner.next().and_then(|x| {
-        x.ok().and_then(|(branch, branch_type)| {
-          let kind = BranchType::from(branch_type);
-          branch
-            .name_bytes()
-            .ok()
-            .and_then(|x| std::str::from_utf8(x).ok())
-            .map(|x| x.to_string())
-            .map(|name| BranchesItem { kind, name })
+    next_or_throw(env, || {
+      self.inner.get_mut().map(|mut x| {
+        x.next().and_then(|x| {
+          x.ok().and_then(|(branch, branch_type)| {
+            let kind = BranchType::from(branch_type);
+            branch
+              .name_bytes()
+              .ok()
+              .and_then(|x| std::str::from_utf8(x).ok())
+              .map(|x| x.to_string())
+              .map(|name| BranchesItem { kind, name })
+          })
         })
       })
     })
@@ -119,9 +121,8 @@ impl Branch {
   /// ```
   ///
   /// @returns The OID pointed to by a reference which is this branch.
-  pub fn reference_target(&self) -> Option<String> {
-    let reference = self.inner.get();
-    reference.target().map(|x| x.to_string())
+  pub fn reference_target(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.get().target().map(|x| x.to_string()))
   }
 
   #[napi(catch_unwind)]
@@ -134,8 +135,8 @@ impl Branch {
   ///   delete(): void;
   /// }
   /// ```
-  pub fn delete(&mut self) -> crate::Result<()> {
-    self.inner.delete()?;
+  pub fn delete(&self) -> crate::Result<()> {
+    self.inner.get_mut()?.delete()?;
     Ok(())
   }
 
@@ -151,8 +152,8 @@ impl Branch {
   /// ```
   ///
   /// @returns Returns `true` if the current local branch is pointed at by `HEAD`.
-  pub fn is_head(&self) -> bool {
-    self.inner.is_head()
+  pub fn is_head(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_head())
   }
 
   #[napi(catch_unwind)]
@@ -169,17 +170,13 @@ impl Branch {
   /// @param {string} newBranchName - Branch name to move/rename.
   /// @param {BranchRenameOptions} [options] - Options for move/rename branch.
   /// @returns Move/renamed branch.
-  pub fn rename(
-    &mut self,
-    env: Env,
-    new_branch_name: String,
-    options: Option<BranchRenameOptions>,
-  ) -> crate::Result<Branch> {
+  pub fn rename(&self, new_branch_name: String, options: Option<BranchRenameOptions>) -> crate::Result<Branch> {
     let renamed = self
       .inner
+      .get_mut()?
       .rename(&new_branch_name, options.and_then(|x| x.force).unwrap_or_default())?;
     Ok(Branch {
-      inner: share_owner(&self.inner, env, renamed)?,
+      inner: self.inner.sibling(renamed),
     })
   }
 
@@ -197,7 +194,7 @@ impl Branch {
   /// @returns The name of the given local or remote branch.
   /// @throws If the name is not valid utf-8.
   pub fn name(&self) -> crate::Result<String> {
-    let name = std::str::from_utf8(self.inner.name_bytes()?)?.to_string();
+    let name = std::str::from_utf8(self.inner.get()?.name_bytes()?)?.to_string();
     Ok(name)
   }
 
@@ -214,8 +211,8 @@ impl Branch {
   /// ```
   ///
   /// @returns The reference supporting the remote tacking branch.
-  pub fn find_upstream(&self, env: Env) -> Option<Branch> {
-    self.get_upstream(env).ok()
+  pub fn find_upstream(&self) -> crate::Result<Option<Branch>> {
+    find(self.get_upstream())
   }
 
   #[napi(catch_unwind)]
@@ -232,10 +229,9 @@ impl Branch {
   ///
   /// @returns The reference supporting the remote tacking branch.
   /// @throws Throws error if upstream does not exist.
-  pub fn get_upstream(&self, env: Env) -> crate::Result<Branch> {
-    let upstream = self.inner.upstream()?;
+  pub fn get_upstream(&self) -> crate::Result<Branch> {
     Ok(Branch {
-      inner: share_owner(&self.inner, env, upstream)?,
+      inner: self.inner.sibling(self.inner.get()?.upstream()?),
     })
   }
 
@@ -251,8 +247,8 @@ impl Branch {
   /// ```
   ///
   /// @param {string} upstreamName - Branch name to set as upstream.
-  pub fn set_upstream(&mut self, upstream_name: String) -> crate::Result<()> {
-    self.inner.set_upstream(Some(&upstream_name))?;
+  pub fn set_upstream(&self, upstream_name: String) -> crate::Result<()> {
+    self.inner.get_mut()?.set_upstream(Some(&upstream_name))?;
     Ok(())
   }
 
@@ -266,8 +262,8 @@ impl Branch {
   ///   unsetUpstream(): void;
   /// }
   /// ```
-  pub fn unset_upstream(&mut self) -> crate::Result<()> {
-    self.inner.set_upstream(None)?;
+  pub fn unset_upstream(&self) -> crate::Result<()> {
+    self.inner.get_mut()?.set_upstream(None)?;
     Ok(())
   }
 }
@@ -314,17 +310,10 @@ impl Repository {
     branch_name: String,
     target: &Commit,
     options: Option<CreateBranchOptions>,
-    env: Env,
-    this: Reference<Repository>,
   ) -> crate::Result<Branch> {
     let force = options.and_then(|x| x.force).unwrap_or_default();
-    let inner = this.share_with(env, move |repo| {
-      repo
-        .inner
-        .branch(&branch_name, &target.inner, force)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+    let target = target.inner.get()?;
+    let inner = self.inner.derive(|repo| repo.branch(&branch_name, &target, force))?;
     Ok(Branch { inner })
   }
 
@@ -342,14 +331,8 @@ impl Repository {
   /// @param {string} name - A branch name.
   /// @param {BranchType} branchType - Branch type to lookup.
   /// @returns A found branch.
-  pub fn find_branch(
-    &self,
-    name: String,
-    branch_type: BranchType,
-    env: Env,
-    this: Reference<Repository>,
-  ) -> Option<Branch> {
-    self.get_branch(name, branch_type, env, this).ok()
+  pub fn find_branch(&self, name: String, branch_type: BranchType) -> crate::Result<Option<Branch>> {
+    find(self.get_branch(name, branch_type))
   }
 
   #[napi(catch_unwind)]
@@ -367,20 +350,8 @@ impl Repository {
   /// @param {BranchType} branchType - Branch type to lookup.
   /// @returns A found branch.
   /// @throws Throws error if branch does not exist.
-  pub fn get_branch(
-    &self,
-    name: String,
-    branch_type: BranchType,
-    env: Env,
-    this: Reference<Repository>,
-  ) -> crate::Result<Branch> {
-    let inner = this.share_with(env, move |repo| {
-      repo
-        .inner
-        .find_branch(&name, branch_type.into())
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn get_branch(&self, name: String, branch_type: BranchType) -> crate::Result<Branch> {
+    let inner = self.inner.derive(|repo| repo.find_branch(&name, branch_type.into()))?;
     Ok(Branch { inner })
   }
 
@@ -408,19 +379,10 @@ impl Repository {
   ///   console.log(branch.name); // "main"
   /// }
   /// ```
-  pub fn branches(
-    &self,
-    filter: Option<BranchesFilter>,
-    env: Env,
-    this: Reference<Repository>,
-  ) -> crate::Result<Branches> {
-    let inner = this.share_with(env, move |repo| {
-      repo
-        .inner
-        .branches(filter.and_then(|x| x.kind.map(|x| x.into())))
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn branches(&self, filter: Option<BranchesFilter>) -> crate::Result<Branches> {
+    let inner = self
+      .inner
+      .derive(|repo| repo.branches(filter.and_then(|x| x.kind.map(|x| x.into()))))?;
     Ok(Branches { inner })
   }
 }

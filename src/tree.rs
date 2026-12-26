@@ -1,5 +1,5 @@
-use crate::commit::Commit;
-use crate::iterable::catch_next;
+use crate::handle::{find, Positions, Shared};
+use crate::iterable::next_or_throw;
 use crate::object::{GitObject, ObjectType};
 use crate::repository::Repository;
 use crate::sync_callback::SyncCallback;
@@ -7,7 +7,6 @@ use crate::util::has_nul;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
-use std::ops::Deref;
 use std::path::Path;
 
 #[napi(string_enum)]
@@ -27,40 +26,12 @@ impl From<TreeWalkMode> for git2::TreeWalkMode {
   }
 }
 
-pub(crate) enum TreeInner {
-  Repo(SharedReference<Repository, git2::Tree<'static>>),
-  Reference(SharedReference<crate::reference::Reference, git2::Tree<'static>>),
-  Commit(SharedReference<Commit, git2::Tree<'static>>),
-}
-
-impl TreeInner {
-  fn repository(&self, env: Env) -> Result<Reference<Repository>> {
-    match self {
-      Self::Repo(inner) => inner.clone_owner(env),
-      Self::Reference(inner) => inner.clone_owner(env)?.inner.clone_owner(env),
-      Self::Commit(inner) => inner.clone_owner(env)?.inner.clone_owner(env),
-    }
-  }
-}
-
-impl Deref for TreeInner {
-  type Target = git2::Tree<'static>;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Repo(inner) => inner.deref(),
-      Self::Reference(inner) => inner.deref(),
-      Self::Commit(inner) => inner.deref(),
-    }
-  }
-}
-
 #[napi]
 /// A class to represent a git [tree][1].
 ///
 /// [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
 pub struct Tree {
-  pub(crate) inner: TreeInner,
+  pub(crate) inner: Shared<git2::Tree<'static>>,
 }
 
 #[napi]
@@ -77,8 +48,8 @@ impl Tree {
   /// ```
   ///
   /// @returns ID(SHA1) of a repository object.
-  pub fn id(&self) -> String {
-    self.inner.id().to_string()
+  pub fn id(&self) -> crate::Result<String> {
+    Ok(self.inner.get()?.id().to_string())
   }
 
   #[napi(catch_unwind)]
@@ -93,8 +64,8 @@ impl Tree {
   /// ```
   ///
   /// @returns The number of entries listed in this tree.
-  pub fn len(&self) -> f64 {
-    self.inner.len() as f64
+  pub fn len(&self) -> crate::Result<f64> {
+    Ok(self.inner.get()?.len() as f64)
   }
 
   #[napi(catch_unwind)]
@@ -107,8 +78,8 @@ impl Tree {
   /// ```
   ///
   /// @returns Return `true` if there is no entry.
-  pub fn is_empty(&self) -> bool {
-    self.inner.is_empty()
+  pub fn is_empty(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_empty())
   }
 
   #[napi(catch_unwind)]
@@ -123,9 +94,9 @@ impl Tree {
   /// ```
   ///
   /// @returns An iterator over the entries in this tree.
-  pub fn iter(&self, this: Reference<Tree>, env: Env) -> crate::Result<TreeIter> {
-    let inner = this.share_with(env, |tree| Ok(tree.inner.iter()))?;
-    Ok(TreeIter { inner })
+  pub fn iter(&self) -> crate::Result<TreeIter> {
+    let entries = Positions::new(&self.inner, git2::Tree::len)?;
+    Ok(TreeIter { entries })
   }
 
   #[napi(
@@ -159,9 +130,10 @@ impl Tree {
     let mut callback = SyncCallback::new(env, &callback);
     let result = self
       .inner
+      .get()?
       .walk(mode.into(), |_: &str, git2_entry: &git2::TreeEntry<'_>| {
         callback.call_for_number(TreeEntry {
-          inner: TreeEntryInner::Owned(git2_entry.to_owned()),
+          inner: git2_entry.to_owned(),
         })
       });
     callback.check(result)
@@ -181,20 +153,13 @@ impl Tree {
   /// @param {string} id - SHA value.
   ///
   /// @returns Tree entry with the given ID(SHA1).
-  pub fn get_id(&self, this: Reference<Tree>, env: Env, id: String) -> crate::Result<Option<TreeEntry>> {
-    let oid = git2::Oid::from_str(&id)?;
-    let entry = this
-      .share_with(env, |tree| {
-        tree
-          .inner
-          .get_id(oid)
-          .ok_or(Error::new(Status::InvalidArg, "tree entry not found"))
-      })
-      .ok()
-      .map(|entry| TreeEntry {
-        inner: TreeEntryInner::Tree(entry),
-      });
-    Ok(entry)
+  pub fn get_id(&self, id: String) -> crate::Result<Option<TreeEntry>> {
+    let tree = self.inner.get()?;
+    Ok(
+      tree
+        .get_id(git2::Oid::from_str(&id)?)
+        .map(|x| TreeEntry { inner: x.to_owned() }),
+    )
   }
 
   #[napi(catch_unwind)]
@@ -211,19 +176,9 @@ impl Tree {
   /// @param {number} index - Index of tree entry.
   ///
   /// @returns Tree entry.
-  pub fn get(&self, this: Reference<Tree>, env: Env, index: u32) -> crate::Result<Option<TreeEntry>> {
-    let entry = this
-      .share_with(env, |tree| {
-        tree
-          .inner
-          .get(index as usize)
-          .ok_or(Error::new(Status::InvalidArg, "tree entry not found"))
-      })
-      .ok()
-      .map(|entry| TreeEntry {
-        inner: TreeEntryInner::Tree(entry),
-      });
-    Ok(entry)
+  pub fn get(&self, index: u32) -> crate::Result<Option<TreeEntry>> {
+    let tree = self.inner.get()?;
+    Ok(tree.get(index as usize).map(|x| TreeEntry { inner: x.to_owned() }))
   }
 
   #[napi(catch_unwind)]
@@ -240,22 +195,12 @@ impl Tree {
   /// @param {string} filename - Filename of tree entry.
   ///
   /// @returns Tree entry.
-  pub fn get_name(&self, this: Reference<Tree>, env: Env, filename: String) -> crate::Result<Option<TreeEntry>> {
+  pub fn get_name(&self, filename: String) -> crate::Result<Option<TreeEntry>> {
+    let tree = self.inner.get()?;
     if has_nul(&filename) {
       return Ok(None);
     }
-    let entry = this
-      .share_with(env, |tree| {
-        tree
-          .inner
-          .get_name(&filename)
-          .ok_or(Error::new(Status::InvalidArg, "tree entry not found"))
-      })
-      .ok()
-      .map(|entry| TreeEntry {
-        inner: TreeEntryInner::Tree(entry),
-      });
-    Ok(entry)
+    Ok(tree.get_name(&filename).map(|x| TreeEntry { inner: x.to_owned() }))
   }
 
   #[napi(catch_unwind)]
@@ -273,20 +218,14 @@ impl Tree {
   /// @param {string} path - Relative path to tree entry.
   ///
   /// @returns Tree entry.
-  pub fn get_path(&self, this: Reference<Tree>, env: Env, path: String) -> crate::Result<Option<TreeEntry>> {
-    let entry = this
-      .share_with(env, |tree| {
-        tree
-          .inner
-          .get_path(Path::new(&path))
-          .map_err(crate::Error::from)
-          .map_err(|e| e.into())
-      })
-      .ok()
-      .map(|entry| TreeEntry {
-        inner: TreeEntryInner::Tree(entry),
-      });
-    Ok(entry)
+  pub fn get_path(&self, path: String) -> crate::Result<Option<TreeEntry>> {
+    let tree = self.inner.get()?;
+    Ok(
+      tree
+        .get_path(Path::new(&path))
+        .ok()
+        .map(|x| TreeEntry { inner: x.to_owned() }),
+    )
   }
 
   #[napi(catch_unwind)]
@@ -301,17 +240,17 @@ impl Tree {
   /// ```
   ///
   /// @returns Git object.
-  pub fn as_object(&self, env: Env) -> crate::Result<GitObject> {
-    let object = self.inner.as_object().clone();
-    let inner = self.inner.repository(env)?.share_with(env, move |_| Ok(object))?;
-    Ok(GitObject { inner })
+  pub fn as_object(&self) -> crate::Result<GitObject> {
+    Ok(GitObject {
+      inner: self.inner.sibling(self.inner.get()?.as_object().clone()),
+    })
   }
 }
 
 #[napi(iterator)]
 /// An iterator over the entries in a tree.
 pub struct TreeIter {
-  pub(crate) inner: SharedReference<Tree, git2::TreeIter<'static>>,
+  entries: Positions<git2::Tree<'static>>,
 }
 
 #[napi]
@@ -321,27 +260,11 @@ impl<'env> ScopedGenerator<'env> for TreeIter {
   type Next = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || {
-      self.inner.next().map(|e| TreeEntry {
-        inner: TreeEntryInner::Owned(e.to_owned()),
-      })
+    next_or_throw(env, || {
+      self
+        .entries
+        .next(|tree, x| tree.get(x).map(|e| TreeEntry { inner: e.to_owned() }))
     })
-  }
-}
-
-pub(crate) enum TreeEntryInner {
-  Tree(SharedReference<Tree, git2::TreeEntry<'static>>),
-  Owned(git2::TreeEntry<'static>),
-}
-
-impl Deref for TreeEntryInner {
-  type Target = git2::TreeEntry<'static>;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Tree(inner) => inner.deref(),
-      Self::Owned(inner) => inner,
-    }
   }
 }
 
@@ -349,7 +272,7 @@ impl Deref for TreeEntryInner {
 /// A class representing an entry inside of a tree. An entry is borrowed
 /// from a tree.
 pub struct TreeEntry {
-  pub(crate) inner: TreeEntryInner,
+  pub(crate) inner: git2::TreeEntry<'static>,
 }
 
 #[napi]
@@ -433,14 +356,8 @@ impl TreeEntry {
   ///
   /// @param {Repository} repo - Repository which this tree entry belongs to.
   /// @returns Git object that pointed by the entry.
-  pub fn to_object(&self, env: Env, repo: Reference<Repository>) -> crate::Result<GitObject> {
-    let object = repo.share_with(env, |repo| {
-      self
-        .inner
-        .to_object(&repo.inner)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn to_object(&self, repo: &Repository) -> crate::Result<GitObject> {
+    let object = repo.inner.derive(|repo| self.inner.to_object(repo))?;
     Ok(GitObject { inner: object })
   }
 }
@@ -461,18 +378,10 @@ impl Repository {
   /// @param {string} oid - ID(SHA1) to lookup.
   /// @returns Git tree.
   /// @throws Throws error if tree does not exist.
-  pub fn get_tree(&self, this: Reference<Repository>, env: Env, oid: String) -> crate::Result<Tree> {
+  pub fn get_tree(&self, oid: String) -> crate::Result<Tree> {
     let oid = git2::Oid::from_str(&oid)?;
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .find_tree(oid)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
-    Ok(Tree {
-      inner: TreeInner::Repo(inner),
-    })
+    let inner = self.inner.derive(|repo| repo.find_tree(oid))?;
+    Ok(Tree { inner })
   }
 
   #[napi(catch_unwind)]
@@ -488,7 +397,7 @@ impl Repository {
   ///
   /// @param {string} oid - ID(SHA1) to lookup.
   /// @returns If it does not exist, returns `null`.
-  pub fn find_tree(&self, this: Reference<Repository>, env: Env, oid: String) -> Option<Tree> {
-    self.get_tree(this, env, oid).ok()
+  pub fn find_tree(&self, oid: String) -> crate::Result<Option<Tree>> {
+    find(self.get_tree(oid))
   }
 }

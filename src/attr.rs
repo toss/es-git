@@ -79,7 +79,8 @@ impl Repository {
   /// @returns Output of the value of the attribute.
   pub fn get_attr(&self, path: String, name: String, options: Option<AttrOptions>) -> crate::Result<AttrValue> {
     let flags = options.map(git2::AttrCheckFlags::from).unwrap_or_default();
-    let raw = self.inner.get_attr_bytes(Path::new(&path), &name, flags)?;
+    let repo = self.inner.get()?;
+    let raw = repo.get_attr_bytes(Path::new(&path), &name, flags)?;
     let value = into_attr_value(raw);
     Ok(value)
   }

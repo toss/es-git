@@ -1,6 +1,7 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::checkout::CheckoutOptions;
 use crate::commit::Commit;
+use crate::handle::Shared;
 use crate::index::Index;
 use crate::reference::Reference;
 use crate::repository::Repository;
@@ -8,7 +9,6 @@ use crate::tree::Tree;
 use crate::util::RenamedFilFavor;
 use git2::Oid;
 use napi_derive::napi;
-use std::ops::Deref;
 
 #[napi(string_enum)]
 #[derive(Clone, Copy)]
@@ -246,7 +246,10 @@ impl Repository {
   /// @param {string} two - The other commit OID.
   /// @returns The OID of a merge base between 'one' and 'two'.
   pub fn get_merge_base(&self, one: String, two: String) -> crate::Result<String> {
-    let merge_oid = self.inner.merge_base(Oid::from_str(&one)?, Oid::from_str(&two)?)?;
+    let merge_oid = self
+      .inner
+      .get()?
+      .merge_base(Oid::from_str(&one)?, Oid::from_str(&two)?)?;
     Ok(merge_oid.to_string())
   }
 
@@ -296,7 +299,7 @@ impl Repository {
   /// @param {string[]} oids - Oids of the commits.
   /// @returns The OID of a merge base considering all the commits.
   pub fn get_merge_base_many(&self, oids: Vec<String>) -> crate::Result<String> {
-    let merge_oid = self.inner.merge_base_many(&oids.into_oids()?)?;
+    let merge_oid = self.inner.get()?.merge_base_many(&oids.into_oids()?)?;
     Ok(merge_oid.to_string())
   }
 
@@ -314,7 +317,7 @@ impl Repository {
   /// @param {string[]} oids - Oids of the commits.
   /// @returns The OID of a merge base considering all the commits.
   pub fn get_merge_base_octopus(&self, oids: Vec<String>) -> crate::Result<String> {
-    let merge_oid = self.inner.merge_base_octopus(&oids.into_oids()?)?;
+    let merge_oid = self.inner.get()?.merge_base_octopus(&oids.into_oids()?)?;
     Ok(merge_oid.to_string())
   }
 
@@ -335,6 +338,7 @@ impl Repository {
   pub fn get_merge_bases(&self, one: String, two: String) -> crate::Result<Vec<String>> {
     let oids = self
       .inner
+      .get()?
       .merge_bases(Oid::from_str(&one)?, Oid::from_str(&two)?)?
       .iter()
       .map(|x| x.to_string())
@@ -358,6 +362,7 @@ impl Repository {
   pub fn get_merge_bases_many(&self, oids: Vec<String>) -> crate::Result<Vec<String>> {
     let oids = self
       .inner
+      .get()?
       .merge_bases_many(&oids.into_oids()?)?
       .iter()
       .map(|x| x.to_string())
@@ -396,14 +401,18 @@ impl Repository {
     merge_options: Option<MergeOptions>,
     checkout_options: Option<CheckoutOptions>,
   ) -> crate::Result<()> {
-    let commits = annotated_commits.iter().map(|x| x.inner.deref()).collect::<Vec<_>>();
+    let repo = self.inner.get()?;
+    let annotated_commits = annotated_commits
+      .iter()
+      .map(|x| x.inner.get())
+      .collect::<crate::Result<Vec<_>>>()?;
+    let commits = annotated_commits.iter().map(|x| &**x).collect::<Vec<_>>();
     let mut merge_opts = merge_options.map(git2::MergeOptions::from);
     let mut checkout_opts = checkout_options
       .map(git2::build::CheckoutBuilder::try_from)
       .transpose()?;
-    self
-      .inner
-      .merge(commits.as_slice(), merge_opts.as_mut(), checkout_opts.as_mut())?;
+    let _index = self.inner.change_index()?;
+    repo.merge(commits.as_slice(), merge_opts.as_mut(), checkout_opts.as_mut())?;
     Ok(())
   }
 
@@ -439,10 +448,14 @@ impl Repository {
     options: Option<MergeOptions>,
   ) -> crate::Result<Index> {
     let opts = options.map(git2::MergeOptions::from);
-    let inner = self
-      .inner
-      .merge_commits(&our_commit.inner, &their_commit.inner, opts.as_ref())?;
-    Ok(Index { inner, _repo: None })
+    let inner =
+      self
+        .inner
+        .get()?
+        .merge_commits(&*our_commit.inner.get()?, &*their_commit.inner.get()?, opts.as_ref())?;
+    Ok(Index {
+      inner: Shared::standalone(inner),
+    })
   }
 
   #[napi(catch_unwind)]
@@ -480,10 +493,15 @@ impl Repository {
     options: Option<MergeOptions>,
   ) -> crate::Result<Index> {
     let opts = options.map(git2::MergeOptions::from);
-    let inner = self
-      .inner
-      .merge_trees(&ancestor_tree.inner, &our_tree.inner, &their_tree.inner, opts.as_ref())?;
-    Ok(Index { inner, _repo: None })
+    let inner = self.inner.get()?.merge_trees(
+      &*ancestor_tree.inner.get()?,
+      &*our_tree.inner.get()?,
+      &*their_tree.inner.get()?,
+      opts.as_ref(),
+    )?;
+    Ok(Index {
+      inner: Shared::standalone(inner),
+    })
   }
 
   #[napi(catch_unwind)]
@@ -501,8 +519,12 @@ impl Repository {
   /// @param {AnnotatedCommit[]} theirHeads - The heads to merge into.
   /// @returns Merge analysis result.
   pub fn analyze_merge(&self, their_heads: Vec<&AnnotatedCommit>) -> crate::Result<MergeAnalysisResult> {
-    let commits = their_heads.iter().map(|x| x.inner.deref()).collect::<Vec<_>>();
-    let (analysis, preference) = self.inner.merge_analysis(commits.as_slice())?;
+    let their_heads = their_heads
+      .iter()
+      .map(|x| x.inner.get())
+      .collect::<crate::Result<Vec<_>>>()?;
+    let commits = their_heads.iter().map(|x| &**x).collect::<Vec<_>>();
+    let (analysis, preference) = self.inner.get()?.merge_analysis(commits.as_slice())?;
     Ok(MergeAnalysisResult {
       analysis: analysis.into(),
       preference: preference.into(),
@@ -529,8 +551,15 @@ impl Repository {
     our_ref: &Reference,
     their_heads: Vec<&AnnotatedCommit>,
   ) -> crate::Result<MergeAnalysisResult> {
-    let commits = their_heads.iter().map(|x| x.inner.deref()).collect::<Vec<_>>();
-    let (analysis, preference) = self.inner.merge_analysis_for_ref(&our_ref.inner, commits.as_slice())?;
+    let their_heads = their_heads
+      .iter()
+      .map(|x| x.inner.get())
+      .collect::<crate::Result<Vec<_>>>()?;
+    let commits = their_heads.iter().map(|x| &**x).collect::<Vec<_>>();
+    let (analysis, preference) = self
+      .inner
+      .get()?
+      .merge_analysis_for_ref(&*our_ref.inner.get()?, commits.as_slice())?;
     Ok(MergeAnalysisResult {
       analysis: analysis.into(),
       preference: preference.into(),

@@ -1,5 +1,6 @@
 use crate::abort::{AbortSignal, AsyncTask};
 use crate::error::PullConflictCode;
+use crate::handle::Parked;
 use crate::merge::MergeOptions;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
@@ -87,7 +88,7 @@ pub struct PullResult {
 }
 
 pub struct PullTask {
-  repo: Reference<Repository>,
+  repo: Parked<git2::Repository>,
   location: RepositoryLocation,
   options: Option<PullOptions>,
   /// Problems that only the handle `pull()` was called on can show. `compute` opens its own.
@@ -95,15 +96,11 @@ pub struct PullTask {
   started: bool,
 }
 
-// `compute` never touches the JS-side `repo` handle; it is
-// touched only in `resolve` / `reject`, which run on the JS thread.
-unsafe impl Send for PullTask {}
-
 impl PullTask {
-  fn reload_index(&self) -> Result<()> {
-    let mut index = self.repo.inner.index().map_err(git)?;
-    index.read(false).map_err(git)?;
-    Ok(())
+  fn reload_index(&self, env: Env) -> Result<()> {
+    let _index = self.repo.change_index(env)?;
+    let reload = |repo: &mut git2::Repository| repo.index()?.read(false);
+    self.repo.with_mut(env, reload)?.map_err(git)
   }
 }
 
@@ -119,8 +116,8 @@ impl Task for PullTask {
     pull(&repo, self.options.take())
   }
 
-  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    self.reload_index()?;
+  fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    self.reload_index(env)?;
     Ok(output)
   }
 
@@ -128,7 +125,7 @@ impl Task for PullTask {
     if !self.started {
       return Err(crate::error::reject(env, err));
     }
-    if let Err(reload) = self.reload_index() {
+    if let Err(reload) = self.reload_index(env) {
       err.reason = format!("{}; the index could not be re-read: {}", err.reason, reload.reason);
     }
     Err(crate::error::reject(env, err))
@@ -136,16 +133,19 @@ impl Task for PullTask {
 }
 
 impl Repository {
-  fn ensure_reopenable(&self) -> Result<()> {
-    if self.inner.is_bare() {
-      return Err(pull_error("cannot pull into a bare repository".to_string()));
+  /// Checks what only this handle can show. `compute` opens its own.
+  fn check_handle(&self) -> crate::Result<Result<()>> {
+    let repo = self.inner.get()?;
+    if repo.is_bare() {
+      return Ok(Err(pull_error("cannot pull into a bare repository".to_string())));
     }
     if self.from_env {
-      return Err(pull_error(
+      return Ok(Err(pull_error(
         "a repository opened with `fromEnv` is not supported; open it without `fromEnv` to pull".to_string(),
-      ));
+      )));
     }
-    Ok(())
+    let _index = self.inner.change_index()?;
+    Ok(ensure_index_saved(&repo))
   }
 }
 
@@ -229,22 +229,17 @@ impl Repository {
   ///   rebase.abort();
   /// }
   /// ```
-  pub fn pull(
-    &self,
-    this: Reference<Repository>,
-    options: Option<PullOptions>,
-    signal: Option<AbortSignal>,
-  ) -> Result<AsyncTask<PullTask>> {
-    Ok(AsyncTask::with_optional_signal(
-      PullTask {
-        location: RepositoryLocation::of(&self.inner, self.from_env),
-        precheck: self.ensure_reopenable().and_then(|()| ensure_index_saved(&self.inner)),
+  pub fn pull(&self, options: Option<PullOptions>, signal: Option<AbortSignal>) -> AsyncTask<PullTask> {
+    let task = RepositoryLocation::of(&self.inner, self.from_env).and_then(|location| {
+      Ok(PullTask {
+        precheck: self.check_handle()?,
         started: false,
-        repo: this,
+        repo: self.inner.park()?,
+        location,
         options,
-      },
-      signal,
-    ))
+      })
+    });
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 }
 

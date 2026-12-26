@@ -1,34 +1,8 @@
 use crate::commit::Commit;
+use crate::handle::{find, Shared};
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
-use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::ops::{Deref, DerefMut};
-
-pub(crate) enum MailmapInner {
-  Repo(SharedReference<Repository, git2::Mailmap>),
-  Owned(git2::Mailmap),
-}
-
-impl Deref for MailmapInner {
-  type Target = git2::Mailmap;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Repo(repo) => repo.deref(),
-      Self::Owned(mailmap) => mailmap,
-    }
-  }
-}
-
-impl DerefMut for MailmapInner {
-  fn deref_mut(&mut self) -> &mut Self::Target {
-    match self {
-      Self::Repo(repo) => repo.deref_mut(),
-      Self::Owned(mailmap) => mailmap,
-    }
-  }
-}
 
 #[napi(object)]
 pub struct AddMailmapEntryData {
@@ -41,7 +15,7 @@ pub struct AddMailmapEntryData {
 /// A wrapper around git2::Mailmap providing Node.js bindings
 #[napi]
 pub struct Mailmap {
-  pub(crate) inner: MailmapInner,
+  pub(crate) inner: Shared<git2::Mailmap>,
 }
 
 #[napi]
@@ -71,8 +45,8 @@ impl Mailmap {
   /// }
   /// ```
   #[napi(catch_unwind)]
-  pub fn add_entry(&mut self, entry: AddMailmapEntryData) -> crate::Result<()> {
-    self.inner.add_entry(
+  pub fn add_entry(&self, entry: AddMailmapEntryData) -> crate::Result<()> {
+    self.inner.get_mut()?.add_entry(
       entry.real_name.as_deref(),
       entry.real_email.as_deref(),
       entry.replace_name.as_deref(),
@@ -101,10 +75,7 @@ impl Mailmap {
   pub fn resolve_signature(&self, signature: SignaturePayload) -> crate::Result<Signature> {
     let git_signature = git2::Signature::try_from(signature)?;
 
-    let resolved = match &self.inner {
-      MailmapInner::Repo(repo) => repo.resolve_signature(&git_signature)?,
-      MailmapInner::Owned(owned) => owned.resolve_signature(&git_signature)?,
-    };
+    let resolved = self.inner.get()?.resolve_signature(&git_signature)?;
 
     Signature::try_from(resolved)
   }
@@ -128,7 +99,7 @@ impl Commit {
   /// @returns Author signature of this commit with mapping applied
   /// @throws An error if the operation failed.
   pub fn author_with_mailmap(&self, mailmap: &Mailmap) -> crate::Result<Signature> {
-    let git_signature = self.inner.author_with_mailmap(&mailmap.inner)?;
+    let git_signature = self.inner.get()?.author_with_mailmap(&*mailmap.inner.get()?)?;
     let signature = Signature::try_from(git_signature)?;
     Ok(signature)
   }
@@ -149,7 +120,7 @@ impl Commit {
   /// @returns Committer signature of this commit with mapping applied
   /// @throws An error if the operation failed.
   pub fn committer_with_mailmap(&self, mailmap: &Mailmap) -> crate::Result<Signature> {
-    let git_signature = self.inner.committer_with_mailmap(&mailmap.inner)?;
+    let git_signature = self.inner.get()?.committer_with_mailmap(&*mailmap.inner.get()?)?;
     let signature = Signature::try_from(git_signature)?;
     Ok(signature)
   }
@@ -170,16 +141,9 @@ impl Repository {
   ///
   /// @returns The mailmap object if it exists, null otherwise
   #[napi(catch_unwind)]
-  pub fn mailmap(&self, this: Reference<Repository>, env: Env) -> Option<Mailmap> {
-    let inner = this
-      .share_with(env, |repo| {
-        repo.inner.mailmap().map_err(|e| crate::Error::from(e).into())
-      })
-      .ok()?;
-
-    Some(Mailmap {
-      inner: MailmapInner::Repo(inner),
-    })
+  pub fn mailmap(&self) -> crate::Result<Option<Mailmap>> {
+    let mailmap = self.inner.derive(|repo| repo.mailmap()).map(|inner| Mailmap { inner });
+    find(mailmap)
   }
 }
 
@@ -205,7 +169,7 @@ impl Repository {
 pub fn create_mailmap_from_buffer(content: String) -> crate::Result<Mailmap> {
   match git2::Mailmap::from_buffer(&content) {
     Ok(mailmap) => Ok(Mailmap {
-      inner: MailmapInner::Owned(mailmap),
+      inner: Shared::standalone(mailmap),
     }),
     Err(e) => Err(e.into()),
   }

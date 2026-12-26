@@ -315,6 +315,7 @@ impl Repository {
   /// @returns New worktree instance.
   /// @throws Throws error if adding the worktree fails (e.g., path already exists, invalid reference name, or filesystem errors).
   pub fn worktree(&self, name: String, path: String, options: Option<WorktreeAddOptions>) -> crate::Result<Worktree> {
+    let repo = self.inner.get()?;
     let mut git2_opts = git2::WorktreeAddOptions::new();
     // add non reference options
     if let Some(ref _options) = options {
@@ -330,15 +331,15 @@ impl Repository {
     let git2_reference = options
       .as_ref()
       .and_then(|opts| opts.ref_name.as_ref())
-      .map(|ref_name| self.inner.find_reference(ref_name))
+      .map(|ref_name| repo.find_reference(ref_name))
       .transpose()?;
     git2_opts.reference(git2_reference.as_ref());
 
     // add worktree
-    let git2_worktree = self.inner.worktree(&name, Path::new(&path), Some(&git2_opts))?;
+    let git2_worktree = repo.worktree(&name, Path::new(&path), Some(&git2_opts))?;
     Ok(Worktree {
       inner: WorktreeInner::Owned(git2_worktree),
-      gitdir: worktree_gitdir(&self.inner, &name),
+      gitdir: worktree_gitdir(&repo, &name),
     })
   }
 
@@ -357,7 +358,7 @@ impl Repository {
   /// @returns Array of worktree names.
   /// @throws Throws error if listing worktrees fails (e.g., filesystem errors or repository corruption).
   pub fn worktrees(&self) -> crate::Result<Vec<String>> {
-    let git2_worktrees = self.inner.worktrees()?;
+    let git2_worktrees = self.inner.get()?.worktrees()?;
     let worktree_names: Vec<String> = git2_worktrees
       .iter()
       .filter_map(|name| name.map(ToString::to_string))
@@ -377,8 +378,8 @@ impl Repository {
   /// ```
   ///
   /// @returns Returns `true` if repository is a worktree.
-  pub fn is_worktree(&self) -> bool {
-    self.inner.is_worktree()
+  pub fn is_worktree(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_worktree())
   }
 
   #[napi(catch_unwind)]
@@ -400,10 +401,11 @@ impl Repository {
     // The lookup does not set a message when the administrative files of a worktree are incomplete,
     // and libgit2 would report the last one it set. Reading that one clears it.
     git2::Error::last_error(0);
-    match self.inner.find_worktree(&name) {
+    let repo = self.inner.get()?;
+    match repo.find_worktree(&name) {
       Ok(git2_worktree) => Ok(Some(Worktree {
         inner: WorktreeInner::Owned(git2_worktree),
-        gitdir: worktree_gitdir(&self.inner, &name),
+        gitdir: worktree_gitdir(&repo, &name),
       })),
       Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
       Err(e) if e.class() == git2::ErrorClass::None && !name.contains('\0') => Err(
@@ -447,9 +449,10 @@ impl Repository {
 /// const worktree = openWorktreeFromRepository(repo);
 /// ```
 pub fn open_worktree_from_repository(repo: &Repository) -> crate::Result<Worktree> {
-  let worktree = git2::Worktree::open_from_repository(&repo.inner)?;
+  let repo = repo.inner.get()?;
+  let worktree = git2::Worktree::open_from_repository(&repo)?;
   Ok(Worktree {
     inner: WorktreeInner::Owned(worktree),
-    gitdir: repo.inner.path().to_path_buf(),
+    gitdir: repo.path().to_path_buf(),
   })
 }

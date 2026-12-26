@@ -1,4 +1,5 @@
-use crate::iterable::catch_next;
+use crate::handle::{find, Shared};
+use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::util::path_to_string;
 use napi::bindgen_prelude::*;
@@ -82,7 +83,7 @@ impl TryFrom<&git2::ConfigEntry<'_>> for ConfigEntry {
 #[napi(iterator)]
 /// An iterator over the `ConfigEntry` values of a config.
 pub struct ConfigEntries {
-  pub(crate) inner: SharedReference<Config, git2::ConfigEntries<'static>>,
+  pub(crate) inner: Shared<git2::ConfigEntries<'static>>,
 }
 
 #[napi]
@@ -92,13 +93,13 @@ impl<'env> ScopedGenerator<'env> for ConfigEntries {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || {
-      self
-        .inner
-        .next()
-        .and_then(|x| x.ok())
-        .map(ConfigEntry::try_from)
-        .and_then(|x| x.ok())
+    next_or_throw(env, || {
+      self.inner.get_mut().map(|mut x| {
+        x.next()
+          .and_then(|x| x.ok())
+          .map(ConfigEntry::try_from)
+          .and_then(|x| x.ok())
+      })
     })
   }
 }
@@ -117,9 +118,7 @@ impl<'env> ScopedGenerator<'env> for ConfigEntries {
 /// values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1). Use `getString` to read such a
 /// value exactly and `setString` to write it.
 pub struct Config {
-  pub(crate) inner: git2::Config,
-  /// The repository `inner` points back to without owning it, or `None` if there is none.
-  pub(crate) _repo: Option<Reference<Repository>>,
+  pub(crate) inner: Shared<git2::Config>,
 }
 
 #[napi]
@@ -137,8 +136,8 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  pub fn remove(&mut self, name: String) -> crate::Result<()> {
-    self.inner.remove(&name)?;
+  pub fn remove(&self, name: String) -> crate::Result<()> {
+    self.inner.get_mut()?.remove(&name)?;
     Ok(())
   }
 
@@ -156,8 +155,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @param {string} regexp - The regular expression is applied case-sensitively on the value.
-  pub fn remove_multivar(&mut self, name: String, regexp: String) -> crate::Result<()> {
-    self.inner.remove_multivar(&name, &regexp)?;
+  pub fn remove_multivar(&self, name: String, regexp: String) -> crate::Result<()> {
+    self.inner.get_mut()?.remove_multivar(&name, &regexp)?;
     Ok(())
   }
 
@@ -179,7 +178,7 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @returns The value of a boolean config variable.
   pub fn get_bool(&self, name: String) -> crate::Result<bool> {
-    let value = self.inner.get_bool(&name)?;
+    let value = self.inner.get()?.get_bool(&name)?;
     Ok(value)
   }
 
@@ -200,8 +199,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @returns The value of a boolean config variable.
-  pub fn find_bool(&self, name: String) -> Option<bool> {
-    self.get_bool(name).ok()
+  pub fn find_bool(&self, name: String) -> crate::Result<Option<bool>> {
+    find(self.get_bool(name))
   }
 
   #[napi(catch_unwind)]
@@ -222,7 +221,7 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @returns The value of an integer config variable.
   pub fn get_i32(&self, name: String) -> crate::Result<i32> {
-    let value = self.inner.get_i32(&name)?;
+    let value = self.inner.get()?.get_i32(&name)?;
     Ok(value)
   }
 
@@ -243,8 +242,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @returns The value of an integer config variable.
-  pub fn find_i32(&self, name: String) -> Option<i32> {
-    self.get_i32(name).ok()
+  pub fn find_i32(&self, name: String) -> crate::Result<Option<i32>> {
+    find(self.get_i32(name))
   }
 
   #[napi(catch_unwind)]
@@ -266,7 +265,7 @@ impl Config {
   /// @returns The value of an integer config variable. Rounded when beyond
   /// `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
   pub fn get_i64(&self, name: String) -> crate::Result<i64> {
-    let value = self.inner.get_i64(&name)?;
+    let value = self.inner.get()?.get_i64(&name)?;
     Ok(value)
   }
 
@@ -288,8 +287,8 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @returns The value of an integer config variable. Rounded when beyond
   /// `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
-  pub fn find_i64(&self, name: String) -> Option<i64> {
-    self.get_i64(name).ok()
+  pub fn find_i64(&self, name: String) -> crate::Result<Option<i64>> {
+    find(self.get_i64(name))
   }
 
   #[napi(catch_unwind)]
@@ -305,9 +304,9 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @returns The value of a string config variable as a byte slice.
-  pub fn get_bytes(&mut self, name: String) -> crate::Result<Uint8Array> {
+  pub fn get_bytes(&self, name: String) -> crate::Result<Uint8Array> {
     // `get_bytes` can only be called on a snapshot.
-    let snapshot = self.inner.snapshot()?;
+    let snapshot = self.inner.get_mut()?.snapshot()?;
     let value = snapshot.get_bytes(&name)?;
     Ok(value.to_vec().into())
   }
@@ -325,8 +324,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @returns The value of a string config variable as a byte slice.
-  pub fn find_bytes(&mut self, name: String) -> Option<Uint8Array> {
-    self.get_bytes(name).ok()
+  pub fn find_bytes(&self, name: String) -> crate::Result<Option<Uint8Array>> {
+    find(self.get_bytes(name))
   }
 
   #[napi(catch_unwind)]
@@ -348,7 +347,7 @@ impl Config {
   /// @returns The value of a string config variable.
   /// @throws An error will be returned if the config value is not valid utf-8.
   pub fn get_string(&self, name: String) -> crate::Result<String> {
-    let value = self.inner.get_string(&name)?;
+    let value = self.inner.get()?.get_string(&name)?;
     Ok(value)
   }
 
@@ -369,8 +368,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @returns The value of a string config variable.
-  pub fn find_string(&self, name: String) -> Option<String> {
-    self.get_string(name).ok()
+  pub fn find_string(&self, name: String) -> crate::Result<Option<String>> {
+    find(self.get_string(name))
   }
 
   #[napi(catch_unwind)]
@@ -397,7 +396,7 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @returns The value of a path config variable.
   pub fn get_path(&self, name: String) -> crate::Result<String> {
-    let value = self.inner.get_path(&name)?;
+    let value = self.inner.get()?.get_path(&name)?;
     Ok(path_to_string(&value))
   }
 
@@ -415,7 +414,8 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @returns `ConfigEntry` object representing a certain entry owned by a `Config` instance.
   pub fn get_entry(&self, name: String) -> crate::Result<ConfigEntry> {
-    let value = self.inner.get_entry(&name)?;
+    let config = self.inner.get()?;
+    let value = config.get_entry(&name)?;
     let entry = ConfigEntry::try_from(&value)?;
     Ok(entry)
   }
@@ -433,8 +433,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @returns `ConfigEntry` object representing a certain entry owned by a `Config` instance.
-  pub fn find_entry(&self, name: String) -> Option<ConfigEntry> {
-    self.get_entry(name).ok()
+  pub fn find_entry(&self, name: String) -> crate::Result<Option<ConfigEntry>> {
+    find(self.get_entry(name))
   }
 
   #[napi(catch_unwind)]
@@ -465,14 +465,8 @@ impl Config {
   ///   console.log(entry.name, entry.value);
   /// }
   /// ```
-  pub fn entries(&self, env: Env, this: Reference<Config>, glob: Option<String>) -> crate::Result<ConfigEntries> {
-    let inner = this.share_with(env, |config| {
-      config
-        .inner
-        .entries(glob.as_deref())
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn entries(&self, glob: Option<String>) -> crate::Result<ConfigEntries> {
+    let inner = self.inner.derive(|config| config.entries(glob.as_deref()))?;
     Ok(ConfigEntries { inner })
   }
 
@@ -493,20 +487,8 @@ impl Config {
   /// The regular expression is applied case-sensitively on the value.
   ///
   /// @returns An iterator over the `ConfigEntry` values of a config.
-  pub fn multivar(
-    &self,
-    env: Env,
-    this: Reference<Config>,
-    name: String,
-    regexp: Option<String>,
-  ) -> crate::Result<ConfigEntries> {
-    let inner = this.share_with(env, |config| {
-      config
-        .inner
-        .multivar(&name, regexp.as_deref())
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
+  pub fn multivar(&self, name: String, regexp: Option<String>) -> crate::Result<ConfigEntries> {
+    let inner = self.inner.derive(|config| config.multivar(&name, regexp.as_deref()))?;
     Ok(ConfigEntries { inner })
   }
 
@@ -524,8 +506,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @param {boolean} value - The value of config entry.
-  pub fn set_bool(&mut self, name: String, value: bool) -> crate::Result<()> {
-    self.inner.set_bool(&name, value)?;
+  pub fn set_bool(&self, name: String, value: bool) -> crate::Result<()> {
+    self.inner.get_mut()?.set_bool(&name, value)?;
     Ok(())
   }
 
@@ -544,8 +526,8 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @param {number} value - The value of config entry. A fraction is dropped. Values
   /// outside the 32-bit range wrap around without an error; use `setI64` for them.
-  pub fn set_i32(&mut self, name: String, value: i32) -> crate::Result<()> {
-    self.inner.set_i32(&name, value)?;
+  pub fn set_i32(&self, name: String, value: i32) -> crate::Result<()> {
+    self.inner.get_mut()?.set_i32(&name, value)?;
     Ok(())
   }
 
@@ -565,8 +547,8 @@ impl Config {
   /// @param {number} value - The value of config entry. A fraction is dropped, and `NaN`
   /// and `Infinity` are stored as 0. Use `setString` for integers beyond
   /// `Number.MAX_SAFE_INTEGER`.
-  pub fn set_i64(&mut self, name: String, value: i64) -> crate::Result<()> {
-    self.inner.set_i64(&name, value)?;
+  pub fn set_i64(&self, name: String, value: i64) -> crate::Result<()> {
+    self.inner.get_mut()?.set_i64(&name, value)?;
     Ok(())
   }
 
@@ -585,8 +567,8 @@ impl Config {
   /// @param {string} name - The name of config entry.
   /// @param {string} regexp - The regular expression is applied case-sensitively on the value.
   /// @param {string} value - The value of config entry.
-  pub fn set_multivar(&mut self, name: String, regexp: String, value: String) -> crate::Result<()> {
-    self.inner.set_multivar(&name, &regexp, &value)?;
+  pub fn set_multivar(&self, name: String, regexp: String, value: String) -> crate::Result<()> {
+    self.inner.get_mut()?.set_multivar(&name, &regexp, &value)?;
     Ok(())
   }
 
@@ -604,8 +586,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @param {string} value - The value of config entry.
-  pub fn set_string(&mut self, name: String, value: String) -> crate::Result<()> {
-    self.inner.set_str(&name, &value)?;
+  pub fn set_string(&self, name: String, value: String) -> crate::Result<()> {
+    self.inner.get_mut()?.set_str(&name, &value)?;
     Ok(())
   }
 }
@@ -623,7 +605,9 @@ impl Config {
 /// @returns Config instance representing a git configuration key/value store.
 pub fn open_config(path: String) -> crate::Result<Config> {
   let inner = git2::Config::open(Path::new(&path))?;
-  Ok(Config { inner, _repo: None })
+  Ok(Config {
+    inner: Shared::standalone(inner),
+  })
 }
 
 #[napi(catch_unwind)]
@@ -642,7 +626,9 @@ pub fn open_config(path: String) -> crate::Result<Config> {
 /// @returns Config instance representing a git configuration key/value store.
 pub fn open_default_config() -> crate::Result<Config> {
   let inner = git2::Config::open_default()?;
-  Ok(Config { inner, _repo: None })
+  Ok(Config {
+    inner: Shared::standalone(inner),
+  })
 }
 
 #[napi(catch_unwind)]
@@ -769,11 +755,9 @@ impl Repository {
   /// @returns If a configuration file has not been set, the default config set for the
   /// repository will be returned, including global and system configurations
   /// (if they are available).
-  pub fn config(&self, this: Reference<Repository>) -> crate::Result<Config> {
-    let inner = self.inner.config()?;
+  pub fn config(&self) -> crate::Result<Config> {
     Ok(Config {
-      inner,
-      _repo: Some(this),
+      inner: self.inner.derive(|repo| repo.config())?,
     })
   }
 }

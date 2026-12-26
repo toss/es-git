@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -179,5 +180,56 @@ describe('index', () => {
       const tree = target.getTree(merged.writeTreeTo(target));
       expect([...tree.iter()].map(entry => entry.name())).toEqual(['A', 'B']);
     }
+  });
+
+  describe('while a method runs its callback', () => {
+    const uses: Record<string, (repo: Repository, index: Index) => unknown> = {
+      'a read': (_, index) => [...index].length + index.count() + (index.getByPath('first')?.fileSize ?? 0),
+      'a change': (_, index) => index.removePath('second'),
+      'a change through another object': repo => repo.index().removePath('second'),
+      'a forced read from disk': (_, index) => index.read(true),
+      'the same method': (_, index) => index.addAll(['*']),
+      'the status': repo => repo.statuses().len(),
+      'a checkout': repo => repo.checkoutIndex(null, { updateOnly: true }),
+    };
+    const methods = ['addAll', 'updateAll', 'removeAll'] as const;
+
+    it.each(
+      methods.flatMap(method => Object.keys(uses).map(use => [method, use] as const))
+    )('`%s()` allows %s', async (method, use) => {
+      const dir = await useFixture('commits');
+      const repo = await openRepository(dir);
+      const index = repo.index();
+      const paths = [...index].map(entry => entry.path);
+      for (const file of paths) {
+        await fs.writeFile(path.join(dir, file), 'changed');
+      }
+      const seen: string[] = [];
+
+      index[method](['*'], {
+        onMatch: match => {
+          if (seen.push(match.path) === 1) {
+            uses[use]!(repo, index);
+          }
+        },
+      });
+
+      expect(paths.length).toBeGreaterThan(1);
+      expect(seen[0]).toBe(paths[0]);
+      const changedBlob = createHash('sha1').update('blob 7\0changed').digest('hex');
+      expect(index.getByPath('first')?.id).toBe(method === 'removeAll' ? undefined : changedBlob);
+    });
+
+    it('allows the status of a file during `addAll()`', async () => {
+      const dir = await useFixture('commits');
+      const repo = await openRepository(dir);
+      await fs.writeFile(path.join(dir, 'new'), 'new');
+      const onMatch = vi.fn(({ path }) => (repo.getStatusFile(path).wtNew ? 0 : 1));
+
+      repo.index().addAll(['*'], { onMatch });
+
+      expect(onMatch).toHaveReturnedWith(0);
+      expect(repo.index().getByPath('new')).not.toBeNull();
+    });
   });
 });

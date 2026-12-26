@@ -28,7 +28,7 @@ impl Repository {
   /// repo.addIgnoreRule("node_modules/");
   /// ```
   pub fn add_ignore_rule(&self, rules: String) -> crate::Result<()> {
-    self.inner.add_ignore_rule(&rules)?;
+    self.inner.get()?.add_ignore_rule(&rules)?;
     Ok(())
   }
 
@@ -57,7 +57,7 @@ impl Repository {
   /// repo.clearIgnoreRules();
   /// ```
   pub fn clear_ignore_rules(&self) -> crate::Result<()> {
-    self.inner.clear_ignore_rules()?;
+    self.inner.get()?.clear_ignore_rules()?;
     Ok(())
   }
 
@@ -87,6 +87,6 @@ impl Repository {
   /// console.log(`Path is ${isIgnored ? "ignored" : "not ignored"}`);
   /// ```
   pub fn is_path_ignored(&self, path: String) -> crate::Result<bool> {
-    Ok(self.inner.is_path_ignored(Path::new(&path))?)
+    Ok(self.inner.get()?.is_path_ignored(Path::new(&path))?)
   }
 }

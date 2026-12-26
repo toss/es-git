@@ -1,4 +1,5 @@
-use crate::iterable::{catch_next, throw_from_generator};
+use crate::handle::Shared;
+use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
@@ -17,14 +18,14 @@ pub enum RevwalkSort {
 /// A revwalk allows traversal of the commit graph defined by including one or
 /// more leaves and excluding one or more roots.
 pub struct Revwalk {
-  pub(crate) inner: SharedReference<Repository, git2::Revwalk<'static>>,
+  pub(crate) inner: Shared<git2::Revwalk<'static>>,
 }
 
 #[napi]
 impl Revwalk {
   #[napi(js_name = "next", catch_unwind)]
-  pub fn get_next(&mut self) -> crate::Result<Option<String>> {
-    match self.inner.next() {
+  pub fn get_next(&self) -> crate::Result<Option<String>> {
+    match self.inner.get_mut()?.next() {
       Some(x) => {
         let item = x?;
         Ok(Some(item.to_string()))
@@ -59,8 +60,13 @@ impl Revwalk {
   ///   console.log(oid);
   /// }
   /// ```
-  pub fn iter(&self, this: Reference<Revwalk>) -> RevwalkIter {
-    RevwalkIter { revwalk: this }
+  pub fn iter(&self) -> crate::Result<RevwalkIter> {
+    self.inner.get()?;
+    Ok(RevwalkIter {
+      revwalk: Revwalk {
+        inner: self.inner.clone(),
+      },
+    })
   }
 
   #[napi(catch_unwind)]
@@ -76,8 +82,13 @@ impl Revwalk {
   ///   reset(): this;
   /// }
   /// ```
-  pub fn reset(&mut self) -> Result<&Self> {
-    self.inner.reset().map_err(crate::Error::from).map_err(Error::from)?;
+  pub fn reset(&self) -> Result<&Self> {
+    self
+      .inner
+      .get_mut()?
+      .reset()
+      .map_err(crate::Error::from)
+      .map_err(Error::from)?;
     Ok(self)
   }
 
@@ -113,9 +124,10 @@ impl Revwalk {
   /// const revwalk = repo.revwalk();
   /// revwalk.setSorting(RevwalkSort.Time | RevwalkSort.Reverse);
   /// ```
-  pub fn set_sorting(&mut self, sort: u32) -> Result<&Self> {
+  pub fn set_sorting(&self, sort: u32) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .set_sorting(git2::Sort::from_bits_truncate(sort))
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -134,9 +146,10 @@ impl Revwalk {
   ///   simplifyFirstParent(): this;
   /// }
   /// ```
-  pub fn simplify_first_parent(&mut self) -> Result<&Self> {
+  pub fn simplify_first_parent(&self) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .simplify_first_parent()
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -161,11 +174,16 @@ impl Revwalk {
   /// ```
   ///
   /// @param {string} oid - OID which belong to a commitish on the walked repository.
-  pub fn push(&mut self, oid: String) -> Result<&Self> {
+  pub fn push(&self, oid: String) -> Result<&Self> {
     let oid = git2::Oid::from_str(&oid)
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
-    self.inner.push(oid).map_err(crate::Error::from).map_err(Error::from)?;
+    self
+      .inner
+      .get_mut()?
+      .push(oid)
+      .map_err(crate::Error::from)
+      .map_err(Error::from)?;
     Ok(self)
   }
 
@@ -179,9 +197,10 @@ impl Revwalk {
   ///   pushHead(): this;
   /// }
   /// ```
-  pub fn push_head(&mut self) -> Result<&Self> {
+  pub fn push_head(&self) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .push_head()
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -206,9 +225,10 @@ impl Revwalk {
   /// *` if the glob lacks '?', ' \ *' or '['.
   /// Any references matching this glob which do not point to a commitish
   /// will be ignored.
-  pub fn push_glob(&mut self, glob: String) -> Result<&Self> {
+  pub fn push_glob(&self, glob: String) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .push_glob(&glob)
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -229,9 +249,10 @@ impl Revwalk {
   /// @param {string} range - The range should be of the form `<commit>..<commit>` where each
   /// `<commit>` is in the form accepted by `revparseSingle`. The left-hand
   /// commit will be hidden and the right-hand commit pushed.
-  pub fn push_range(&mut self, range: String) -> Result<&Self> {
+  pub fn push_range(&self, range: String) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .push_range(&range)
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -250,9 +271,10 @@ impl Revwalk {
   /// ```
   ///
   /// @param {string} reference - The reference must point to a commitish.
-  pub fn push_ref(&mut self, reference: String) -> Result<&Self> {
+  pub fn push_ref(&self, reference: String) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .push_ref(&reference)
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -271,11 +293,16 @@ impl Revwalk {
   /// ```
   ///
   /// @param {string} oid - Marked commit OID as not of interest of this revwalk.
-  pub fn hide(&mut self, oid: String) -> Result<&Self> {
+  pub fn hide(&self, oid: String) -> Result<&Self> {
     let oid = git2::Oid::from_str(&oid)
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
-    self.inner.hide(oid).map_err(crate::Error::from).map_err(Error::from)?;
+    self
+      .inner
+      .get_mut()?
+      .hide(oid)
+      .map_err(crate::Error::from)
+      .map_err(Error::from)?;
     Ok(self)
   }
 
@@ -289,9 +316,10 @@ impl Revwalk {
   ///   hideHead(): this;
   /// }
   /// ```
-  pub fn hide_head(&mut self) -> Result<&Self> {
+  pub fn hide_head(&self) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .hide_head()
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -316,9 +344,10 @@ impl Revwalk {
   /// *` if the glob lacks '?', ' \ *' or '['.
   /// Any references matching this glob which do not point to a commitish
   /// will be ignored.
-  pub fn hide_glob(&mut self, glob: String) -> Result<&Self> {
+  pub fn hide_glob(&self, glob: String) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .hide_glob(&glob)
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -337,9 +366,10 @@ impl Revwalk {
   /// ```
   ///
   /// @param {string} reference - The reference must point to a commitish.
-  pub fn hide_ref(&mut self, reference: String) -> Result<&Self> {
+  pub fn hide_ref(&self, reference: String) -> Result<&Self> {
     self
       .inner
+      .get_mut()?
       .hide_ref(&reference)
       .map_err(crate::Error::from)
       .map_err(Error::from)?;
@@ -349,7 +379,7 @@ impl Revwalk {
 
 #[napi(iterator)]
 pub struct RevwalkIter {
-  revwalk: Reference<Revwalk>,
+  revwalk: Revwalk,
 }
 
 #[napi]
@@ -359,10 +389,7 @@ impl<'env> ScopedGenerator<'env> for RevwalkIter {
   type Return = ();
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
-    catch_next(env, || match self.revwalk.get_next() {
-      Ok(oid) => oid,
-      Err(err) => throw_from_generator(env, err),
-    })
+    next_or_throw(env, || self.revwalk.get_next())
   }
 }
 
@@ -380,10 +407,8 @@ impl Repository {
   /// ```
   ///
   /// @returns Revwalk to traverse the commit graph in this repository.
-  pub fn revwalk(&self, this: Reference<Repository>, env: Env) -> crate::Result<Revwalk> {
-    let inner = this.share_with(env, |repo| {
-      repo.inner.revwalk().map_err(crate::Error::from).map_err(|e| e.into())
-    })?;
+  pub fn revwalk(&self) -> crate::Result<Revwalk> {
+    let inner = self.inner.derive(|repo| repo.revwalk())?;
     Ok(Revwalk { inner })
   }
 }

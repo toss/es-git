@@ -1,27 +1,12 @@
-use crate::object::GitObject;
+use crate::handle::Shared;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::ops::Deref;
-
-pub(crate) enum BlobInner {
-  GitObject(SharedReference<GitObject, git2::Blob<'static>>),
-}
-
-impl Deref for BlobInner {
-  type Target = git2::Blob<'static>;
-
-  fn deref(&self) -> &git2::Blob<'static> {
-    match self {
-      BlobInner::GitObject(inner) => inner.deref(),
-    }
-  }
-}
 
 /// A class to represent a git [blob][1].
 /// [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
 #[napi]
 pub struct Blob {
-  pub(crate) inner: BlobInner,
+  pub(crate) inner: Shared<git2::Blob<'static>>,
 }
 
 #[napi]
@@ -39,8 +24,8 @@ impl Blob {
   /// ```
   ///
   /// @returns ID(SHA1) of a repository blob.
-  pub fn id(&self) -> String {
-    self.inner.id().to_string()
+  pub fn id(&self) -> crate::Result<String> {
+    Ok(self.inner.get()?.id().to_string())
   }
 
   #[napi(catch_unwind)]
@@ -56,8 +41,8 @@ impl Blob {
   /// ```
   ///
   /// @returns `true` if blob content is binary.
-  pub fn is_binary(&self) -> bool {
-    self.inner.is_binary()
+  pub fn is_binary(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_binary())
   }
 
   #[napi(catch_unwind)]
@@ -73,8 +58,8 @@ impl Blob {
   /// ```
   ///
   /// @returns Content of this blob.
-  pub fn content(&self) -> Uint8Array {
-    self.inner.content().to_vec().into()
+  pub fn content(&self) -> crate::Result<Uint8Array> {
+    Ok(self.inner.get()?.content().to_vec().into())
   }
 
   #[napi(catch_unwind)]
@@ -90,7 +75,7 @@ impl Blob {
   /// ```
   ///
   /// @returns Size in bytes of the contents of this blob.
-  pub fn size(&self) -> f64 {
-    self.inner.size() as f64
+  pub fn size(&self) -> crate::Result<f64> {
+    Ok(self.inner.get()?.size() as f64)
   }
 }

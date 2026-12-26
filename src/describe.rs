@@ -1,32 +1,15 @@
+use crate::handle::Shared;
 use crate::object::GitObject;
 use crate::repository::Repository;
 use crate::util::reject_nul;
-use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::ops::Deref;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-
-pub(crate) enum DescribeInner {
-  Repo(SharedReference<Repository, git2::Describe<'static>>),
-  Object(SharedReference<GitObject, git2::Describe<'static>>),
-}
-
-impl Deref for DescribeInner {
-  type Target = git2::Describe<'static>;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Repo(repo) => repo.deref(),
-      Self::Object(obj) => obj.deref(),
-    }
-  }
-}
 
 #[napi]
 /// The result of a `describe` operation on either an `Describe` or a
 /// `Repository`.
 pub struct Describe {
-  pub(crate) inner: DescribeInner,
+  pub(crate) inner: Shared<git2::Describe<'static>>,
 }
 
 #[napi(object)]
@@ -80,8 +63,9 @@ impl Describe {
   /// @throws Throws error if the name of the described tag or branch is not valid utf8.
   pub fn format(&self, options: Option<DescribeFormatOptions>) -> crate::Result<String> {
     let opts = options.map(git2::DescribeFormatOptions::try_from).transpose()?;
+    let inner = self.inner.get()?;
     // `git2::Describe::format` panics on a name that is not valid utf8.
-    let formatted = catch_unwind(AssertUnwindSafe(|| self.inner.format(opts.as_ref())))
+    let formatted = catch_unwind(AssertUnwindSafe(|| inner.format(opts.as_ref())))
       .map_err(|_| napi::Error::from_reason("the described name is not valid utf8"))?;
     Ok(formatted?)
   }
@@ -154,26 +138,13 @@ impl Repository {
   ///
   /// @param {DescribeOptions} [options] - Options for describe operation.
   /// @returns Instance of describe.
-  pub fn describe(
-    &self,
-    this: Reference<Repository>,
-    env: Env,
-    options: Option<DescribeOptions>,
-  ) -> crate::Result<Describe> {
+  pub fn describe(&self, options: Option<DescribeOptions>) -> crate::Result<Describe> {
     let opts = options
       .map(git2::DescribeOptions::try_from)
       .transpose()?
       .unwrap_or_default();
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .describe(&opts)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
-    Ok(Describe {
-      inner: DescribeInner::Repo(inner),
-    })
+    let inner = self.inner.derive(|repo| repo.describe(&opts))?;
+    Ok(Describe { inner })
   }
 }
 
@@ -194,25 +165,12 @@ impl GitObject {
   ///
   /// @param {DescribeOptions} [options] - Options for describe operation.
   /// @returns Instance of describe.
-  pub fn describe(
-    &self,
-    this: Reference<GitObject>,
-    env: Env,
-    options: Option<DescribeOptions>,
-  ) -> crate::Result<Describe> {
+  pub fn describe(&self, options: Option<DescribeOptions>) -> crate::Result<Describe> {
     let opts = options
       .map(git2::DescribeOptions::try_from)
       .transpose()?
       .unwrap_or_default();
-    let inner = this.share_with(env, |obj| {
-      obj
-        .inner
-        .describe(&opts)
-        .map_err(crate::Error::from)
-        .map_err(|e| e.into())
-    })?;
-    Ok(Describe {
-      inner: DescribeInner::Object(inner),
-    })
+    let inner = self.inner.derive(|obj| obj.describe(&opts))?;
+    Ok(Describe { inner })
   }
 }

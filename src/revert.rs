@@ -1,5 +1,6 @@
 use crate::checkout::CheckoutOptions;
 use crate::commit::Commit;
+use crate::handle::Shared;
 use crate::index::Index;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
@@ -103,11 +104,11 @@ impl Repository {
   /// // repo.cleanupState();
   /// ```
   pub fn revert(&self, commit: &Commit, options: Option<RevertOptions>) -> crate::Result<()> {
+    let repo = self.inner.get()?;
     let mut git_options = options.map(git2::RevertOptions::try_from).transpose()?;
-
-    self
-      .inner
-      .revert(&commit.inner, git_options.as_mut())
+    let _index = self.inner.change_index()?;
+    repo
+      .revert(&*commit.inner.get()?, git_options.as_mut())
       .map_err(crate::Error::from)?;
 
     Ok(())
@@ -159,9 +160,14 @@ impl Repository {
     merge_options: Option<MergeOptions>,
   ) -> crate::Result<Index> {
     let opts = merge_options.map(git2::MergeOptions::from);
-    let inner = self
-      .inner
-      .revert_commit(&revert_commit.inner, &our_commit.inner, mainline, opts.as_ref())?;
-    Ok(Index { inner, _repo: None })
+    let inner = self.inner.get()?.revert_commit(
+      &*revert_commit.inner.get()?,
+      &*our_commit.inner.get()?,
+      mainline,
+      opts.as_ref(),
+    )?;
+    Ok(Index {
+      inner: Shared::standalone(inner),
+    })
   }
 }

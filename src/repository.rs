@@ -1,6 +1,7 @@
 use crate::abort::{AbortSignal, AsyncTask};
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
+use crate::handle::Shared;
 use crate::remote::{restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::submodule::update_submodule;
 use crate::util;
@@ -247,7 +248,7 @@ pub struct ExtractedSignature {
 ///
 /// This class corresponds to a git repository in libgit2.
 pub struct Repository {
-  pub(crate) inner: git2::Repository,
+  pub(crate) inner: Shared<git2::Repository>,
   /// Opened with `fromEnv`, so another handle to the same path may use other files and config.
   pub(crate) from_env: bool,
 }
@@ -266,8 +267,8 @@ impl Repository {
   /// ```
   ///
   /// @returns Returns `true` if repository is a bare.
-  pub fn is_bare(&self) -> bool {
-    self.inner.is_bare()
+  pub fn is_bare(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_bare())
   }
 
   #[napi(catch_unwind)]
@@ -282,8 +283,8 @@ impl Repository {
   /// ```
   ///
   /// @returns Returns `true` if repository is a shallow clone.
-  pub fn is_shallow(&self) -> bool {
-    self.inner.is_shallow()
+  pub fn is_shallow(&self) -> crate::Result<bool> {
+    Ok(self.inner.get()?.is_shallow())
   }
 
   #[napi(catch_unwind)]
@@ -299,7 +300,7 @@ impl Repository {
   ///
   /// @returns Returns `true` if repository is empty.
   pub fn is_empty(&self) -> crate::Result<bool> {
-    Ok(self.inner.is_empty()?)
+    Ok(self.inner.get()?.is_empty()?)
   }
 
   #[napi(catch_unwind)]
@@ -316,8 +317,8 @@ impl Repository {
   ///
   /// @returns The path to the `.git` folder for normal repositories or the repository itself
   /// for bare repositories.
-  pub fn path(&self) -> String {
-    util::path_to_string(self.inner.path())
+  pub fn path(&self) -> crate::Result<String> {
+    Ok(util::path_to_string(self.inner.get()?.path()))
   }
 
   #[napi(catch_unwind)]
@@ -342,8 +343,8 @@ impl Repository {
   /// // After a revert/merge/cherry-pick, state can be 'Revert'/'Merge' etc.
   /// // Use repo.cleanupState() to return to 'Clean' when done handling.
   /// ```
-  pub fn state(&self) -> RepositoryState {
-    self.inner.state().into()
+  pub fn state(&self) -> crate::Result<RepositoryState> {
+    Ok(self.inner.get()?.state().into())
   }
 
   #[napi(catch_unwind)]
@@ -360,8 +361,8 @@ impl Repository {
   /// @returns The path of the working directory for this repository.
   /// If this repository is bare, then `null` is returned.
   /// ```
-  pub fn workdir(&self) -> Option<String> {
-    self.inner.workdir().map(util::path_to_string)
+  pub fn workdir(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.workdir().map(util::path_to_string))
   }
 
   #[napi(catch_unwind)]
@@ -376,11 +377,9 @@ impl Repository {
   /// ```
   ///
   /// @returns Reference pointed at by `HEAD`.
-  pub fn head(&self, this: Reference<Repository>, env: Env) -> crate::Result<crate::reference::Reference> {
+  pub fn head(&self) -> crate::Result<crate::reference::Reference> {
     Ok(crate::reference::Reference {
-      inner: this.share_with(env, |repo| {
-        repo.inner.head().map_err(crate::Error::from).map_err(|e| e.into())
-      })?,
+      inner: self.inner.derive(|repo| repo.head())?,
     })
   }
 
@@ -408,7 +407,7 @@ impl Repository {
   ///
   /// @param {string} refname - Specified reference to point into `HEAD`.
   pub fn set_head(&self, refname: String) -> crate::Result<()> {
-    self.inner.set_head(&refname)?;
+    self.inner.get()?.set_head(&refname)?;
     Ok(())
   }
 
@@ -425,7 +424,7 @@ impl Repository {
   ///
   /// @returns Returns `true` if the repository `HEAD` is detached.
   pub fn is_head_detached(&self) -> crate::Result<bool> {
-    Ok(self.inner.head_detached()?)
+    Ok(self.inner.get()?.head_detached()?)
   }
 
   #[napi(catch_unwind)]
@@ -450,8 +449,8 @@ impl Repository {
   ///
   /// @param {Commit} commit - A Commit which the HEAD should point to.
   pub fn set_head_detached(&self, commit: &Commit) -> crate::Result<()> {
-    let oid = commit.inner.id();
-    self.inner.set_head_detached(oid)?;
+    let oid = commit.inner.get()?.id();
+    self.inner.get()?.set_head_detached(oid)?;
     Ok(())
   }
 
@@ -475,9 +474,10 @@ impl Repository {
   ///
   /// @param {AnnotatedCommit} commitish - An Annotated Commit which the HEAD should point to.
   pub fn set_head_detached_from_annotated(&self, commitish: &AnnotatedCommit) -> crate::Result<()> {
-    let oid = commitish.inner.id();
-    let annotated = self.inner.find_annotated_commit(oid)?;
-    self.inner.set_head_detached_from_annotated(annotated)?;
+    let oid = commitish.inner.get()?.id();
+    let repo = self.inner.get()?;
+    let annotated = repo.find_annotated_commit(oid)?;
+    repo.set_head_detached_from_annotated(annotated)?;
     Ok(())
   }
 
@@ -519,7 +519,7 @@ impl Repository {
   /// ```
   pub fn extract_signature(&self, oid: String) -> crate::Result<Option<ExtractedSignature>> {
     let oid_obj = git2::Oid::from_str(&oid)?;
-    match self.inner.extract_signature(&oid_obj, None) {
+    match self.inner.get()?.extract_signature(&oid_obj, None) {
       Ok((sig, data)) => {
         let signature = std::str::from_utf8(&sig)?.to_string();
         let signed_data = std::str::from_utf8(&data)?.to_string();
@@ -553,8 +553,17 @@ impl Repository {
   /// }
   /// ```
   pub fn cleanup_state(&self) -> crate::Result<()> {
-    self.inner.cleanup_state()?;
+    self.inner.get()?.cleanup_state()?;
     Ok(())
+  }
+}
+
+impl Repository {
+  pub(crate) fn new(env: Env, inner: git2::Repository) -> Self {
+    Self {
+      inner: Shared::repository(env, inner),
+      from_env: false,
+    }
   }
 }
 
@@ -567,12 +576,13 @@ pub(crate) struct RepositoryLocation {
 }
 
 impl RepositoryLocation {
-  pub(crate) fn of(repo: &git2::Repository, from_env: bool) -> Self {
-    Self {
+  pub(crate) fn of(repo: &Shared<git2::Repository>, from_env: bool) -> crate::Result<Self> {
+    let repo = repo.get()?;
+    Ok(Self {
       gitdir: repo.path().to_path_buf(),
       workdir: repo.workdir().map(Path::to_path_buf),
       from_env,
-    }
+    })
   }
 
   pub(crate) fn open(&self) -> std::result::Result<git2::Repository, git2::Error> {
@@ -612,7 +622,7 @@ pub struct InitRepositoryTask {
 
 #[napi]
 impl Task for InitRepositoryTask {
-  type Output = Repository;
+  type Output = git2::Repository;
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
@@ -622,15 +632,15 @@ impl Task for InitRepositoryTask {
       git2::Repository::init(&self.path)
     }
     .map_err(crate::Error::from)?;
-    Ok(Repository { inner, from_env: false })
+    Ok(inner)
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
     Err(crate::error::reject(env, err))
   }
 
-  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    Ok(output)
+  fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    Ok(Repository::new(env, output))
   }
 }
 
@@ -688,7 +698,7 @@ pub struct OpenRepositoryTask {
 
 #[napi]
 impl Task for OpenRepositoryTask {
-  type Output = Repository;
+  type Output = git2::Repository;
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
@@ -696,18 +706,19 @@ impl Task for OpenRepositoryTask {
     let flags = options.flags();
     let ceiling_dirs = options.ceiling_dirs.to_owned().unwrap_or_default();
     let inner = git2::Repository::open_ext(&self.path, flags, ceiling_dirs).map_err(crate::Error::from)?;
-    Ok(Repository {
-      inner,
-      from_env: options.from_env == Some(true),
-    })
+    Ok(inner)
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
     Err(crate::error::reject(env, err))
   }
 
-  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    Ok(output)
+  fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    let from_env = self.options.as_ref().and_then(|x| x.from_env) == Some(true);
+    Ok(Repository {
+      from_env,
+      ..Repository::new(env, output)
+    })
   }
 }
 
@@ -764,20 +775,20 @@ pub struct DiscoverRepositoryTask {
 
 #[napi]
 impl Task for DiscoverRepositoryTask {
-  type Output = Repository;
+  type Output = git2::Repository;
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
     let inner = git2::Repository::discover(&self.path).map_err(crate::Error::from)?;
-    Ok(Repository { inner, from_env: false })
+    Ok(inner)
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
     Err(crate::error::reject(env, err))
   }
 
-  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    Ok(output)
+  fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    Ok(Repository::new(env, output))
   }
 }
 
@@ -809,7 +820,7 @@ pub struct CloneRepositoryTask {
 
 #[napi]
 impl Task for CloneRepositoryTask {
-  type Output = Repository;
+  type Output = git2::Repository;
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
@@ -839,15 +850,15 @@ impl Task for CloneRepositoryTask {
     if recursive {
       update_submodules(&inner)?;
     }
-    Ok(Repository { inner, from_env: false })
+    Ok(inner)
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
     Err(crate::error::reject(env, err))
   }
 
-  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    Ok(output)
+  fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    Ok(Repository::new(env, output))
   }
 }
 
@@ -982,10 +993,7 @@ pub fn clone_repository(
 /// const worktree = await openWorktreeFromRepository(repo);
 /// const repo = openRepositoryFromWorktree(worktree);
 /// ```
-pub fn open_repository_from_worktree(worktree: &Worktree) -> crate::Result<Repository> {
+pub fn open_repository_from_worktree(env: Env, worktree: &Worktree) -> crate::Result<Repository> {
   let git2_repository: git2::Repository = git2::Repository::open_from_worktree(&worktree.inner)?;
-  Ok(Repository {
-    inner: git2_repository,
-    from_env: false,
-  })
+  Ok(Repository::new(env, git2_repository))
 }

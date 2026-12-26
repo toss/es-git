@@ -1,5 +1,6 @@
 use crate::abort::{AbortSignal, AsyncTask};
 use crate::checkout::CheckoutOptions;
+use crate::handle::{find, Parked, Shared};
 use crate::remote::{configured_redirect, restore_fetch_callback_failure, CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
 use crate::util;
@@ -183,7 +184,10 @@ pub fn submodule_status_contains(source: u32, target: u32) -> bool {
 
 #[napi]
 pub struct Submodule {
-  pub(crate) inner: SharedReference<Repository, git2::Submodule<'static>>,
+  pub(crate) inner: Shared<git2::Submodule<'static>>,
+  parent: Shared<git2::Repository>,
+  /// Whether `parent` was opened with `fromEnv`.
+  from_env: bool,
 }
 
 fn find_index_entry(index: &git2::Index, path: &Path) -> Option<git2::IndexEntry> {
@@ -194,17 +198,13 @@ fn find_index_entry(index: &git2::Index, path: &Path) -> Option<git2::IndexEntry
 
 /// The submodule an async task works on, through its own handle to the parent repository.
 struct SubmoduleTarget {
-  /// Only for the JavaScript thread, once the task settles.
-  submodule: SharedReference<Repository, git2::Submodule<'static>>,
+  submodule: Parked<git2::Submodule<'static>>,
   parent: RepositoryLocation,
   name: String,
   path: PathBuf,
   /// Mode and id of the submodule's entry in the index of the parent repository, if it has one.
   index_entry: Option<(u32, git2::Oid)>,
 }
-
-// SAFETY: `submodule` is only touched on the JavaScript thread: when the task is created, settles and is dropped.
-unsafe impl Send for SubmoduleTarget {}
 
 impl SubmoduleTarget {
   fn run<T>(&self, f: impl FnOnce(&git2::Repository, &mut git2::Submodule<'_>) -> Result<T>) -> Result<T> {
@@ -239,13 +239,17 @@ impl SubmoduleTarget {
     })
   }
 
-  fn reload(&mut self) -> Result<()> {
-    Ok(self.submodule.reload(true).map_err(crate::Error::from)?)
+  fn reload(&self, env: Env) -> Result<()> {
+    self
+      .submodule
+      .with_mut(env, |x| x.reload(true))?
+      .map_err(crate::Error::from)?;
+    Ok(())
   }
 
   /// A failed task may have changed something too.
-  fn reject<T>(&mut self, env: Env, mut err: Error) -> Result<T> {
-    if let Err(reload) = self.reload() {
+  fn reject<T>(&self, env: Env, mut err: Error) -> Result<T> {
+    if let Err(reload) = self.reload(env) {
       err.reason = format!("{}; the submodule could not be re-read: {}", err.reason, reload.reason);
     }
     Err(crate::error::reject(env, err))
@@ -272,8 +276,8 @@ impl Task for SubmoduleInitTask {
     self.target.reject(env, err)
   }
 
-  fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    self.target.reload()
+  fn resolve(&mut self, env: Env, _output: Self::Output) -> Result<Self::JsValue> {
+    self.target.reload(env)
   }
 }
 
@@ -297,12 +301,9 @@ impl Task for SubmoduleRepoInitTask {
     self.target.reject(env, err)
   }
 
-  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    self.target.reload()?;
-    Ok(Repository {
-      inner: output,
-      from_env: false,
-    })
+  fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    self.target.reload(env)?;
+    Ok(Repository::new(env, output))
   }
 }
 
@@ -325,12 +326,9 @@ impl Task for SubmoduleOpenTask {
     self.target.reject(env, err)
   }
 
-  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    self.target.reload()?;
-    Ok(Repository {
-      inner: output,
-      from_env: false,
-    })
+  fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    self.target.reload(env)?;
+    Ok(Repository::new(env, output))
   }
 }
 
@@ -353,8 +351,8 @@ impl Task for SubmoduleSyncTask {
     self.target.reject(env, err)
   }
 
-  fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    self.target.reload()
+  fn resolve(&mut self, env: Env, _output: Self::Output) -> Result<Self::JsValue> {
+    self.target.reload(env)
   }
 }
 
@@ -378,8 +376,8 @@ impl Task for SubmoduleReloadTask {
     self.target.reject(env, err)
   }
 
-  fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    self.target.reload()
+  fn resolve(&mut self, env: Env, _output: Self::Output) -> Result<Self::JsValue> {
+    self.target.reload(env)
   }
 }
 
@@ -992,8 +990,8 @@ impl Task for SubmoduleUpdateTask {
     self.target.reject(env, err)
   }
 
-  fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    self.target.reload()
+  fn resolve(&mut self, env: Env, _output: Self::Output) -> Result<Self::JsValue> {
+    self.target.reload(env)
   }
 }
 
@@ -1017,24 +1015,22 @@ impl Task for SubmoduleCloneTask {
     self.target.reject(env, err)
   }
 
-  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    self.target.reload()?;
-    Ok(Repository {
-      inner: output,
-      from_env: false,
-    })
+  fn resolve(&mut self, env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    self.target.reload(env)?;
+    Ok(Repository::new(env, output))
   }
 }
 
 impl Submodule {
-  fn target(&self, env: Env) -> crate::Result<SubmoduleTarget> {
-    let parent = self.inner.clone_owner(env)?;
-    let path = self.inner.path().to_path_buf();
-    let index_entry = find_index_entry(&parent.inner.index()?, &path).map(|x| (x.mode, x.id));
+  fn target(&self) -> crate::Result<SubmoduleTarget> {
+    let submodule = self.inner.get()?;
+    let path = submodule.path().to_path_buf();
+    let index = self.parent.index()?;
+    let index_entry = find_index_entry(&*index.get()?, &path).map(|x| (x.mode, x.id));
     Ok(SubmoduleTarget {
-      submodule: self.inner.clone(env)?,
-      parent: RepositoryLocation::of(&parent.inner, parent.from_env),
-      name: std::str::from_utf8(self.inner.name_bytes())?.to_string(),
+      submodule: self.inner.park()?,
+      parent: RepositoryLocation::of(&self.parent, self.from_env)?,
+      name: std::str::from_utf8(submodule.name_bytes())?.to_string(),
       path,
       index_entry,
     })
@@ -1055,7 +1051,7 @@ impl Submodule {
   /// ```
   ///
   pub fn name(&self) -> crate::Result<String> {
-    let name = std::str::from_utf8(self.inner.name_bytes())?.to_string();
+    let name = std::str::from_utf8(self.inner.get()?.name_bytes())?.to_string();
     Ok(name)
   }
 
@@ -1071,7 +1067,7 @@ impl Submodule {
   /// @returns The branch name of the submodule. Returns `null` if the branch if the branch is
   /// not yet available.
   pub fn branch(&self) -> crate::Result<Option<String>> {
-    match self.inner.branch_bytes() {
+    match self.inner.get()?.branch_bytes() {
       Some(bytes) => {
         let branch = std::str::from_utf8(bytes)?.to_string();
         Ok(Some(branch))
@@ -1093,7 +1089,7 @@ impl Submodule {
   ///
   /// @returns The URL of the submodule. Returns `null` if the URL isn't present.
   pub fn url(&self) -> crate::Result<Option<String>> {
-    match self.inner.opt_url_bytes() {
+    match self.inner.get()?.opt_url_bytes() {
       Some(bytes) => {
         let url = std::str::from_utf8(bytes)?.to_string();
         Ok(Some(url))
@@ -1114,8 +1110,8 @@ impl Submodule {
   /// ```
   ///
   /// @returns The path for the submodule.
-  pub fn path(&self) -> String {
-    util::path_to_string(self.inner.path())
+  pub fn path(&self) -> crate::Result<String> {
+    Ok(util::path_to_string(self.inner.get()?.path()))
   }
 
   #[napi(catch_unwind)]
@@ -1130,8 +1126,8 @@ impl Submodule {
   /// ```
   ///
   /// @returns The OID for the submodule in the current `HEAD` tree.
-  pub fn head_id(&self) -> Option<String> {
-    self.inner.head_id().map(|x| x.to_string())
+  pub fn head_id(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.head_id().map(|x| x.to_string()))
   }
 
   #[napi(catch_unwind)]
@@ -1146,8 +1142,8 @@ impl Submodule {
   /// ```
   ///
   /// @returns The OID for the submodule in the index.
-  pub fn index_id(&self) -> Option<String> {
-    self.inner.index_id().map(|x| x.to_string())
+  pub fn index_id(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.index_id().map(|x| x.to_string()))
   }
 
   #[napi(catch_unwind)]
@@ -1166,8 +1162,8 @@ impl Submodule {
   /// ```
   ///
   /// @returns The OID for the submodule in the current working directory.
-  pub fn workdir_id(&self) -> Option<String> {
-    self.inner.workdir_id().map(|x| x.to_string())
+  pub fn workdir_id(&self) -> crate::Result<Option<String>> {
+    Ok(self.inner.get()?.workdir_id().map(|x| x.to_string()))
   }
 
   #[napi(catch_unwind)]
@@ -1182,8 +1178,8 @@ impl Submodule {
   /// ```
   ///
   /// @returns The ignore rule that will be used for the submodule.
-  pub fn ignore_rule(&self) -> SubmoduleIgnore {
-    self.inner.ignore_rule().into()
+  pub fn ignore_rule(&self) -> crate::Result<SubmoduleIgnore> {
+    Ok(self.inner.get()?.ignore_rule().into())
   }
 
   #[napi(catch_unwind)]
@@ -1198,8 +1194,8 @@ impl Submodule {
   /// ```
   ///
   /// @returns The update rule that will be used for the submodule.
-  pub fn update_strategy(&self) -> SubmoduleUpdate {
-    self.inner.update_strategy().into()
+  pub fn update_strategy(&self) -> crate::Result<SubmoduleUpdate> {
+    Ok(self.inner.get()?.update_strategy().into())
   }
 
   #[napi(catch_unwind)]
@@ -1227,20 +1223,12 @@ impl Submodule {
   /// @param {boolean} [overwrite] - By default, existing entries will not be overwritten, but
   /// setting this to true forces them to be updated.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
-  pub fn init(
-    &mut self,
-    env: Env,
-    overwrite: Option<bool>,
-    signal: Option<AbortSignal>,
-  ) -> crate::Result<AsyncTask<SubmoduleInitTask>> {
-    let target = self.target(env)?;
-    Ok(AsyncTask::with_optional_signal(
-      SubmoduleInitTask {
-        target,
-        overwrite: overwrite.unwrap_or_default(),
-      },
-      signal,
-    ))
+  pub fn init(&self, overwrite: Option<bool>, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleInitTask> {
+    let task = self.target().map(|target| SubmoduleInitTask {
+      target,
+      overwrite: overwrite.unwrap_or_default(),
+    });
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 
   #[napi(catch_unwind)]
@@ -1265,20 +1253,12 @@ impl Submodule {
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
   ///
   /// @returns The repository.
-  pub fn repo_init(
-    &mut self,
-    env: Env,
-    use_gitlink: Option<bool>,
-    signal: Option<AbortSignal>,
-  ) -> crate::Result<AsyncTask<SubmoduleRepoInitTask>> {
-    let target = self.target(env)?;
-    Ok(AsyncTask::with_optional_signal(
-      SubmoduleRepoInitTask {
-        target,
-        use_gitlink: use_gitlink.unwrap_or_default(),
-      },
-      signal,
-    ))
+  pub fn repo_init(&self, use_gitlink: Option<bool>, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleRepoInitTask> {
+    let task = self.target().map(|target| SubmoduleRepoInitTask {
+      target,
+      use_gitlink: use_gitlink.unwrap_or_default(),
+    });
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 
   #[napi(catch_unwind)]
@@ -1297,9 +1277,9 @@ impl Submodule {
   ///
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
   /// @returns The repository.
-  pub fn open(&self, env: Env, signal: Option<AbortSignal>) -> crate::Result<AsyncTask<SubmoduleOpenTask>> {
-    let target = self.target(env)?;
-    Ok(AsyncTask::with_optional_signal(SubmoduleOpenTask { target }, signal))
+  pub fn open(&self, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleOpenTask> {
+    let task = self.target().map(|target| SubmoduleOpenTask { target });
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 
   #[napi(catch_unwind)]
@@ -1322,20 +1302,12 @@ impl Submodule {
   /// @param {boolean} [force] - If this is `true`, then data will be reloaded even if it
   /// doesn't seem out of date.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
-  pub fn reload(
-    &self,
-    env: Env,
-    force: Option<bool>,
-    signal: Option<AbortSignal>,
-  ) -> crate::Result<AsyncTask<SubmoduleReloadTask>> {
-    let target = self.target(env)?;
-    Ok(AsyncTask::with_optional_signal(
-      SubmoduleReloadTask {
-        target,
-        force: force.unwrap_or_default(),
-      },
-      signal,
-    ))
+  pub fn reload(&self, force: Option<bool>, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleReloadTask> {
+    let task = self.target().map(|target| SubmoduleReloadTask {
+      target,
+      force: force.unwrap_or_default(),
+    });
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 
   #[napi(catch_unwind)]
@@ -1355,9 +1327,9 @@ impl Submodule {
   /// ```
   ///
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
-  pub fn sync(&self, env: Env, signal: Option<AbortSignal>) -> crate::Result<AsyncTask<SubmoduleSyncTask>> {
-    let target = self.target(env)?;
-    Ok(AsyncTask::with_optional_signal(SubmoduleSyncTask { target }, signal))
+  pub fn sync(&self, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleSyncTask> {
+    let task = self.target().map(|target| SubmoduleSyncTask { target });
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 
   #[napi(catch_unwind)]
@@ -1373,8 +1345,10 @@ impl Submodule {
   ///
   /// @param {boolean} [writeIndex] - If is true, then the index file will be immediately written.
   /// Otherwise, you must explicitly call `write()` on an `Index` later on.
-  pub fn add_to_index(&mut self, write_index: Option<bool>) -> crate::Result<()> {
-    self.inner.add_to_index(write_index.unwrap_or_default())?;
+  pub fn add_to_index(&self, write_index: Option<bool>) -> crate::Result<()> {
+    let mut submodule = self.inner.get_mut()?;
+    let _index = self.inner.change_index()?;
+    submodule.add_to_index(write_index.unwrap_or_default())?;
     Ok(())
   }
 
@@ -1393,8 +1367,10 @@ impl Submodule {
   ///   addFinalize(): void;
   /// }
   /// ```
-  pub fn add_finalize(&mut self) -> crate::Result<()> {
-    self.inner.add_finalize()?;
+  pub fn add_finalize(&self) -> crate::Result<()> {
+    let mut submodule = self.inner.get_mut()?;
+    let _index = self.inner.change_index()?;
+    submodule.add_finalize()?;
     Ok(())
   }
 
@@ -1431,20 +1407,16 @@ impl Submodule {
   /// differs from the one to check out. `options.checkout.force` overwrites such files.
   pub fn update(
     &self,
-    env: Env,
     init: Option<bool>,
     options: Option<SubmoduleUpdateOptions>,
     signal: Option<AbortSignal>,
-  ) -> crate::Result<AsyncTask<SubmoduleUpdateTask>> {
-    let target = self.target(env)?;
-    Ok(AsyncTask::with_optional_signal(
-      SubmoduleUpdateTask {
-        target,
-        init: init.unwrap_or_default(),
-        options,
-      },
-      signal,
-    ))
+  ) -> AsyncTask<SubmoduleUpdateTask> {
+    let task = self.target().map(|target| SubmoduleUpdateTask {
+      target,
+      init: init.unwrap_or_default(),
+      options,
+    });
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 
   #[napi(catch_unwind)]
@@ -1475,15 +1447,11 @@ impl Submodule {
   /// differs from the one to check out. `options.checkout.force` overwrites such files.
   pub fn clone(
     &self,
-    env: Env,
     options: Option<SubmoduleUpdateOptions>,
     signal: Option<AbortSignal>,
-  ) -> crate::Result<AsyncTask<SubmoduleCloneTask>> {
-    let target = self.target(env)?;
-    Ok(AsyncTask::with_optional_signal(
-      SubmoduleCloneTask { target, options },
-      signal,
-    ))
+  ) -> AsyncTask<SubmoduleCloneTask> {
+    let task = self.target().map(|target| SubmoduleCloneTask { target, options });
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 }
 
@@ -1521,22 +1489,15 @@ impl Repository {
   /// `.git/modules` vs. repo directly in workdir.
   ///
   /// @returns The submodule.
-  pub fn submodule(
-    &self,
-    this: Reference<Repository>,
-    env: Env,
-    url: String,
-    path: String,
-    use_gitlink: Option<bool>,
-  ) -> crate::Result<Submodule> {
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .submodule(&url, Path::new(&path), use_gitlink.unwrap_or_default())
-        .map_err(crate::Error::from)
-        .map_err(Into::into)
-    })?;
-    Ok(Submodule { inner })
+  pub fn submodule(&self, url: String, path: String, use_gitlink: Option<bool>) -> crate::Result<Submodule> {
+    let inner = self
+      .inner
+      .derive(|repo| repo.submodule(&url, Path::new(&path), use_gitlink.unwrap_or_default()))?;
+    Ok(Submodule {
+      inner,
+      parent: self.inner.clone(),
+      from_env: self.from_env,
+    })
   }
 
   #[napi(catch_unwind)]
@@ -1551,11 +1512,11 @@ impl Repository {
   /// ```
   ///
   /// @returns for this repository.
-  pub fn submodules(&self, this: Reference<Repository>, env: Env) -> crate::Result<Vec<Submodule>> {
+  pub fn submodules(&self) -> crate::Result<Vec<Submodule>> {
     let mut submodules = vec![];
-    for sub in crate::submodule_list::submodules(&self.inner)? {
+    for sub in crate::submodule_list::submodules(&*self.inner.get()?)? {
       if let Ok(name) = std::str::from_utf8(sub.name_bytes()) {
-        if let Some(submodule) = self.find_submodule(this.clone(env)?, env, name.to_string()) {
+        if let Some(submodule) = self.find_submodule(name.to_string())? {
           submodules.push(submodule);
         }
       }
@@ -1580,15 +1541,13 @@ impl Repository {
   /// @param {string} name - The name of or path to the submodule; trailing slashes okay.
   /// @returns The submodule.
   /// @throws If the submodule not found.
-  pub fn get_submodule(&self, this: Reference<Repository>, env: Env, name: String) -> crate::Result<Submodule> {
-    let inner = this.share_with(env, |repo| {
-      repo
-        .inner
-        .find_submodule(&name)
-        .map_err(crate::Error::from)
-        .map_err(Into::into)
-    })?;
-    Ok(Submodule { inner })
+  pub fn get_submodule(&self, name: String) -> crate::Result<Submodule> {
+    let inner = self.inner.derive(|repo| repo.find_submodule(&name))?;
+    Ok(Submodule {
+      inner,
+      parent: self.inner.clone(),
+      from_env: self.from_env,
+    })
   }
 
   #[napi(catch_unwind)]
@@ -1607,8 +1566,8 @@ impl Repository {
   ///
   /// @param {string} name - The name of or path to the submodule; trailing slashes okay.
   /// @returns The submodule. Returns `null` if the submodule is not found.
-  pub fn find_submodule(&self, this: Reference<Repository>, env: Env, name: String) -> Option<Submodule> {
-    self.get_submodule(this, env, name).ok()
+  pub fn find_submodule(&self, name: String) -> crate::Result<Option<Submodule>> {
+    find(self.get_submodule(name))
   }
 
   #[napi(catch_unwind)]
@@ -1641,7 +1600,7 @@ impl Repository {
   /// ); // true
   /// ```
   pub fn submodule_status(&self, name: String, ignore: SubmoduleIgnore) -> crate::Result<u32> {
-    let status = self.inner.submodule_status(&name, ignore.into())?.bits();
+    let status = self.inner.get()?.submodule_status(&name, ignore.into())?.bits();
     Ok(status)
   }
 
@@ -1660,8 +1619,8 @@ impl Repository {
   ///
   /// @param {string} name - The name of the submodule.
   /// @param {SubmoduleIgnore} ignore - The new value for the ignore rule.
-  pub fn submodule_set_ignore(&mut self, name: String, ignore: SubmoduleIgnore) -> crate::Result<()> {
-    self.inner.submodule_set_ignore(&name, ignore.into())?;
+  pub fn submodule_set_ignore(&self, name: String, ignore: SubmoduleIgnore) -> crate::Result<()> {
+    self.inner.get_mut()?.submodule_set_ignore(&name, ignore.into())?;
     Ok(())
   }
 
@@ -1680,8 +1639,8 @@ impl Repository {
   ///
   /// @param {string} name - The name of the submodule.
   /// @param {SubmoduleUpdate} update - The new value to use.
-  pub fn submodule_set_update(&mut self, name: String, update: SubmoduleUpdate) -> crate::Result<()> {
-    self.inner.submodule_set_update(&name, update.into())?;
+  pub fn submodule_set_update(&self, name: String, update: SubmoduleUpdate) -> crate::Result<()> {
+    self.inner.get_mut()?.submodule_set_update(&name, update.into())?;
     Ok(())
   }
 
@@ -1701,8 +1660,8 @@ impl Repository {
   ///
   /// @param {string} name - The name of the submodule to configure.
   /// @param {string} url - URL that should be used for the submodule.
-  pub fn submodule_set_url(&mut self, name: String, url: String) -> crate::Result<()> {
-    self.inner.submodule_set_url(&name, &url)?;
+  pub fn submodule_set_url(&self, name: String, url: String) -> crate::Result<()> {
+    self.inner.get_mut()?.submodule_set_url(&name, &url)?;
     Ok(())
   }
 
@@ -1722,8 +1681,8 @@ impl Repository {
   ///
   /// @param {string} name - The name of the submodule to configure.
   /// @param {string} branchName - Branch that should be used for the submodule
-  pub fn submodule_set_branch(&mut self, name: String, branch_name: String) -> crate::Result<()> {
-    self.inner.submodule_set_branch(&name, &branch_name)?;
+  pub fn submodule_set_branch(&self, name: String, branch_name: String) -> crate::Result<()> {
+    self.inner.get_mut()?.submodule_set_branch(&name, &branch_name)?;
     Ok(())
   }
 }

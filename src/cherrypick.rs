@@ -1,5 +1,6 @@
 use crate::checkout::CheckoutOptions;
 use crate::commit::Commit;
+use crate::handle::Shared;
 use crate::index::Index;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
@@ -84,10 +85,11 @@ impl Repository {
   /// repo.cleanupState();
   /// ```
   pub fn cherrypick(&self, commit: &Commit, options: Option<CherrypickOptions>) -> crate::Result<()> {
+    let repo = self.inner.get()?;
     let mut git2_cherrypick_options = options.map(git2::CherrypickOptions::try_from).transpose()?;
-    self
-      .inner
-      .cherrypick(&commit.inner, git2_cherrypick_options.as_mut())
+    let _index = self.inner.change_index()?;
+    repo
+      .cherrypick(&*commit.inner.get()?, git2_cherrypick_options.as_mut())
       .map_err(crate::Error::from)?;
     Ok(())
   }
@@ -147,16 +149,16 @@ impl Repository {
     let git2_merge_options = merge_options.map(Into::into);
     let git2_index = self
       .inner
+      .get()?
       .cherrypick_commit(
-        &cherrypick_commit.inner,
-        &our_commit.inner,
+        &*cherrypick_commit.inner.get()?,
+        &*our_commit.inner.get()?,
         mainline,
         git2_merge_options.as_ref(),
       )
       .map_err(crate::Error::from)?;
     Ok(Index {
-      inner: git2_index,
-      _repo: None,
+      inner: Shared::standalone(git2_index),
     })
   }
 }
