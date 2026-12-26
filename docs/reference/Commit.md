@@ -82,7 +82,7 @@ amend(options?: AmendOptions, tree?: Tree): string;
       <li class="param-li">
         <span class="param-name">messageEncoding</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">The encoding for the message in the commit, represented with a standard encoding name. E.g. &quot;UTF-8&quot;. If NULL, no encoding header is written and UTF-8 is assumed.</p>
+        <p class="param-description">The encoding for the message in the commit, represented with a standard encoding name. E.g. &quot;UTF-8&quot;. If it is left out, the new commit keeps the encoding of the amended one.</p>
       </li>
       <li class="param-li">
         <span class="param-name">updateRef</span><span class="param-type">string</span>

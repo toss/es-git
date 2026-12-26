@@ -43,8 +43,8 @@ impl AnnotatedCommit {
   /// }
   /// ```
   ///
-  /// @returns The refname that this Annotated Commit refers to. If this created from a reference,
-  /// the return value is `null`.
+  /// @returns The refname that this Annotated Commit refers to. It is `null` if this
+  /// was created from a commit with `getAnnotatedCommit()`.
   /// @throws Throws error if the refname is not valid utf-8.
   pub fn refname(&self) -> crate::Result<Option<String>> {
     // `refname_bytes()` panics on an annotated commit that was not created from a reference.

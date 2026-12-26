@@ -46,7 +46,7 @@ impl From<git2::ConfigLevel> for ConfigLevel {
 pub struct ConfigEntry {
   /// The name of this entry.
   pub name: String,
-  /// The value of this entry. If no value is defined, the value will be `null`.
+  /// The value of this entry. It is left out if the entry has no value, like `key` without `=`.
   pub value: Option<String>,
   /// The configuration level of this entry.
   pub level: ConfigLevel,

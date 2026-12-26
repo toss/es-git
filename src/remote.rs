@@ -849,9 +849,9 @@ impl From<git2::PackBuilderStage> for PackBuilderStage {
 
 #[napi(object)]
 pub struct PushUpdate {
-  /// The source name of the reference, or `null` if it is not valid UTF-8.
+  /// The source name of the reference. It is left out if it is not valid UTF-8.
   pub src_refname: Option<String>,
-  /// The name of the reference to update on the server, or `null` if it is not valid UTF-8.
+  /// The name of the reference to update on the server. It is left out if it is not valid UTF-8.
   pub dst_refname: Option<String>,
   /// The current target oid of the reference.
   pub src: String,

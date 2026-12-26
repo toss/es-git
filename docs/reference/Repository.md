@@ -4114,9 +4114,9 @@ diffTreeToWorkdirWithIndex(oldTree?: Tree | null | undefined, options?: DiffOpti
 
 ## extractSignature {#extractSignature}
 
-Extract a signature from an object identified by its ID.
+Extract the signature of a commit identified by its ID.
 
-This method can be used for any object that may be signed, such as commits or tags.
+This reads the `gpgsig` header, which holds a GPG or an SSH signature.
 
 ```ts
 extractSignature(oid: string): ExtractedSignature | null;
@@ -4128,7 +4128,7 @@ extractSignature(oid: string): ExtractedSignature | null;
   <li class="param-li param-li-root">
     <span class="param-name">oid</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
     <br>
-    <p class="param-description">Object ID (SHA1) of the signed object to extract the signature from.</p>
+    <p class="param-description">ID (SHA1) of the commit.</p>
   </li>
 </ul>
 
@@ -4138,12 +4138,12 @@ extractSignature(oid: string): ExtractedSignature | null;
   <li class="param-li param-li-root">
     <span class="param-type">ExtractedSignature | null</span>
     <br>
-    <p class="param-description">An ExtractedSignature object containing the signature and signed data if the object is signed,<br>         or null if the object is not signed.</p>
+    <p class="param-description">The signature and the signed data, or <code>null</code> if the commit has no such header. It is <code>null</code><br>too if there is no commit with this ID.</p>
     <ul class="param-ul">
       <li class="param-li">
         <span class="param-name">signature</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
         <br>
-        <p class="param-description">GPG signature of the commit, or null if the commit is not signed.</p>
+        <p class="param-description">Signature in the <code>gpgsig</code> header of the commit.</p>
       </li>
       <li class="param-li">
         <span class="param-name">signedData</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
@@ -4166,11 +4166,11 @@ const commit = repo.getCommit('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
 const signatureInfo = repo.extractSignature(commit.id());
 
 if (signatureInfo) {
-  console.log('Object is signed!');
+  console.log('Commit is signed!');
   console.log('Signature:', signatureInfo.signature);
   console.log('Signed data:', signatureInfo.signedData);
 } else {
-  console.log('Object is not signed');
+  console.log('No signature in the gpgsig header');
 }
 ```
 

@@ -34,8 +34,8 @@ export declare class AnnotatedCommit {
    * }
    * ```
    *
-   * @returns The refname that this Annotated Commit refers to. If this created from a reference,
-   * the return value is `null`.
+   * @returns The refname that this Annotated Commit refers to. It is `null` if this
+   * was created from a commit with `getAnnotatedCommit()`.
    * @throws Throws error if the refname is not valid utf-8.
    */
   refname(): string | null
@@ -2471,8 +2471,9 @@ export declare class Reference {
   /**
    * Return the peeled OID target of this reference.
    *
-   * This peeled OID only applies to direct references that point to a hard
-   * Tag object: it is the result of peeling such Tag.
+   * Only a reference to an annotated tag that git has packed (`git pack-refs`) has
+   * one. For a new tag this is `null` as well; use `peel()` of the
+   * `Tag` instead.
    *
    * @category Reference/Methods
    * @signature
@@ -2732,7 +2733,7 @@ export declare class ReflogEntry {
    * @signature
    * ```ts
    * class ReflogEntry {
-   *   message(): string;
+   *   message(): string | null;
    * }
    * ```
    *
@@ -4793,9 +4794,9 @@ export declare class Repository {
    */
   setHeadDetachedFromAnnotated(commitish: AnnotatedCommit): void
   /**
-   * Extract a signature from an object identified by its ID.
+   * Extract the signature of a commit identified by its ID.
    *
-   * This method can be used for any object that may be signed, such as commits or tags.
+   * This reads the `gpgsig` header, which holds a GPG or an SSH signature.
    *
    * @category Repository/Methods
    *
@@ -4806,9 +4807,9 @@ export declare class Repository {
    * }
    * ```
    *
-   * @param {string} oid - Object ID (SHA1) of the signed object to extract the signature from.
-   * @returns An ExtractedSignature object containing the signature and signed data if the object is signed,
-   *          or null if the object is not signed.
+   * @param {string} oid - ID (SHA1) of the commit.
+   * @returns The signature and the signed data, or `null` if the commit has no such header. It is `null`
+   * too if there is no commit with this ID.
    *
    * @example
    * ```ts
@@ -4821,11 +4822,11 @@ export declare class Repository {
    * const signatureInfo = repo.extractSignature(commit.id());
    *
    * if (signatureInfo) {
-   *   console.log('Object is signed!');
+   *   console.log('Commit is signed!');
    *   console.log('Signature:', signatureInfo.signature);
    *   console.log('Signed data:', signatureInfo.signedData);
    * } else {
-   *   console.log('Object is not signed');
+   *   console.log('No signature in the gpgsig header');
    * }
    * ```
    */
@@ -7505,7 +7506,7 @@ export interface AmendOptions {
   /**
    * The encoding for the message in the commit, represented with a standard encoding name.
    * E.g. "UTF-8".
-   * If NULL, no encoding header is written and UTF-8 is assumed.
+   * If it is left out, the new commit keeps the encoding of the amended one.
    */
   messageEncoding?: string
 }
@@ -7996,7 +7997,7 @@ export interface CommitOptions {
 export interface ConfigEntry {
   /** The name of this entry. */
   name: string
-  /** The value of this entry. If no value is defined, the value will be `null`. */
+  /** The value of this entry. It is left out if the entry has no value, like `key` without `=`. */
   value?: string
   /** The configuration level of this entry. */
   level: ConfigLevel
@@ -8678,7 +8679,7 @@ export interface DiscoverRepositoryOptions {
 }
 
 export interface ExtractedSignature {
-  /** GPG signature of the commit, or null if the commit is not signed. */
+  /** Signature in the `gpgsig` header of the commit. */
   signature: string
   /** Signed data of the commit. */
   signedData: string
@@ -9997,9 +9998,9 @@ export interface PushResult {
 }
 
 export interface PushUpdate {
-  /** The source name of the reference, or `null` if it is not valid UTF-8. */
+  /** The source name of the reference. It is left out if it is not valid UTF-8. */
   srcRefname?: string
-  /** The name of the reference to update on the server, or `null` if it is not valid UTF-8. */
+  /** The name of the reference to update on the server. It is left out if it is not valid UTF-8. */
   dstRefname?: string
   /** The current target oid of the reference. */
   src: string
@@ -10112,10 +10113,9 @@ export interface RebaseOptions {
  * (e.g. `HEAD`, `FETCH_HEAD`).
  * - `ReferenceFormat.RefspecPattern` : Interpret the provided name as a reference pattern
  * for a refspec (as used with remote repositories). If this option is enabled, the name
- * is allowed to contain a single `*` in place of a full pathname
- * components (e.g., `foo/*\/bar` but not `foo/bar*`).
+ * is allowed to contain a single `*` (e.g., `foo/*\/bar` or `foo/bar*`).
  * - `ReferenceFormat.RefspecShorthand` : Interpret the name as part of a refspec in shorthand
- * form so the `AllowOnelevel` naming rules aren't enforced and `main` becomes a valid name.
+ * form. Together with `AllowOnelevel`, `main` becomes a valid name.
  */
 export declare enum ReferenceFormat {
   Normal = 0,

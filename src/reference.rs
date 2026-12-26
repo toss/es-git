@@ -70,10 +70,9 @@ pub fn is_valid_reference_name(refname: String) -> bool {
 /// (e.g. `HEAD`, `FETCH_HEAD`).
 /// - `ReferenceFormat.RefspecPattern` : Interpret the provided name as a reference pattern
 /// for a refspec (as used with remote repositories). If this option is enabled, the name
-/// is allowed to contain a single `*` in place of a full pathname
-/// components (e.g., `foo/*\/bar` but not `foo/bar*`).
+/// is allowed to contain a single `*` (e.g., `foo/*\/bar` or `foo/bar*`).
 /// - `ReferenceFormat.RefspecShorthand` : Interpret the name as part of a refspec in shorthand
-/// form so the `AllowOnelevel` naming rules aren't enforced and `main` becomes a valid name.
+/// form. Together with `AllowOnelevel`, `main` becomes a valid name.
 pub enum ReferenceFormat {
   #[default]
   Normal = 0,
@@ -323,8 +322,9 @@ impl Reference {
   #[napi(catch_unwind)]
   /// Return the peeled OID target of this reference.
   ///
-  /// This peeled OID only applies to direct references that point to a hard
-  /// Tag object: it is the result of peeling such Tag.
+  /// Only a reference to an annotated tag that git has packed (`git pack-refs`) has
+  /// one. For a new tag this is `null` as well; use `peel()` of the
+  /// `Tag` instead.
   ///
   /// @category Reference/Methods
   /// @signature

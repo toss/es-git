@@ -45,7 +45,7 @@ committer(): Signature;
 이 reflog 항목의 메시지를 가져와요.
 
 ```ts
-message(): string;
+message(): string | null;
 ```
 
 ### 반환 값

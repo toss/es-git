@@ -93,7 +93,7 @@ impl ReflogEntry {
   /// @signature
   /// ```ts
   /// class ReflogEntry {
-  ///   message(): string;
+  ///   message(): string | null;
   /// }
   /// ```
   ///

@@ -417,8 +417,9 @@ target(): string | null;
 
 Return the peeled OID target of this reference.
 
-This peeled OID only applies to direct references that point to a hard
-Tag object: it is the result of peeling such Tag.
+Only a reference to an annotated tag that git has packed (`git pack-refs`) has
+one. For a new tag this is `null` as well; use `peel()` of the
+`Tag` instead.
 
 ```ts
 targetPeel(): string | null;

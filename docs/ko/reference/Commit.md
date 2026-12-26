@@ -80,7 +80,7 @@ amend(options?: AmendOptions, tree?: Tree): string;
       <li class="param-li">
         <span class="param-name">messageEncoding</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">커밋 메시지에 사용할 인코딩이에요. 표준 인코딩 이름으로 표현해요. 예: &quot;UTF-8&quot;이에요. NULL이면 인코딩 헤더를 쓰지 않고 UTF-8로 간주해요.</p>
+        <p class="param-description">커밋 메시지에 사용할 인코딩이에요. 표준 인코딩 이름으로 표현해요. 예: &quot;UTF-8&quot;이에요. 생략하면 원래 커밋의 인코딩을 유지해요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">updateRef</span><span class="param-type">string</span>
