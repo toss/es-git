@@ -183,7 +183,7 @@ impl IndexAddAllOptions {
 
 #[napi(string_enum)]
 #[derive(Default)]
-/// - `Any` : Match any index stage.
+/// - `Any` : Match any index stage. `getByPath()` returns the first entry of the path, `removePath()` removes all.
 /// - `Normal` : A normal staged file in the index.
 /// - `Ancestor` : The ancestor side of a conflict.
 /// - `Ours` : The "ours" side of a conflict.
@@ -197,14 +197,15 @@ pub enum IndexStage {
   Theirs,
 }
 
-impl From<IndexStage> for i32 {
-  fn from(value: IndexStage) -> Self {
-    match value {
-      IndexStage::Any => -1,
-      IndexStage::Normal => 0,
-      IndexStage::Ancestor => 1,
-      IndexStage::Ours => 2,
-      IndexStage::Theirs => 3,
+impl IndexStage {
+  /// `None` for `Any`: libgit2 has a number for it, but finds only one of the stages with it.
+  fn number(self) -> Option<i32> {
+    match self {
+      IndexStage::Any => None,
+      IndexStage::Normal => Some(0),
+      IndexStage::Ancestor => Some(1),
+      IndexStage::Ours => Some(2),
+      IndexStage::Theirs => Some(3),
     }
   }
 }
@@ -496,7 +497,11 @@ impl Index {
     if !util::starts_with_name(Path::new(&path)) || util::has_nul(&path) {
       return Ok(None);
     }
-    let entry = index.get_path(Path::new(&path), stage.unwrap_or_default().into());
+    let path = Path::new(&path);
+    let entry = match stage.unwrap_or_default().number() {
+      Some(stage) => index.get_path(path, stage),
+      None => first_entry(&index, path),
+    };
     entry.map(IndexEntry::try_from).transpose()
   }
 
@@ -723,9 +728,9 @@ impl Index {
   pub fn remove_path(&self, path: String, options: Option<IndexRemoveOptions>) -> crate::Result<()> {
     self.inner.change_entry(|| {
       let mut index = self.inner.get_mut()?;
-      match options {
-        Some(IndexRemoveOptions { stage: Some(stage) }) => index.remove(Path::new(&path), i32::from(stage))?,
-        _ => index.remove_path(Path::new(&path))?,
+      match options.and_then(|x| x.stage).and_then(IndexStage::number) {
+        Some(stage) => index.remove(Path::new(&path), stage)?,
+        None => index.remove_path(Path::new(&path))?,
       }
       Ok(())
     })
@@ -1037,7 +1042,7 @@ fn remove_matches(
   callback: &mut SyncCallback,
 ) -> crate::Result<std::result::Result<(), git2::Error>> {
   for (path, pathspec) in matches {
-    if !index.with_mut(env, |x| has_entry(x, path))? {
+    if !index.with_mut(env, |x| first_entry(x, path).is_some())? {
       continue;
     }
     match callback.call_for_number(IndexOnMatchCallbackArgs::new(path, pathspec)) {
@@ -1059,9 +1064,9 @@ fn remove_matches(
   Ok(Ok(()))
 }
 
-/// Whether the index has an entry for `path` in any stage.
-fn has_entry(index: &git2::Index, path: &Path) -> bool {
-  (0..=3).any(|stage| index.get_path(path, stage).is_some())
+/// The entry for `path` in the lowest stage that has one.
+fn first_entry(index: &git2::Index, path: &Path) -> Option<git2::IndexEntry> {
+  (0..=3).find_map(|stage| index.get_path(path, stage))
 }
 
 #[napi(iterator)]
