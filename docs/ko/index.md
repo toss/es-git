@@ -20,7 +20,7 @@ hero:
       link: /ko/usage/repository
     - theme: alt
       text: 레퍼런스
-      link: /ko/reference/Repository/openRepository
+      link: /ko/reference/Repository
 
 features:
   - title: 쉬운 Git 통합

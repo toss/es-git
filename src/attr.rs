@@ -70,6 +70,7 @@ impl Repository {
   ///     name: string,
   ///     options?: AttrOptions | null | undefined
   ///   ): boolean | string | Uint8Array | null;
+  /// }
   /// ```
   ///
   /// @param {string} path - The path to check for attributes. Relative paths are interpreted relative to the repo root.

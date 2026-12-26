@@ -36,7 +36,7 @@ console.log(commit.summary()); // "added new file"
 
 Changes to the index stay in memory until you call `write()`. If you skip it, the commit is still correct, but `git status` then shows the committed files as changed.
 
-If you want to stage all files in the staging area, similar to the `git add *` command, you can use [`addAll()`](../reference/Index/Methods/addAll.md).
+If you want to stage all files in the staging area, similar to the `git add *` command, you can use [`addAll()`](../reference/Index.md#addAll).
 
 ```ts
 const index = repo.index();

@@ -36,7 +36,7 @@ console.log(commit.summary()); // "added new file"
 
 인덱스에서 바꾼 내용은 `write()`를 호출하기 전까지 메모리에만 있어요. 호출하지 않아도 커밋은 제대로 만들어지지만, `git status`에는 커밋한 파일이 바뀐 것으로 나와요.
 
-`git add *` 명령어처럼 Staging Area에 전체 파일을 Stage하고 싶다면, [`addAll()`](../reference/Index/Methods/addAll.md)를 사용할 수 있어요.
+`git add *` 명령어처럼 Staging Area에 전체 파일을 Stage하고 싶다면, [`addAll()`](../reference/Index.md#addAll)를 사용할 수 있어요.
 
 ```ts
 const index = repo.index();

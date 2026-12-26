@@ -1,6 +1,6 @@
 # Commit History
 
-To retrieve the commit history, you can use the [`revwalk()`](../reference/Repository/Methods/revwalk.md) to create a `Revwalk`.
+To retrieve the commit history, you can use the [`revwalk()`](../reference/Repository.md#revwalk) to create a `Revwalk`.
 
 Since `Revwalk` implements the [Iteration Protocol](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Iteration_protocols), you can easily iterate over the
 commit history using the [`for...of`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for...of) statement.
@@ -34,7 +34,7 @@ for (const sha of revwalk) {
 }
 ```
 
-If you'd like to set a range of commits to retrieve, you can use the [`pushRange()`](../reference/Revwalk/Methods/pushRange.md).
+If you'd like to set a range of commits to retrieve, you can use the [`pushRange()`](../reference/Revwalk.md#pushRange).
 
 You can define the range in `<commit>..<commit>` format. The traversal begins from the right-hand commit, and commits after (and including) the left-hand commit are excluded from the traversal range.
 

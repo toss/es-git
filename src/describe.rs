@@ -158,7 +158,7 @@ impl GitObject {
   /// @category GitObject/Methods
   /// @signature
   /// ```ts
-  /// class Object {
+  /// class GitObject {
   ///   describe(options?: DescribeOptions | null | undefined): Describe;
   /// }
   /// ```

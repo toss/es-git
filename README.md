@@ -26,7 +26,7 @@ console.log(head); // "refs/heads/main"
 ## Documentation
 
 - [Usage](https://es-git.dev/usage/repository.html)
-- [Reference](https://es-git.dev/reference/Repository/openRepository.html)
+- [Reference](https://es-git.dev/reference/Repository.html)
 - [Compatibility](https://es-git.dev/usage/compatibility.html)
 
 ## Contributing

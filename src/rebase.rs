@@ -357,7 +357,8 @@ pub struct RebaseOptions {
   /// which will allow callers to step through the rebase operations and
   /// commit the rebased changes, but will not rewind HEAD or update the
   /// repository to be in a rebasing state.  This will not interfere with
-  /// the working directory (if there is one).
+  /// the working directory (if there is one). It has no effect in `openRebase()`,
+  /// because it only applies when a rebase is started.
   pub in_memory: Option<bool>,
   #[napi(skip_typescript)]
   pub inmemory: Option<RenamedInmemory>,
@@ -502,7 +503,7 @@ impl Repository {
   /// ```
   ///
   /// @param {RebaseOptions | undefined | null} [options] - Fine-grained control of the rebase
-  /// behavior, such as checkout options, merge options, and in-memory rebase.
+  /// behavior, such as checkout and merge options.
   /// @returns The initialized rebase handle to iterate and apply steps.
   /// @throws Throws if the existing rebase was not found.
   /// @throws Throws if sparse checkout is enabled, because continuing or aborting a rebase does not respect it.

@@ -1,10 +1,6 @@
 import type { Language } from './lang';
 
 const texts = {
-  signature: {
-    en: 'Signature',
-    ko: '시그니처',
-  },
   parameters: {
     en: 'Parameters',
     ko: '파라미터',

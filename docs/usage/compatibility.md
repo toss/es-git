@@ -32,7 +32,7 @@ Do not compare a whole result with an exact object either. Read the fields you n
 
 ## Errors
 
-Use `code` to tell errors apart, and [`isGitError()`](../reference/Error/isGitError.md), [`isPushRejectedError()`](../reference/Error/isPushRejectedError.md) and [`isPullConflictError()`](../reference/Error/isPullConflictError.md) before you read the other fields. `message` is for people. It can change in any version, so do not parse it.
+Use `code` to tell errors apart, and [`isGitError()`](../reference/Error.md#isGitError), [`isPushRejectedError()`](../reference/Error.md#isPushRejectedError) and [`isPullConflictError()`](../reference/Error.md#isPullConflictError) before you read the other fields. `message` is for people. It can change in any version, so do not parse it.
 
 Most codes of a `GitError` come from libgit2. After an update of libgit2 in a minor version, the same failure can have another code. The release notes say so when that happens.
 
@@ -54,7 +54,7 @@ The functions that return a promise already throw an `InvalidArg` error for a kn
 | TypeScript | 5.2 | a minor version |
 | `@types/node` | 20, with its latest update | a minor version |
 
-A `using` declaration works in Node.js 24 or later. If TypeScript compiles it to older syntax, it works from Node.js 20.4. Otherwise call [`close()`](../reference/Repository/Methods/close.md).
+A `using` declaration works in Node.js 24 or later. If TypeScript compiles it to older syntax, it works from Node.js 20.4. Otherwise call [`close()`](../reference/Repository.md#close).
 
 ## Types
 
@@ -86,8 +86,8 @@ Return from a callback only what its type allows. Every other value is reserved,
 
 Anything marked `@experimental` in the types and in the reference can change or go away in a minor version. For now, that is [sparse checkout](./sparse-checkout.md):
 
-- [`sparseCheckoutSet()`](../reference/Repository/Methods/sparseCheckoutSet.md), [`sparseCheckoutAdd()`](../reference/Repository/Methods/sparseCheckoutAdd.md), [`sparseCheckoutReapply()`](../reference/Repository/Methods/sparseCheckoutReapply.md), [`sparseCheckoutDisable()`](../reference/Repository/Methods/sparseCheckoutDisable.md), [`sparseCheckoutList()`](../reference/Repository/Methods/sparseCheckoutList.md) and [`isSparseCheckout()`](../reference/Repository/Methods/isSparseCheckout.md), and what they return
-- the `sparseCheckout` option of [`cloneRepository()`](../reference/Repository/cloneRepository.md)
+- [`sparseCheckoutSet()`](../reference/Repository.md#sparseCheckoutSet), [`sparseCheckoutAdd()`](../reference/Repository.md#sparseCheckoutAdd), [`sparseCheckoutReapply()`](../reference/Repository.md#sparseCheckoutReapply), [`sparseCheckoutDisable()`](../reference/Repository.md#sparseCheckoutDisable), [`sparseCheckoutList()`](../reference/Repository.md#sparseCheckoutList) and [`isSparseCheckout()`](../reference/Repository.md#isSparseCheckout), and what they return
+- the `sparseCheckout` option of [`cloneRepository()`](../reference/Repository.md#cloneRepository)
 - the error code `'SparseCheckout'`, and which other methods throw it in a sparse checkout
 
 ## What Is Not Promised
@@ -101,7 +101,7 @@ Anything marked `@experimental` in the types and in the reference can change or 
 
 Some calls work on another thread while your JavaScript goes on. Until their promise settles:
 
-- `pull()`: do not use that `Repository` at all. See [`pull()`](../reference/Repository/Methods/pull.md).
+- `pull()`: do not use that `Repository` at all. See [`pull()`](../reference/Repository.md#pull).
 - `fetch()`, `push()`, `prune()` and `defaultBranch()`: do not change the config of the repository. See [Fetching from a Remote](./remote.md#fetching-from-a-remote).
 
 es-git objects cannot be sent to a `Worker`. Open the repository again there, as in [Sync and Async Calls](./async.md#synchronous-calls-block-the-event-loop).

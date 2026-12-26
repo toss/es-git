@@ -938,11 +938,12 @@ pub struct RemoteCallbacks {
   /// The operation waits for the callback like it waits for a `credential` callback.
   #[napi(ts_type = "(args: CertificateCheckArgs) => boolean | null | undefined | Promise<boolean | null | undefined>")]
   pub certificate_check: Option<CertificateCheck>,
-  /// Set a callback to get invoked for each updated reference on a push.
+  /// Set a callback to get invoked for each reference on a push.
   ///
   /// The first argument to the callback is the name of the reference and the
-  /// second is a status message sent by the server. If the status is not `null`
-  /// then the push was rejected.
+  /// second is a status message sent by the server. The status is `null` if the
+  /// remote accepted the reference, also when it was already up to date.
+  /// Otherwise the remote rejected it.
   #[napi(ts_type = "(refname: string, status: string | null) => void | Promise<void>")]
   pub push_update_reference: Option<PushUpdateReference>,
   /// The callback through which progress of push transfer is monitored
@@ -1354,8 +1355,8 @@ fn combine_updates(updates: Vec<ReferenceUpdate>) -> Vec<FetchReferenceResult> {
 pub struct PushReferenceResult {
   /// Name of the reference on the remote, such as `refs/heads/main`.
   pub refname: String,
-  /// `null` if the remote updated the reference, otherwise the reason it gave for rejecting it, such as
-  /// `pre-receive hook declined`.
+  /// `null` if the remote accepted the reference, also when it was already up to date. Otherwise the reason it gave
+  /// for rejecting it, such as `pre-receive hook declined`.
   pub status: Option<String>,
 }
 
@@ -2186,8 +2187,8 @@ impl Remote {
   #[napi(catch_unwind)]
   /// Prune tracking refs that are no longer present on remote.
   ///
-  /// Compares with the references the remote had when this `Remote` last connected to it, so call `fetch()` first. Do so again
-  /// after a signal or an error in a callback interrupted a call.
+  /// Compares with the references the remote had when this `Remote` last connected to it, so call `fetch([])` first.
+  /// Do so again after a signal or an error in a callback interrupted a call.
   ///
   /// @category Remote/Methods
   /// @signature

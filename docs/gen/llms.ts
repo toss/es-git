@@ -3,16 +3,19 @@ import path from 'node:path';
 import { isNotNil } from 'es-toolkit';
 import fg from 'fast-glob';
 import type { ParameterDoc, ReferenceDoc, ReturnsDoc } from './doc';
-import { type CategorizedReflection, collectCategorizedReflections, getReferenceDoc, runTypedoc } from './typedoc';
+import { collectReferencePages, type ReferencePage, runTypedoc } from './typedoc';
 
 const SITE_URL = 'https://es-git.dev';
 
-interface ReferenceEntry {
-  section: string;
+interface SectionEntry {
   label: string;
-  isFunction: boolean;
   url: string;
   doc: ReferenceDoc;
+}
+
+interface Section {
+  name: string;
+  entries: SectionEntry[];
 }
 
 interface Guide {
@@ -30,28 +33,16 @@ function pageUrl(pagePath: string): string {
   return `${SITE_URL}/${pagePath.replace(/\.md$/, '.html')}`;
 }
 
-function toReferenceEntry({ name, category, reflection }: CategorizedReflection): ReferenceEntry {
-  const url = pageUrl(['reference', ...category, `${name}.md`].join('/'));
-  const doc = getReferenceDoc(reflection);
-  // Categories are `Group` for functions, `Group/Methods` for the group's class, `Group/Class` for other classes.
-  if (category.length === 1) {
-    return { section: category[0]!, label: name, isFunction: true, url, doc };
-  }
-  const owner = category.at(-1) === 'Methods' ? category.at(-2)! : category.at(-1)!;
-  return { section: owner, label: `${owner}#${name}`, isFunction: false, url, doc };
-}
-
-function groupBySection(entries: ReferenceEntry[]): Array<[string, ReferenceEntry[]]> {
-  const sections = new Map<string, ReferenceEntry[]>();
-  for (const entry of entries) {
-    sections.set(entry.section, [...(sections.get(entry.section) ?? []), entry]);
-  }
-  return [...sections.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([section, items]) => [
-      section,
-      items.sort((a, b) => Number(b.isFunction) - Number(a.isFunction) || a.label.localeCompare(b.label)),
-    ]);
+function toSection(page: ReferencePage): Section {
+  const url = pageUrl(`reference/${page.name}.md`);
+  return {
+    name: page.name,
+    entries: page.entries.map(({ name, isFunction, doc }) => ({
+      label: isFunction ? name : `${page.name}#${name}`,
+      url: `${url}#${name}`,
+      doc,
+    })),
+  };
 }
 
 function firstParagraph(text?: string): string | undefined {
@@ -115,7 +106,7 @@ function renderReturns(returns: ReturnsDoc): string[] {
   return [`- \`${returns.type}\`${description}`, ...renderChildren(returns.children, 1)];
 }
 
-function renderReferenceEntry({ label, url, doc }: ReferenceEntry): string {
+function renderReferenceEntry({ label, url, doc }: SectionEntry): string {
   const { summary, signature, parameters, returns, errors, examples } = doc;
   return [
     `## ${label}`,
@@ -141,11 +132,11 @@ const HEADER = [
   '> es-git is a Git library for Node.js. It binds libgit2 through N-API and ships prebuilt native binaries with TypeScript types. Every function and class is exported from the `es-git` package.',
 ].join('\n');
 
-function renderIndex(guides: Guide[], sections: Array<[string, ReferenceEntry[]]>): string {
+function renderIndex(guides: Guide[], sections: Section[]): string {
   const guideList = guides.map(guide => `- [${guide.title}](${guide.url})`);
-  const sectionLists = sections.map(([section, entries]) =>
+  const sectionLists = sections.map(({ name, entries }) =>
     [
-      `## ${section}`,
+      `## ${name}`,
       '',
       ...entries.map(entry => {
         const summary = firstParagraph(entry.doc.summary ?? entry.doc.returns?.description);
@@ -161,11 +152,11 @@ function renderIndex(guides: Guide[], sections: Array<[string, ReferenceEntry[]]
   ].join('\n\n');
 }
 
-function renderFull(guides: Guide[], sections: Array<[string, ReferenceEntry[]]>): string {
+function renderFull(guides: Guide[], sections: Section[]): string {
   return [
     HEADER,
     ...guides.map(guide => [`# ${guide.title}`, `Source: ${guide.url}`, guide.body].join('\n\n')),
-    ...sections.map(([section, entries]) => [`# ${section}`, ...entries.map(renderReferenceEntry)].join('\n\n')),
+    ...sections.map(({ name, entries }) => [`# ${name}`, ...entries.map(renderReferenceEntry)].join('\n\n')),
   ].join('\n\n');
 }
 
@@ -175,8 +166,7 @@ async function generateLlmsFiles(rootDir: string): Promise<LlmsFiles> {
     entryPoints: [path.join(rootDir, 'index.d.ts')],
     tsconfig: path.join(rootDir, 'tsconfig.json'),
   });
-  const entries = collectCategorizedReflections(project.children ?? []).map(toReferenceEntry);
-  const sections = groupBySection(entries);
+  const sections = collectReferencePages(project).map(toSection);
   const guides = await readGuides(path.join(rootDir, 'docs'));
   return {
     index: `${renderIndex(guides, sections)}\n`,

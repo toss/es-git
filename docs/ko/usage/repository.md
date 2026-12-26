@@ -2,7 +2,7 @@
 
 ## 리포지토리 열기
 
-로컬에 저장된 리포지토리를 열기 위해 [`openRepository()`](../reference/Repository/openRepository.md)를 사용해요.
+로컬에 저장된 리포지토리를 열기 위해 [`openRepository()`](../reference/Repository.md#openRepository)를 사용해요.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -14,7 +14,7 @@ const repo = await openRepository('/path/to/repo');
 
 열린 리포지토리는 파일을 열어 둔 채로 있어요. 리포지토리와 거기서 얻은 객체를 아무도 쓰지 않으면 가비지 컬렉터가 해제하지만, 한가한 프로세스에서는 시간이 걸릴 수 있어요. 커밋 하나만 들고 있어도 리포지토리 전체가 해제되지 않아요.
 
-원하는 시점에 해제하려면 [`close()`](../reference/Repository/Methods/close.md)를 호출하거나 `using` 선언을 쓰세요.
+원하는 시점에 해제하려면 [`close()`](../reference/Repository.md#close)를 호출하거나 `using` 선언을 쓰세요.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -29,7 +29,7 @@ async function readHead(path: string) {
 
 ## 리포지토리 클론하기
 
-기존 리포지토리를 클론하기 위해 [`cloneRepository()`](../reference/Repository/cloneRepository.md)를 사용할 수 있어요. 리모트에서 클론하기 위해 `https://`, `git://` 혹은 `user@server:path/to/repo.git` 처럼
+기존 리포지토리를 클론하기 위해 [`cloneRepository()`](../reference/Repository.md#cloneRepository)를 사용할 수 있어요. 리모트에서 클론하기 위해 `https://`, `git://` 혹은 `user@server:path/to/repo.git` 처럼
 SSH 프로토콜을 사용할 수 있어요.
 
 ```ts
@@ -131,7 +131,7 @@ const repo = await cloneRepository('https://github.com/<owner>/<repo>', '.', {
 ### 얕은 클론하기
 
 히스토리의 최근 일부만 클론하려면 `fetch` 옵션에 `depth`를 설정하세요. `depth`가 `1`이면 각 브랜치의 최신 커밋만
-가져와요. 리포지토리가 얕은 리포지토리인지는 [`isShallow()`](../reference/Repository/Methods/isShallow.md)로 확인할 수 있어요.
+가져와요. 리포지토리가 얕은 리포지토리인지는 [`isShallow()`](../reference/Repository.md#isShallow)로 확인할 수 있어요.
 
 ```ts
 import { cloneRepository } from 'es-git';

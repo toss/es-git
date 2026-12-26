@@ -2,7 +2,7 @@
 
 ## 리모트 조회하기
 
-현재 리포지토리에 등록된 리모트 이름을 조회하기 위해 [`remoteNames()`](../reference/Repository/Methods/remoteNames.md)를 사용해요.
+현재 리포지토리에 등록된 리모트 이름을 조회하기 위해 [`remoteNames()`](../reference/Repository.md#remoteNames)를 사용해요.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -11,8 +11,8 @@ const repo = await openRepository('/path/to/repo');
 console.log(repo.remoteNames()); // ["origin"]
 ```
 
-리모트에 접근하기 위해서 [`getRemote()`](../reference/Repository/Methods/getRemote.md)를 사용해요. 만약 입력한 이름에 해당하는 리모트가 없으면
-오류를 발생시켜요. 안전하게 리모트를 가져오고 싶다면 [`findRemote()`](../reference/Repository/Methods/findRemote.md)를 대신 사용할 수 있어요.
+리모트에 접근하기 위해서 [`getRemote()`](../reference/Repository.md#getRemote)를 사용해요. 만약 입력한 이름에 해당하는 리모트가 없으면
+오류를 발생시켜요. 안전하게 리모트를 가져오고 싶다면 [`findRemote()`](../reference/Repository.md#findRemote)를 대신 사용할 수 있어요.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -36,7 +36,7 @@ console.log(refspecs[0]);
 
 ## 리모트를 Fetch 하기
 
-리모트 리포지토리에 있는 데이터를 가져오기 위해서 [`fetch()`](../reference/Remote/Methods/fetch.md)를 사용해요.
+리모트 리포지토리에 있는 데이터를 가져오기 위해서 [`fetch()`](../reference/Remote.md#fetch)를 사용해요.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -73,7 +73,7 @@ Promise가 끝난 뒤에 바꾸세요. 이 메서드들은 다른 스레드에�
 
 ## 리모트에서 Pull 하기
 
-`git pull`처럼 브랜치를 가져와서 현재 브랜치에 한 번에 반영하려면 [`pull()`](../reference/Repository/Methods/pull.md)를 사용해요.
+`git pull`처럼 브랜치를 가져와서 현재 브랜치에 한 번에 반영하려면 [`pull()`](../reference/Repository.md#pull)를 사용해요.
 옵션 없이 호출하면 현재 브랜치의 업스트림(`branch.<name>.remote`, `branch.<name>.merge`)을 가져와요.
 
 ```ts
@@ -150,7 +150,7 @@ try {
 
 ## 리모트에 Push 하기
 
-로컬 변경사항을 리모트 리포지토리로 올리기 위해서 [`push()`](../reference/Remote/Methods/push.md)를 사용해요.
+로컬 변경사항을 리모트 리포지토리로 올리기 위해서 [`push()`](../reference/Remote.md#push)를 사용해요.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -202,8 +202,8 @@ try {
 }
 ```
 
-에러 없이 모든 레퍼런스의 결과를 받으려면 `allowRejected: true`를 전달하고 레퍼런스별 `status`를 확인하세요. 업데이트됐으면
-`null`이고, 거부됐으면 리모트가 보낸 이유예요.
+에러 없이 모든 레퍼런스의 결과를 받으려면 `allowRejected: true`를 전달하고 레퍼런스별 `status`를 확인하세요. 리모트가
+받아들였으면 이미 최신이었던 경우에도 `null`이고, 거부됐으면 리모트가 보낸 이유예요.
 
 ```ts
 const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });

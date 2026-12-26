@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig } from 'vitepress';
 import { search as koSearch } from './ko';
+import { composeHeadingAnchors } from './lib/anchors';
 
 const require = createRequire(import.meta.url);
 
@@ -146,6 +147,9 @@ export const shared = defineConfig({
         ),
       },
     },
+  },
+  markdown: {
+    config: composeHeadingAnchors,
   },
   srcExclude: ['**/README.md'],
 });

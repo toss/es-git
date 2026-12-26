@@ -4,7 +4,7 @@
 
 Use following tags to create robust references using JSDoc.
 
-- `@category` : Specifies the category in which the reference documentation will be placed. You can use `/` to specify depth (e.g. `Repository/Methods`).
+- `@category` : Puts the function or method in the reference. Methods go to the page of their class (`docs/reference/<Class>.md`). Functions go to the page named by the first part of the category (e.g. `Repository`).
 - `@signature` : Describes what type of signature a function or method has. Please write a type declaration in the TypeScript language.
 - `@param` : Write all parameters.
 - `@returns` : Specifies what value is returned.
@@ -19,14 +19,16 @@ To automatically generate reference documentations after writing a JSDoc, please
 # Generate all reference documentations.
 just docs-gen reference
 
-# Generate all korean reference docuementations.
+# Update all korean reference documentations. Translated text is kept, and entries without a translation are added in english.
+# Remove the "Not translated yet" comment of an entry when you translate it, or the next run replaces your text.
 just docs-gen reference --lang=ko
 
-# Generate specific reference documentations with glob pattern.
-just docs-gen reference --pattern='Tree/Methods/*'
+# Generate specific reference documentations with glob pattern, matched against `<page>/<name>`.
+just docs-gen reference --pattern='Tree/*'
 
 # Translate with OpenAI. Or pass api token with environment variables. (/docs/.env)
-just docs-gen reference --translate-ai-token="<OpenAI API Key>"
+# This replaces the existing translation of every entry that matches the pattern.
+just docs-gen reference --lang=ko --pattern='Tree/walk' --translate --translate-ai-token="<OpenAI API Key>"
 ```
 
 ## Generating llms.txt
