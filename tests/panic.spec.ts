@@ -116,6 +116,11 @@ describe('calls that end the process inside libgit2 or napi-rs', () => {
     });
   });
 
+  it('describe rejects an object that does not lead to a commit', async () => {
+    const message = expect.stringContaining('can not be successfully peeled into a commit');
+    expect(await runProbe('describeNotACommit')).toEqual({ value: [message, message], head: true });
+  });
+
   it('submodules leaves out a section that is not a submodule', async () => {
     const value = [
       ['named', 'lib'],

@@ -170,6 +170,8 @@ impl GitObject {
       .map(git2::DescribeOptions::try_from)
       .transpose()?
       .unwrap_or_default();
+    // libgit2 frees an uninitialized pointer if the object does not lead to a commit.
+    self.inner.get()?.peel_to_commit()?;
     let inner = self.inner.derive(|obj| obj.describe(&opts))?;
     Ok(Describe { inner })
   }
