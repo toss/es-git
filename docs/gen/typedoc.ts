@@ -50,6 +50,8 @@ function formatType(type?: SomeType): string {
     case 'unknown':
       // typedoc keeps types it can't model, such as some unions in a return position, as text.
       return type.name;
+    case 'predicate':
+      return type.targetType != null ? `${type.name} is ${formatType(type.targetType)}` : 'boolean';
     case 'array': {
       const single =
         type.elementType.type === 'intrinsic' ||

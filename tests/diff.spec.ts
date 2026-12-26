@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type DiffDelta, type DiffFile, openRepository } from '../index';
+import { type DiffDelta, type DiffFile, GitError, openRepository } from '../index';
 import { isTarget } from './env';
 import { useFixture } from './fixtures';
 import type { FlattenMethods } from './types';
@@ -228,7 +228,7 @@ B
     await fs.writeFile(path.join(p, 'B'), 'B modified');
     const diff = repo.diffIndexToWorkdir();
     await fs.rm(path.join(p, 'B'));
-    expect(() => diff.print()).toThrow(/libgit2 error/);
+    expect(() => diff.print()).toThrow(GitError);
   });
 
   it('find renamed diff delta', async () => {

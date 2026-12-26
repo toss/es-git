@@ -32,7 +32,9 @@ describe('submodule', () => {
     expect(submodule1.workdirId()).toEqual(null);
 
     expect(() => repo.getSubmodule('bar')).not.toThrowError();
-    expect(() => repo.getSubmodule('not_exists')).toThrowError(/libgit2 error: no submodule named 'not_exists'/);
+    expect(() => repo.getSubmodule('not_exists')).toThrowError(
+      expect.objectContaining({ code: 'NotFound', errorClass: 'Submodule' })
+    );
 
     await expect(submodule1.open()).resolves.toBeTruthy();
     expect(submodule1.path()).toEqual('bar');
@@ -308,7 +310,7 @@ describe('submodule', () => {
 
         const repo = await submodule.clone();
 
-        expect(() => repo.head()).toThrowError(/UnbornBranch/);
+        expect(() => repo.head()).toThrowError(expect.objectContaining({ code: 'UnbornBranch' }));
       });
 
       it('clones a remote that has a detached HEAD and no branch', async () => {

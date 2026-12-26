@@ -246,7 +246,7 @@ describe('signature', () => {
         call,
         field: 'an empty name',
         value: { name: '' },
-        code: 'GenericFailure',
+        code: 'GenericError',
         reason: 'empty name or email',
       },
     ])

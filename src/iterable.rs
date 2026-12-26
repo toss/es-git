@@ -1,6 +1,5 @@
 use crate::util::catch_panic;
 use napi::bindgen_prelude::*;
-use napi_derive::napi;
 
 /// Classes whose instances are iterable with `for...of`, paired with the
 /// method `[Symbol.iterator]` aliases. Keep in sync with
@@ -17,8 +16,7 @@ const ITERABLE_CLASSES: &[(&str, &str)] = &[
   ("Tree", "iter"),
 ];
 
-#[napi(module_exports)]
-pub fn define_iterable_classes(exports: Object, env: Env) -> Result<()> {
+pub(crate) fn define_iterable_classes(exports: &Object, env: Env) -> Result<()> {
   let symbol: Function<Unknown, Unknown> = env.get_global()?.get_named_property("Symbol")?;
   let symbol_iterator: Unknown = symbol.get_named_property("iterator")?;
   for (class_name, method_name) in ITERABLE_CLASSES {

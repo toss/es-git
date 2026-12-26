@@ -36,7 +36,7 @@ describe('Repository', () => {
     await fs.mkdir(subdir, { recursive: true });
     await openRepository(subdir);
     await expect(() => openRepository(subdir, { noSearch: true })).rejects.toThrowError(
-      /libgit2 error: could not find repository/
+      expect.objectContaining({ code: 'NotFound', errorClass: 'Repository' })
     );
   });
 

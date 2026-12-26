@@ -1105,47 +1105,71 @@ describe('pull', () => {
     expect(await readFile(local, 'base.txt')).toBe('base\n');
   });
 
-  it.each<{ name: string; prepare?: (local: Repository) => void; options?: PullOptions; error: RegExp }>([
-    {
-      name: 'no upstream',
-      prepare: local => {
-        local.createBranch('feature', local.getCommit(headOf(local)));
-        local.setHead('refs/heads/feature');
+  it.each<{ name: string; prepare?: (local: Repository) => void; options?: PullOptions; code?: string; error: RegExp }>(
+    [
+      {
+        name: 'no upstream',
+        prepare: local => {
+          local.createBranch('feature', local.getCommit(headOf(local)));
+          local.setHead('refs/heads/feature');
+        },
+        error: /no tracking information for the current branch 'feature'/,
       },
-      error: /no tracking information for the current branch 'feature'/,
-    },
-    {
-      name: 'detached HEAD without remote and branch',
-      prepare: local => local.setHeadDetached(local.getCommit(headOf(local))),
-      options: { remote: 'origin' },
-      error: /HEAD is detached/,
-    },
-    { name: 'branch with a refspec', options: { remote: 'origin', branch: 'main:other' }, error: /not a valid branch/ },
-    { name: 'branch with a glob', options: { remote: 'origin', branch: 'refs/heads/*' }, error: /not a valid branch/ },
-    { name: 'branch with a NUL byte', options: { remote: 'origin', branch: 'main\0' }, error: /not a valid branch/ },
-    { name: 'remote with a NUL byte', options: { remote: 'origin\0', branch: 'main' }, error: /not a valid remote/ },
-    {
-      name: 'pull.rebase=merges',
-      prepare: local => local.config().setString('pull.rebase', 'merges'),
-      error: /`pull.rebase=merges` is not supported/,
-    },
-    {
-      name: 'branch.main.rebase=interactive',
-      prepare: local => local.config().setString('branch.main.rebase', 'interactive'),
-      error: /`branch.main.rebase=interactive` is not supported/,
-    },
-    {
-      name: 'failOnConflict',
-      options: { strategy: 'Merge', mergeOptions: { failOnConflict: true } },
-      error: /failOnConflict/,
-    },
-  ])('rejects before fetching: $name', async ({ prepare, options, error }) => {
+      {
+        name: 'detached HEAD without remote and branch',
+        prepare: local => local.setHeadDetached(local.getCommit(headOf(local))),
+        options: { remote: 'origin' },
+        error: /HEAD is detached/,
+      },
+      {
+        name: 'branch with a refspec',
+        options: { remote: 'origin', branch: 'main:other' },
+        code: 'InvalidArg',
+        error: /not a valid branch/,
+      },
+      {
+        name: 'branch with a glob',
+        options: { remote: 'origin', branch: 'refs/heads/*' },
+        code: 'InvalidArg',
+        error: /not a valid branch/,
+      },
+      {
+        name: 'branch with a NUL byte',
+        options: { remote: 'origin', branch: 'main\0' },
+        code: 'InvalidArg',
+        error: /not a valid branch/,
+      },
+      { name: 'invalid remote', options: { remote: 'bad name' }, code: 'InvalidArg', error: /not a valid remote/ },
+      {
+        name: 'remote with a NUL byte',
+        options: { remote: 'origin\0', branch: 'main' },
+        code: 'InvalidArg',
+        error: /not a valid remote/,
+      },
+      {
+        name: 'pull.rebase=merges',
+        prepare: local => local.config().setString('pull.rebase', 'merges'),
+        error: /`pull.rebase=merges` is not supported/,
+      },
+      {
+        name: 'branch.main.rebase=interactive',
+        prepare: local => local.config().setString('branch.main.rebase', 'interactive'),
+        error: /`branch.main.rebase=interactive` is not supported/,
+      },
+      {
+        name: 'failOnConflict',
+        options: { strategy: 'Merge', mergeOptions: { failOnConflict: true } },
+        code: 'InvalidArg',
+        error: /failOnConflict/,
+      },
+    ]
+  )('rejects before fetching: $name', async ({ prepare, options, code = 'GenericFailure', error }) => {
     const { local, publish } = await setup();
     await publish({ 'a.txt': 'a\n' }, 'remote');
     const tracking = local.getReference('refs/remotes/origin/main').target();
     prepare?.(local);
 
-    await expect(local.pull(options)).rejects.toThrow(error);
+    await expect(local.pull(options)).rejects.toMatchObject({ code, message: expect.stringMatching(error) });
 
     expect(local.getReference('refs/remotes/origin/main').target()).toBe(tracking);
   });

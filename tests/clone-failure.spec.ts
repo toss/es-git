@@ -22,7 +22,7 @@ describe('a clone that fails', () => {
     const { stdout } = await promisify(execFile)(process.execPath, [PROBE, name, root], { cwd: root });
 
     const result = JSON.parse(stdout);
-    expect(result.error).toMatch(/class=Http/);
+    expect(result.error).toMatchObject({ message: expect.stringContaining('404'), errorClass: 'Http' });
     expect(result.files).toContain('precious');
     expect(result.retried).toEqual(retried);
   });
