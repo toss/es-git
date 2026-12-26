@@ -84,12 +84,6 @@ describe('remote', () => {
     expect(branch).toEqual('refs/heads/main');
   });
 
-  it('refuses an AbortSignal in place of the defaultBranch options', async () => {
-    const remote = await createLocalRemote();
-    const { signal } = new AbortController();
-    expect(() => remote.defaultBranch(signal as any)).toThrow(/pass the AbortSignal as the second argument/);
-  });
-
   it('runs several operations on one remote at the same time', async () => {
     const sourcePath = await useFixture('commits');
     const head = (await openRepository(sourcePath)).head().target()!;

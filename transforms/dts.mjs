@@ -22,6 +22,8 @@ export default function transform(file, { j }) {
   source = transformErrorInterfaces(source, j, ['PushRejectedError', 'PullConflictError']);
   source = transformSymbolMethods(source, j, 'iterator', ITERABLE_CLASSES);
   source = transformSymbolMethods(source, j, 'dispose', DISPOSABLE_CLASSES);
+  source = unwrapOptionsArguments(source);
+  source = transformConstructors(source, j, ['GitError']);
   return source;
 }
 
@@ -62,6 +64,39 @@ function transformErrorInterfaces(source, j, names) {
       path.node.extends = [j.tsExpressionWithTypeArguments(j.identifier('Error'))];
     })
     .toSource(options);
+}
+
+/**
+ * `OptionsArg<T>` and `FormerBooleanArg<T>` of `src/options.rs` only check the argument, which has the type `T`.
+ * `FormerSignalArg` is an argument that callers must not pass.
+ * @param {string} source
+ * @returns {string}
+ */
+function unwrapOptionsArguments(source) {
+  return source
+    .replaceAll(/\b(?:OptionsArg|FormerBooleanArg)<(\w+)>/g, '$1')
+    .replaceAll(/, \w+\?: FormerSignalArg \| undefined \| null/g, '');
+}
+
+/**
+ * Declare a private constructor on each class except `constructible`: the others throw on `new`.
+ * @param {string} source
+ * @param {import('jscodeshift').API.j} j
+ * @param {string[]} constructible
+ * @returns {string}
+ */
+function transformConstructors(source, j, constructible) {
+  const offsets = [];
+  j(source)
+    .find(j.ClassDeclaration, node => !constructible.includes(node.id.name))
+    .forEach(({ node }) => {
+      if (!node.body.body.some(member => member.kind === 'constructor')) {
+        offsets.push(node.body.start + 1);
+      }
+    });
+  return offsets
+    .sort((a, b) => b - a)
+    .reduce((result, offset) => `${result.slice(0, offset)}\n  private constructor();${result.slice(offset)}`, source);
 }
 
 /**

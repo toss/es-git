@@ -33,12 +33,12 @@ function openRepository(
       <li class="param-li">
         <span class="param-name">ceilingDirs</span><span class="param-type">string[]</span>
         <br>
-        <p class="param-description">부모 디렉터리 탐색 중에, 진입하기 전에 멈출 경로들의 목록을 지정해요.</p>
+        <p class="param-description">상위 디렉터리를 탐색할 때 진입하지 않고 멈출 절대 경로들이에요. 상대 경로는 무시해요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">crossFs</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">이 옵션이 <code>true</code>로 설정되면, 상위 디렉터리 탐색 시 파일시스템 경계를 넘지 않도록 해요 (stat의 st_dev 값이 변경될 때 감지해요).</p>
+        <p class="param-description">이 옵션이 <code>true</code>로 설정되면, 상위 디렉터리를 탐색할 때 파일시스템 경계를 넘어 계속해요 (stat의 st_dev 값이 변경될 때 감지해요). 기본값은 <code>false</code>예요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">fromEnv</span><span class="param-type">boolean</span>

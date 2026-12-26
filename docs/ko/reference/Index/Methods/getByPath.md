@@ -102,3 +102,13 @@ class Index {
     </ul>
   </li>
 </ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">항목의 시각을 <code>Date</code>로 나타낼 수 없으면 <code>InvalidTime</code> 오류가 발생해요.</p>
+  </li>
+</ul>

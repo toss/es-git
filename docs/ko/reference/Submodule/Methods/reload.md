@@ -9,7 +9,7 @@ config, index, `HEAD`에서 서브모듈 정보를 다시 읽어요.
 ```ts
 class Submodule {
   reload(
-    force?: boolean | null | undefined,
+    options?: SubmoduleReloadOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
   ): Promise<void>;
 }
@@ -19,9 +19,16 @@ class Submodule {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">force</span><span class="param-type">null | boolean</span>
+    <span class="param-name">options</span><span class="param-type">null | SubmoduleReloadOptions</span>
     <br>
-    <p class="param-description">이 값이 <code>true</code>이면, 오래된 것처럼 보이지 않더라도 데이터를 다시 로드해요</p>
+    <p class="param-description">다시 읽기 옵션이에요.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">force</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">오래된 것처럼 보이지 않더라도 데이터를 다시 읽어요. 기본값은 <code>false</code>예요.</p>
+      </li>
+    </ul>
   </li>
   <li class="param-li param-li-root">
     <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>

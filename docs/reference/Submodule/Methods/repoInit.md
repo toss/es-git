@@ -10,7 +10,7 @@ from a submodule in preparation to clone it from its remote.
 ```ts
 class Submodule {
   repoInit(
-    useGitlink?: boolean | null | undefined,
+    options?: SubmoduleRepoInitOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
   ): Promise<Repository>;
 }
@@ -20,12 +20,19 @@ class Submodule {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">useGitlink</span><span class="param-type">null | boolean</span>
+    <span class="param-name">options</span><span class="param-type">SubmoduleRepoInitOptions | null</span>
     <br>
-    <p class="param-description">Should the workdir contain a gitlink to the repo in <code>.git/modules</code> vs. repo directly in workdir.</p>
+    <p class="param-description">Options for the repository.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">useGitlink</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">Whether the working directory contains a gitlink to a repository in <code>.git/modules</code>, instead of the repository itself. Default: <code>false</code>.</p>
+      </li>
+    </ul>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>
+    <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
     <br>
     <p class="param-description">Optional AbortSignal to cancel the operation.</p>
   </li>

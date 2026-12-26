@@ -8,6 +8,7 @@
  * operation.
  */
 export declare class AnnotatedCommit {
+  private constructor();
   /**
    * Gets the commit ID that the given Annotated Commit refers to.
    *
@@ -42,6 +43,7 @@ export declare class AnnotatedCommit {
 
 /** A wrapper around git2::Blame providing Node.js bindings */
 export declare class Blame {
+  private constructor();
   /**
    * Gets the number of hunks in the blame result
    *
@@ -183,6 +185,7 @@ export declare class Blame {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class BlameHunks {
+  private constructor();
  next(value?: void): IteratorResult<BlameHunk, void>
  [Symbol.iterator](): BlameHunks;
 }
@@ -198,6 +201,7 @@ export interface BlameHunks extends IteratorObject<BlameHunk, void, void> {}
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class BlameHunksByLine {
+  private constructor();
  next(value?: void): IteratorResult<BlameHunk, void>
  [Symbol.iterator](): BlameHunksByLine;
 }
@@ -209,6 +213,7 @@ export interface BlameHunksByLine extends IteratorObject<BlameHunk, void, void> 
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
  */
 export declare class Blob {
+  private constructor();
   /**
    * Get the id (SHA1) of a repository blob.
    *
@@ -280,6 +285,7 @@ export declare class Blob {
  * [1]: http://git-scm.com/book/en/Git-Branching-What-a-Branch-Is
  */
 export declare class Branch {
+  private constructor();
   /**
    * Get the OID pointed to by a reference which is this branch.
    *
@@ -419,6 +425,7 @@ export declare class Branch {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class Branches {
+  private constructor();
  next(value?: void): IteratorResult<BranchesItem, void>
  [Symbol.iterator](): Branches;
 }
@@ -427,6 +434,7 @@ export interface Branches extends IteratorObject<BranchesItem, void, void> {}
 
 /** A class to represent a git commit. */
 export declare class Commit {
+  private constructor();
   /**
    * Get the id (SHA1) of a repository commit
    *
@@ -670,6 +678,7 @@ export declare class Commit {
  * value exactly and `setString` to write it.
  */
 export declare class Config {
+  private constructor();
   /**
    * Delete a config variable from the config file with the highest level
    * (usually the local one).
@@ -959,6 +968,9 @@ export declare class Config {
    * subsection is left unchanged.
    *
    * @returns An iterator over the `ConfigEntry` values of a config.
+   * @throws The iterator throws an `InvalidUtf8` error at an entry whose name or value is not valid UTF-8. To go on with
+   * the entries after it, loop over the same iterator again. `getBytes()` reads such a value.
+   *
    * @example
    *
    * ```ts
@@ -988,6 +1000,8 @@ export declare class Config {
    * The regular expression is applied case-sensitively on the value.
    *
    * @returns An iterator over the `ConfigEntry` values of a config.
+   * @throws The iterator throws an `InvalidUtf8` error at a value that is not valid UTF-8. To go on with the values after
+   * it, loop over the same iterator again.
    */
   multivar(name: string, regexp?: string | undefined | null): ConfigEntries
   /**
@@ -1086,6 +1100,7 @@ export declare class Config {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class ConfigEntries {
+  private constructor();
  next(value?: void): IteratorResult<ConfigEntry, void>
  [Symbol.iterator](): ConfigEntries;
 }
@@ -1101,6 +1116,7 @@ export interface ConfigEntries extends IteratorObject<ConfigEntry, void, void> {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class Deltas {
+  private constructor();
  next(value?: void): IteratorResult<DiffDelta, void>
  [Symbol.iterator](): Deltas;
 }
@@ -1112,6 +1128,7 @@ export interface Deltas extends IteratorObject<DiffDelta, void, void> {}
  * `Repository`.
  */
 export declare class Describe {
+  private constructor();
   /**
    * Prints this describe result, returning the result as a string.
    *
@@ -1138,6 +1155,7 @@ export declare class Describe {
  * or other `diff*` functions).
  */
 export declare class Diff {
+  private constructor();
   /**
    * Merge one diff into another.
    *
@@ -1262,6 +1280,7 @@ export declare class Diff {
 
 /** Description of changes to one entry. */
 export declare class DiffDelta {
+  private constructor();
   /**
    * Returns the flags on the delta.
    *
@@ -1356,6 +1375,7 @@ export declare class DiffDelta {
  * you are tracking type changes or ignored/untracked directories).
  */
 export declare class DiffFile {
+  private constructor();
   /**
    * Returns the Oid of this item.
    *
@@ -1462,6 +1482,7 @@ export declare class DiffFile {
 
 /** A class describing a hunk of a diff. */
 export declare class DiffStats {
+  private constructor();
   /**
    * Get the total number of files changed in a diff.
    *
@@ -1550,6 +1571,7 @@ export declare class GitError extends Error {
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
  */
 export declare class GitObject {
+  private constructor();
   /**
    * Describes a commit
    *
@@ -1663,6 +1685,7 @@ export declare class GitObject {
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
  */
 export declare class Index {
+  private constructor();
   /**
    * Get index on-disk version.
    *
@@ -1711,6 +1734,7 @@ export declare class Index {
    * @param {string} path - Path to lookup entry.
    * @param {IndexStage} [stage] - Git index stage states.
    * @returns Index entry for the path.
+   * @throws Throws an `InvalidTime` error if a time of the entry cannot be represented as a `Date`.
    */
   getByPath(path: string, stage?: IndexStage | undefined | null): IndexEntry | null
   /**
@@ -1990,6 +2014,8 @@ export declare class Index {
    * ```
    *
    * @returns An iterator over the entries in this index.
+   * @throws The iterator throws an `InvalidTime` error at an entry whose time cannot be represented as a `Date`. To go on
+   * with the entries after it, loop over the same iterator again.
    */
   entries(): IndexEntries
   [Symbol.iterator](): IndexEntries
@@ -2004,6 +2030,7 @@ export declare class Index {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class IndexEntries {
+  private constructor();
  next(value?: void): IteratorResult<IndexEntry, void>
  [Symbol.iterator](): IndexEntries;
 }
@@ -2012,6 +2039,7 @@ export interface IndexEntries extends IteratorObject<IndexEntry, void, void> {}
 
 /** A wrapper around git2::Mailmap providing Node.js bindings */
 export declare class Mailmap {
+  private constructor();
   /**
    * Add a new Mailmap entry.
    *
@@ -2066,6 +2094,7 @@ export declare class Mailmap {
  * [1]: http://alblue.bandlem.com/2011/11/git-tip-of-week-git-notes.html
  */
 export declare class Note {
+  private constructor();
   /**
    * Get the note object's id
    *
@@ -2134,6 +2163,7 @@ export declare class Note {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class Notes {
+  private constructor();
  next(value?: void): IteratorResult<NoteIterItem, void>
  [Symbol.iterator](): Notes;
 }
@@ -2146,6 +2176,7 @@ export interface Notes extends IteratorObject<NoteIterItem, void, void> {}
  * (e.g., `for (const op of rebase) { ... }` or calling `next()`).
  */
 export declare class Rebase {
+  private constructor();
   /**
    * Gets the count of rebase operations that are to be applied.
    *
@@ -2295,6 +2326,7 @@ export declare class Rebase {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class RebaseIter {
+  private constructor();
  next(value?: void): IteratorResult<RebaseOperation, void>
  [Symbol.iterator](): RebaseIter;
 }
@@ -2307,6 +2339,7 @@ export interface RebaseIter extends IteratorObject<RebaseOperation, void, void> 
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-References
  */
 export declare class Reference {
+  private constructor();
   /**
    * Delete an existing reference.
    *
@@ -2537,6 +2570,7 @@ export declare class Reference {
 
 /** A class to represent a git reflog. */
 export declare class Reflog {
+  private constructor();
   /**
    * Append a new entry to the reflog.
    *
@@ -2654,6 +2688,7 @@ export declare class Reflog {
 
 /** A class to represent a git reflog entry. */
 export declare class ReflogEntry {
+  private constructor();
   /**
    * Get the committer of this reflog entry.
    *
@@ -2726,6 +2761,7 @@ export declare class ReflogEntry {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class ReflogIter {
+  private constructor();
  next(value?: void): IteratorResult<ReflogEntry, void>
  [Symbol.iterator](): ReflogIter;
 }
@@ -2738,6 +2774,7 @@ export interface ReflogIter extends IteratorObject<ReflogEntry, void, void> {}
  * [1]: https://git-scm.com/book/en/Git-Basics-Working-with-Remotes
  */
 export declare class Remote {
+  private constructor();
   /**
    * Get the remote's name.
    *
@@ -2983,8 +3020,8 @@ export declare class Remote {
    * @param {AbortSignal} [signal] Abort signal.
    * @returns Default branch name.
    *
-   * @throws Throws an `InvalidArg` error if an `AbortSignal` is passed as `options`, or if `options.credential` is
-   * missing a field required by its `type`. Throws an error if the connection fails.
+   * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`.
+   * Throws an error if the connection fails.
    *
    * @example
    * ```ts
@@ -3010,6 +3047,7 @@ export declare class Remote {
  * This class corresponds to a git repository in libgit2.
  */
 export declare class Repository {
+  private constructor();
   /**
    * Creates an Annotated Commit from the given commit.
    *
@@ -3218,6 +3256,9 @@ export declare class Repository {
    *
    * @param {BranchesFilter} [filter] - Filter for the branches iterator.
    * @returns An iterator which loops over the requested branches.
+   * @throws The iterator throws an `InvalidUtf8` error at a branch whose name is not valid UTF-8. To go on with the
+   * branches after it, loop over the same iterator again.
+   *
    * @example
    * ```ts
    * import { openRepository } from 'es-git';
@@ -4089,17 +4130,18 @@ export declare class Repository {
    * ```
    *
    * @param {string} [notesRef] - The canonical name of the reference to use.
-   * @returns Iterator of all notes. The iterator returned yields pairs of `[string, string]`
-   * where first element is the id of the note and the second id is the id the note is annotating.
+   * @returns Iterator of all notes. Each item has the `noteId` of the note and the `annotatedId` of the object that the
+   * note is on. `getNote()` takes the `annotatedId`.
+   * @throws The iterator throws an error and ends if a part of the notes tree cannot be read.
    *
    * @example
    * ```ts
    * import { openRepository } from 'es-git';
    *
    * const repo = await openRepository('.');
-   * for (const { noteId, annotatedId } of repo.notes()) {
-   *   const note = repo.getNote(noteId);
-   *   const commit = repo.getCommit(annotatedId);
+   * for (const { annotatedId } of repo.notes()) {
+   *   const note = repo.getNote(annotatedId);
+   *   console.log(annotatedId, note.message());
    * }
    * ```
    */
@@ -5730,6 +5772,7 @@ export declare class Repository {
  * more leaves and excluding one or more roots.
  */
 export declare class Revwalk {
+  private constructor();
   next(): string | null
   /**
    * Returns an iterator over the commit IDs of this revwalk.
@@ -5974,6 +6017,7 @@ export declare class Revwalk {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class RevwalkIter {
+  private constructor();
  next(value?: void): IteratorResult<string, void>
  [Symbol.iterator](): RevwalkIter;
 }
@@ -5988,6 +6032,7 @@ export interface RevwalkIter extends IteratorObject<string, void, void> {}
  * and an optional message describing the changes.
  */
 export declare class StashEntry {
+  private constructor();
   /**
    * Get the index of this stash entry.
    *
@@ -6092,6 +6137,7 @@ export declare class StashEntry {
  * ```
  */
 export declare class StashList {
+  private constructor();
   /**
    * Gets a stash entry from this list at the specified index.
    *
@@ -6202,6 +6248,7 @@ export declare class StashList {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class StashListIter {
+  private constructor();
  next(value?: void): IteratorResult<StashEntry, void>
  [Symbol.iterator](): StashListIter;
 }
@@ -6210,6 +6257,7 @@ export interface StashListIter extends IteratorObject<StashEntry, void, void> {}
 
 /** A structure representing an entry in the `Statuses` structure. */
 export declare class StatusEntry {
+  private constructor();
   /**
    * Access this entry's path name as a string.
    *
@@ -6277,6 +6325,7 @@ export declare class StatusEntry {
  * `statuses[0]` is `undefined`.
  */
 export declare class Statuses {
+  private constructor();
   /**
    * Gets a status entry from this list at the specified index.
    *
@@ -6332,6 +6381,7 @@ export declare class Statuses {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class StatusesIter {
+  private constructor();
  next(value?: void): IteratorResult<StatusEntry, void>
  [Symbol.iterator](): StatusesIter;
 }
@@ -6339,6 +6389,7 @@ export declare class StatusesIter {
 export interface StatusesIter extends IteratorObject<StatusEntry, void, void> {}
 
 export declare class Submodule {
+  private constructor();
   /**
    * Get the name for the submodule.
    *
@@ -6474,25 +6525,24 @@ export declare class Submodule {
    * to alter the in-memory git_submodule object and control what is written
    * to the config, overriding what is in .gitmodules.
    *
-   * By default, existing entries will not be overwritten, but passing `true`
-   * for `overwrite` forces them to be updated.
+   * By default, existing entries will not be overwritten, but the `overwrite`
+   * option forces them to be updated.
    *
    * @category Submodule/Methods
    * @signature
    * ```ts
    * class Submodule {
    *   init(
-   *     overwrite?: boolean | null | undefined,
+   *     options?: SubmoduleInitOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
    *   ): Promise<void>;
    * }
    * ```
    *
-   * @param {boolean} [overwrite] - By default, existing entries will not be overwritten, but
-   * setting this to true forces them to be updated.
+   * @param {SubmoduleInitOptions} [options] - Options for the initialization.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    */
-  init(overwrite?: boolean | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  init(options?: SubmoduleInitOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
    * Set up the subrepository for a submodule in preparation for clone.
    *
@@ -6504,19 +6554,18 @@ export declare class Submodule {
    * ```ts
    * class Submodule {
    *   repoInit(
-   *     useGitlink?: boolean | null | undefined,
+   *     options?: SubmoduleRepoInitOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
    *   ): Promise<Repository>;
    * }
    * ```
    *
-   * @param {boolean} [useGitlink] - Should the workdir contain a gitlink to the repo in
-   * `.git/modules` vs. repo directly in workdir.
+   * @param {SubmoduleRepoInitOptions} [options] - Options for the repository.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    *
    * @returns The repository.
    */
-  repoInit(useGitlink?: boolean | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
+  repoInit(options?: SubmoduleRepoInitOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
   /**
    * Open the repository for a submodule.
    *
@@ -6527,14 +6576,15 @@ export declare class Submodule {
    * @signature
    * ```ts
    * class Submodule {
-   *   open(signal?: AbortSignal | null | undefined): Promise<Repository>;
+   *   open(options?: null | undefined, signal?: AbortSignal | null | undefined): Promise<Repository>;
    * }
    * ```
    *
+   * @param {null} [options] - Reserved for options. There are none yet, so pass `null` before a signal.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    * @returns The repository.
    */
-  open(signal?: AbortSignal | undefined | null): Promise<Repository>
+  open(options?: undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
   /**
    * Reread submodule info from config, index, and `HEAD`.
    *
@@ -6546,17 +6596,16 @@ export declare class Submodule {
    * ```ts
    * class Submodule {
    *   reload(
-   *     force?: boolean | null | undefined,
+   *     options?: SubmoduleReloadOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
    *   ): Promise<void>;
    * }
    * ```
    *
-   * @param {boolean} [force] - If this is `true`, then data will be reloaded even if it
-   * doesn't seem out of date.
+   * @param {SubmoduleReloadOptions} [options] - Options for the reload.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    */
-  reload(force?: boolean | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  reload(options?: SubmoduleReloadOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
    * Copy submodule remote info into submodule repo.
    *
@@ -6569,13 +6618,14 @@ export declare class Submodule {
    * @signature
    * ```ts
    * class Submodule {
-   *   sync(signal?: AbortSignal | null | undefined): Promise<void>;
+   *   sync(options?: null | undefined, signal?: AbortSignal | null | undefined): Promise<void>;
    * }
    * ```
    *
+   * @param {null} [options] - Reserved for options. There are none yet, so pass `null` before a signal.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    */
-  sync(signal?: AbortSignal | undefined | null): Promise<void>
+  sync(options?: undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
    * Add current submodule HEAD commit to index of superproject.
    *
@@ -6621,15 +6671,12 @@ export declare class Submodule {
    * ```ts
    * class Submodule {
    *   update(
-   *     init?: boolean | null | undefined,
    *     options?: SubmoduleUpdateOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
    *   ): Promise<void>;
    * }
    * ```
    *
-   * @param {boolean} [init] - Indicates if the submodule should be initialized first if it has
-   * not been initialized yet.
    * @param {SubmoduleUpdateOptions} [options] - Configuration options for the update.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    *
@@ -6640,7 +6687,7 @@ export declare class Submodule {
    * The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
    * differs from the one to check out. `options.checkout.force` overwrites such files.
    */
-  update(init?: boolean | undefined | null, options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  update(options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
    * Perform the clone step for a newly created submodule.
    *
@@ -6677,6 +6724,7 @@ export declare class Submodule {
  * [1]: https://git-scm.com/book/en/Git-Basics-Tagging
  */
 export declare class Tag {
+  private constructor();
   /**
    * Get the id (SHA1) of a repository tag.
    *
@@ -6801,6 +6849,7 @@ export declare class Tag {
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
  */
 export declare class Tree {
+  private constructor();
   /**
    * Get the id (SHA1) of a repository object.
    *
@@ -6963,6 +7012,7 @@ export declare class Tree {
  * from a tree.
  */
 export declare class TreeEntry {
+  private constructor();
   /**
    * Get the id of the object pointed by the entry.
    *
@@ -7046,6 +7096,7 @@ export declare class TreeEntry {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class TreeIter {
+  private constructor();
  next(value?: void): IteratorResult<TreeEntry, void>
  [Symbol.iterator](): TreeIter;
 }
@@ -7054,6 +7105,7 @@ export interface TreeIter extends IteratorObject<TreeEntry, void, void> {}
 
 /** A class to represent a git worktree. */
 export declare class Worktree {
+  private constructor();
   /**
    * Get the name of this worktree.
    *
@@ -8357,15 +8409,31 @@ export type Direction =  'Fetch'|
  * @category Repository
  * @signature
  * ```ts
- * function discoverRepository(path: string, signal?: AbortSignal | null | undefined): Promise<Repository>;
+ * function discoverRepository(
+ *   path: string,
+ *   options?: DiscoverRepositoryOptions | null | undefined,
+ *   signal?: AbortSignal | null | undefined,
+ * ): Promise<Repository>;
  * ```
  *
  * @param {string} path - Directory path to discover repository.
+ * @param {DiscoverRepositoryOptions} [options] - Options that limit the search.
  * @param {AbortSignal} [signal] - Abort signal.
  *
  * @returns Git repository.
  */
-export declare function discoverRepository(path: string, signal?: AbortSignal | undefined | null): Promise<Repository>
+export declare function discoverRepository(path: string, options?: DiscoverRepositoryOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
+
+/** Options for `discoverRepository()`. */
+export interface DiscoverRepositoryOptions {
+  /** Absolute paths that the search through parent directories will stop before entering. Relative paths are ignored. */
+  ceilingDirs?: Array<string>
+  /**
+   * Whether the search through parent directories continues across filesystem boundaries (detected when the stat st_dev
+   * field changes). Unlike for `openRepository()`, the default is `true`.
+   */
+  crossFs?: boolean
+}
 
 export interface ExtractedSignature {
   /** GPG signature of the commit, or null if the commit is not signed. */
@@ -10024,8 +10092,8 @@ export interface RepositoryOpenOptions {
    */
   noSearch?: boolean
   /**
-   * If this option is `true`, the search through parent directories will not cross
-   * a filesystem boundary (detected when the stat st_dev field changes).
+   * If this option is `true`, the search through parent directories continues across
+   * filesystem boundaries (detected when the stat st_dev field changes). Default: `false`.
    */
   crossFs?: boolean
   /**
@@ -10041,10 +10109,7 @@ export interface RepositoryOpenOptions {
    * Note, however, that `path` overrides `$GIT_DIR`.
    */
   fromEnv?: boolean
-  /**
-   * ceiling_dirs specifies a list of paths that the search through parent
-   * directories will stop before entering.
-   */
+  /** Absolute paths that the search through parent directories will stop before entering. Relative paths are ignored. */
   ceilingDirs?: Array<string>
 }
 
@@ -10494,6 +10559,34 @@ export type SubmoduleIgnore = /** Use the submodule's configuration */
 /** Never dirty */
 'All';
 
+/** Options for `Submodule.init()`. */
+export interface SubmoduleInitOptions {
+  /**
+   * Overwrite entries that `.git/config` already has.
+   * Default: `false`.
+   */
+  overwrite?: boolean
+}
+
+/** Options for `Submodule.reload()`. */
+export interface SubmoduleReloadOptions {
+  /**
+   * Reload the data even if it doesn't seem out of date.
+   * Default: `false`.
+   */
+  force?: boolean
+}
+
+/** Options for `Submodule.repoInit()`. */
+export interface SubmoduleRepoInitOptions {
+  /**
+   * Whether the working directory contains a gitlink to a repository in `.git/modules`, instead of the repository
+   * itself.
+   * Default: `false`.
+   */
+  useGitlink?: boolean
+}
+
 /**
  * Return codes for submodule status.
  *
@@ -10613,6 +10706,11 @@ export interface SubmoduleUpdateOptions {
    * Default: `true`.
    */
   allowFetch?: boolean
+  /**
+   * Initialize the submodule first if it has not been initialized yet, as `init()` does. `clone()` ignores it.
+   * Default: `false`.
+   */
+  init?: boolean
 }
 
 /**

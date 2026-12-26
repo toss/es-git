@@ -10,7 +10,7 @@ you have reason to believe that it has changed.
 ```ts
 class Submodule {
   reload(
-    force?: boolean | null | undefined,
+    options?: SubmoduleReloadOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
   ): Promise<void>;
 }
@@ -20,12 +20,19 @@ class Submodule {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">force</span><span class="param-type">null | boolean</span>
+    <span class="param-name">options</span><span class="param-type">SubmoduleReloadOptions | null</span>
     <br>
-    <p class="param-description">If this is <code>true</code>, then data will be reloaded even if it doesn&#39;t seem out of date.</p>
+    <p class="param-description">Options for the reload.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">force</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">Reload the data even if it doesn&#39;t seem out of date. Default: <code>false</code>.</p>
+      </li>
+    </ul>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>
+    <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
     <br>
     <p class="param-description">Optional AbortSignal to cancel the operation.</p>
   </li>

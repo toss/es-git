@@ -8,7 +8,11 @@ until it finds a repository.
 ## Signature
 
 ```ts
-function discoverRepository(path: string, signal?: AbortSignal | null | undefined): Promise<Repository>;
+function discoverRepository(
+  path: string,
+  options?: DiscoverRepositoryOptions | null | undefined,
+  signal?: AbortSignal | null | undefined,
+): Promise<Repository>;
 ```
 
 ### Parameters
@@ -20,7 +24,24 @@ function discoverRepository(path: string, signal?: AbortSignal | null | undefine
     <p class="param-description">Directory path to discover repository.</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>
+    <span class="param-name">options</span><span class="param-type">DiscoverRepositoryOptions | null</span>
+    <br>
+    <p class="param-description">Options that limit the search.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">ceilingDirs</span><span class="param-type">string[]</span>
+        <br>
+        <p class="param-description">Absolute paths that the search through parent directories will stop before entering. Relative paths are ignored.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">crossFs</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">Whether the search through parent directories continues across filesystem boundaries (detected when the stat st_dev field changes). Unlike for <code>openRepository()</code>, the default is <code>true</code>.</p>
+      </li>
+    </ul>
+  </li>
+  <li class="param-li param-li-root">
+    <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
     <br>
     <p class="param-description">Abort signal.</p>
   </li>

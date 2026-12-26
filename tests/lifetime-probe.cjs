@@ -57,7 +57,7 @@ const CASES = {
     const submodule = parent.getSubmodule('name');
     const reads = [];
     for (let i = 0; i < 1000; i++) {
-      const reloads = Array.from({ length: 4 }, () => submodule.reload(true));
+      const reloads = Array.from({ length: 4 }, () => submodule.reload({ force: true }));
       const read = submodule.path();
       reads.push(['some/path', () => read]);
       await Promise.all(reloads);

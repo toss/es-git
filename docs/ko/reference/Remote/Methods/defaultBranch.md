@@ -65,7 +65,7 @@ class Remote {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description"><code>options</code> 자리에 <code>AbortSignal</code>을 전달하거나 <code>options.credential</code>에 <code>type</code>별 필수 필드가 없으면 <code>InvalidArg</code> 오류가 발생해요. 연결에 실패해도 오류가 발생해요.</p>
+    <p class="param-description"><code>options.credential</code>에 <code>type</code>별 필수 필드가 없으면 <code>InvalidArg</code> 오류가 발생해요. 연결에 실패해도 오류가 발생해요.</p>
   </li>
 </ul>
 

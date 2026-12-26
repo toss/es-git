@@ -70,19 +70,19 @@ describe('AbortSignal', () => {
     const calls = {
       initRepository: () => initRepository(path.join(tmp, 'init'), null, signal),
       openRepository: () => openRepository(source, null, signal),
-      discoverRepository: () => discoverRepository(source, signal),
+      discoverRepository: () => discoverRepository(source, null, signal),
       cloneRepository: () => cloneRepository(source, path.join(tmp, 'clone'), null, signal),
       pull: () => repo.pull({ remote: 'origin', branch: 'main' }, signal),
       fetch: () => remote.fetch([], null, signal),
       push: () => remote.push(['refs/heads/main'], null, signal),
       prune: () => remote.prune(null, signal),
       defaultBranch: () => remote.defaultBranch(null, signal),
-      submoduleInit: () => submodule.init(false, signal),
-      submoduleRepoInit: () => submodule.repoInit(true, signal),
-      submoduleOpen: () => submodule.open(signal),
-      submoduleReload: () => submodule.reload(false, signal),
-      submoduleSync: () => submodule.sync(signal),
-      submoduleUpdate: () => submodule.update(true, null, signal),
+      submoduleInit: () => submodule.init(null, signal),
+      submoduleRepoInit: () => submodule.repoInit({ useGitlink: true }, signal),
+      submoduleOpen: () => submodule.open(null, signal),
+      submoduleReload: () => submodule.reload(null, signal),
+      submoduleSync: () => submodule.sync(null, signal),
+      submoduleUpdate: () => submodule.update({ init: true }, signal),
       submoduleClone: () => submodule.clone(null, signal),
     };
 
@@ -211,7 +211,7 @@ describe('AbortSignal', () => {
       await fs.rm(path.join(parent, 'sub'), { recursive: true });
       await fs.rm(path.join(parent, '.git/modules'), { recursive: true });
       const updated = (await openRepository(parent)).getSubmodule('sub');
-      await interrupt((options, signal) => updated.update(true, options, signal));
+      await interrupt((options, signal) => updated.update({ ...options, init: true }, signal));
       await expect(fs.readdir(path.join(parent, 'sub'))).resolves.toEqual(['.git']);
       await updated.update();
       await expect(fs.readdir(path.join(parent, 'sub'))).resolves.toEqual(files);
@@ -250,7 +250,7 @@ describe('AbortSignal', () => {
       const reason = new Error('no longer needed');
       const callbacks = { updateTips: () => controller.abort(reason) };
       const moved = clone.getSubmodule('sub');
-      await expect(moved.update(false, { fetch: { callbacks } }, controller.signal)).rejects.toBe(reason);
+      await expect(moved.update({ fetch: { callbacks } }, controller.signal)).rejects.toBe(reason);
       await expect(fs.readdir(path.join(root, 'clone/sub'))).resolves.toContain('first');
 
       await moved.update();

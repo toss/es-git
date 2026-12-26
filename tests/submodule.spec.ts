@@ -14,11 +14,11 @@ describe('submodule', () => {
     const repo = await openRepository(p);
 
     const s1 = repo.submodule('/path/to/nowhere', 'foo', true);
-    await s1.init(false);
+    await s1.init();
     await s1.sync();
 
     const s2 = repo.submodule('/path/to/nowhere', 'bar', true);
-    await s2.init(false);
+    await s2.init();
 
     const submodules = repo.submodules();
     expect(submodules).toHaveLength(2);
@@ -39,7 +39,7 @@ describe('submodule', () => {
     await expect(submodule1.open()).resolves.toBeTruthy();
     expect(submodule1.path()).toEqual('bar');
 
-    await submodule1.reload(true);
+    await submodule1.reload({ force: true });
   });
 
   it('add a submodule', async () => {
@@ -73,7 +73,7 @@ describe('submodule', () => {
 
     const submodules = repo1.submodules();
     for (const s of submodules) {
-      await s.update(true);
+      await s.update({ init: true });
     }
   });
 
@@ -181,21 +181,21 @@ describe('submodule', () => {
       if (failure === 'an unreachable remote' || failure === 'an empty URL') {
         const missing = pathToFileURL(path.join(childPath, 'missing')).toString();
         parent.config().setString('submodule.child.url', failure === 'an empty URL' ? '' : missing);
-        await expect(submodule.update(true)).rejects.toThrowError();
+        await expect(submodule.update({ init: true })).rejects.toThrowError();
         parent.config().setString('submodule.child.url', childUrl);
       }
       if (failure === 'a callback that throws') {
         const options = updateTips(() => {
           throw new Error('stop');
         });
-        await expect(submodule.update(true, options)).rejects.toThrowError('stop');
+        await expect(submodule.update({ ...options, init: true })).rejects.toThrowError('stop');
         await expect(added.clone(options)).rejects.toThrowError('stop');
       }
       if (failure === 'a locked index' || failure === 'a locked HEAD') {
         const file = failure === 'a locked index' ? 'index.lock' : 'HEAD.lock';
         const lockOf = (repo: Repository) => path.join(repo.path(), 'modules', 'child', file);
         const lock = (repo: Repository) => updateTips(() => writeFileSync(lockOf(repo), ''));
-        await expect(submodule.update(true, lock(parent))).rejects.toThrowError(/lock/);
+        await expect(submodule.update({ ...lock(parent), init: true })).rejects.toThrowError(/lock/);
         await expect(added.clone(lock(other))).rejects.toThrowError(/lock/);
         await Promise.all([parent, other].map(repo => fs.rm(lockOf(repo))));
       }
@@ -203,11 +203,11 @@ describe('submodule', () => {
         const directory = path.join(parent.path(), 'modules', 'child');
         await fs.mkdir(directory, { recursive: true });
         await fs.writeFile(path.join(directory, 'config.lock'), '');
-        await expect(submodule.update(true)).rejects.toThrowError(/lock/);
+        await expect(submodule.update({ init: true })).rejects.toThrowError(/lock/);
         await fs.rm(path.join(directory, 'config.lock'));
       }
 
-      await submodule.update(true);
+      await submodule.update({ init: true });
       const cloned = await added.clone();
 
       const expected = {
@@ -238,7 +238,7 @@ describe('submodule', () => {
         writeFileSync(path.join(directory, 'first'), 'mine');
       });
 
-      const result = operation === 'update' ? submodule.update(true, options) : submodule.clone(options);
+      const result = operation === 'update' ? submodule.update({ ...options, init: true }) : submodule.clone(options);
 
       await expect(result).rejects.toThrowError(/'first' already exists and differs/);
       expect(await fs.readFile(path.join(directory, 'first'), 'utf8')).toBe('mine');
@@ -252,7 +252,9 @@ describe('submodule', () => {
       await fs.writeFile(path.join(directory, '.gitignore'), 'first\n');
       await fs.writeFile(path.join(directory, 'first'), 'mine');
 
-      const result = parent.getSubmodule('child').update(true, { checkout: { force: true, overwriteIgnored: false } });
+      const result = parent
+        .getSubmodule('child')
+        .update({ init: true, checkout: { force: true, overwriteIgnored: false } });
 
       await expect(result).rejects.toThrowError(/conflict/);
       expect(await fs.readFile(path.join(directory, 'first'), 'utf8')).toBe('mine');
@@ -332,7 +334,7 @@ describe('submodule', () => {
       const parent = await createParent(pathToFileURL(childPath).toString(), tip);
       parent.config().setString('submodule.child.url', path.relative(process.cwd(), childPath));
 
-      await parent.getSubmodule('child').update(true);
+      await parent.getSubmodule('child').update({ init: true });
 
       const url = (await parent.getSubmodule('child').open()).getRemote('origin').url();
       expect(path.isAbsolute(url)).toBe(true);
@@ -347,8 +349,8 @@ describe('submodule', () => {
         const childUrl = pathToFileURL(childPath).toString();
         const parent = await createParent(childUrl, tip);
         const submodule = parent.getSubmodule('child');
-        await submodule.init(false);
-        const repo = await submodule.repoInit(true);
+        await submodule.init();
+        const repo = await submodule.repoInit({ useGitlink: true });
         repo.config().setString('remote.origin.url', originUrl || childUrl);
         return { childUrl, parent, submodule, repo, tip };
       }
@@ -363,7 +365,7 @@ describe('submodule', () => {
         const stagedId = index.getByPath('first')!.id;
         await fs.writeFile(file, 'first\n');
 
-        await expect(submodule.update(false)).rejects.toThrowError(/already exists and differs/);
+        await expect(submodule.update()).rejects.toThrowError(/already exists and differs/);
 
         index.read(true);
         expect(index.getByPath('first')!.id).toBe(stagedId);
@@ -372,7 +374,7 @@ describe('submodule', () => {
       it('does not fetch a missing commit if allowFetch is false', async () => {
         const { submodule } = await createCallerRepository('');
 
-        await expect(submodule.update(false, { allowFetch: false })).rejects.toThrowError(/object not found/);
+        await expect(submodule.update({ allowFetch: false })).rejects.toThrowError(/object not found/);
       });
 
       it.each([undefined, false])('does not fetch if the commit is there, with allowFetch %s', async allowFetch => {
@@ -381,7 +383,7 @@ describe('submodule', () => {
         const remote = await repo.createRemote('other', childUrl);
         await remote.fetch([]);
 
-        await submodule.update(false, { allowFetch });
+        await submodule.update({ allowFetch });
 
         expect(submodule.workdirId()).toBe(tip);
         expect(repo.statuses().isEmpty()).toBe(true);
@@ -391,7 +393,7 @@ describe('submodule', () => {
         const { parent, submodule, tip } = await createCallerRepository('');
         parent.config().setString('submodule.child.url', missingUrl);
 
-        await submodule.update(false);
+        await submodule.update();
 
         expect(submodule.workdirId()).toBe(tip);
       });
@@ -418,7 +420,7 @@ describe('submodule', () => {
       const next = child.commit(tree, 'third', { updateRef: 'HEAD', author, committer: author, parents: [tip] });
       const parent = await createParent(pathToFileURL(childPath).toString(), next);
       const submodule = parent.getSubmodule('child');
-      await submodule.update(true);
+      await submodule.update({ init: true });
       const repo = await submodule.open();
       repo.setHeadDetached(repo.getCommit(tip));
       repo.checkoutHead({ force: true, removeUntracked: true });
@@ -440,7 +442,7 @@ describe('submodule', () => {
       const parent = await createParent(childPath, unreachable);
       child.getBranch('temporary', 'Local').delete();
 
-      await parent.getSubmodule('child').update(true);
+      await parent.getSubmodule('child').update({ init: true });
 
       expect((await parent.getSubmodule('child').open()).head().target()).toBe(unreachable);
     });
@@ -451,7 +453,7 @@ describe('submodule', () => {
       const submodule = parent.getSubmodule('child');
       parent.index().removePath('child');
 
-      await expect(submodule.update(true)).rejects.toThrow();
+      await expect(submodule.update({ init: true })).rejects.toThrow();
       expect(submodule.workdirId()).toBeNull();
     });
 
@@ -459,7 +461,7 @@ describe('submodule', () => {
       const { childPath, tip } = await createSource();
       const parent = await createParent(pathToFileURL(childPath).toString(), tip);
       const submodule = parent.getSubmodule('child');
-      await submodule.update(true);
+      await submodule.update({ init: true });
       expect(submodule.workdirId()).toBe(tip);
       await fs.rm(path.join(parent.workdir()!, 'child'), { recursive: true });
 
@@ -472,7 +474,7 @@ describe('submodule', () => {
       const parent = await createParent(pathToFileURL(childPath).toString(), tip);
       await fs.rmdir(path.join(parent.workdir()!, 'child'));
 
-      await parent.getSubmodule('child').update(true);
+      await parent.getSubmodule('child').update({ init: true });
 
       expect((await parent.getSubmodule('child').open()).head().target()).toBe(tip);
     });
@@ -495,7 +497,7 @@ describe('submodule', () => {
     const parentRepo = await openRepository(parentPath);
     const submodule = parentRepo.submodule(pathToFileURL(childPath).toString(), 'child', true);
     const options = { fetch: { credential: { type: 'Plain' } as any } };
-    const result = operation === 'update' ? submodule.update(true, options) : submodule.clone(options);
+    const result = operation === 'update' ? submodule.update({ ...options, init: true }) : submodule.clone(options);
     await expect(result).rejects.toMatchObject({
       code: 'InvalidArg',
       message: 'credential.password is required for Plain credentials',
@@ -512,6 +514,17 @@ describe('submodule', () => {
     await parent.getSubmodule('name').init();
 
     expect(parent.config().getString('submodule.name.url')).toMatch(/lib$/);
+  });
+
+  it('init replaces an existing entry only with the overwrite option', async () => {
+    const repo = await openRepository(await useFixture('empty'));
+    const submodule = repo.submodule('https://example.com/new.git', 'child', true);
+    repo.config().setString('submodule.child.url', 'https://example.com/old.git');
+
+    await submodule.init();
+    expect(repo.config().getString('submodule.child.url')).toBe('https://example.com/old.git');
+    await submodule.init({ overwrite: true });
+    expect(repo.config().getString('submodule.child.url')).toBe('https://example.com/new.git');
   });
 
   it('repo init submodule', async () => {
@@ -551,12 +564,12 @@ describe('submodule', () => {
     expect(submodules).toHaveLength(1);
     const childSubmodule = submodules[0]!;
 
-    await childSubmodule.init(false);
+    await childSubmodule.init();
     expect(childSubmodule.url()).toEqual(childUrl.toString());
 
     // open() is not possible before initializing the repo
     await expect(childSubmodule.open()).rejects.toThrowError();
-    await childSubmodule.repoInit(true);
+    await childSubmodule.repoInit({ useGitlink: true });
     await expect(childSubmodule.open()).resolves.toBeTruthy();
   });
 });

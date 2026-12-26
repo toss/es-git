@@ -19,9 +19,9 @@ class Remote {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | DefaultBranchOptions</span>
+    <span class="param-name">options</span><span class="param-type">DefaultBranchOptions | null</span>
     <br>
-    <p class="param-description">Options for the connection to the remote. Unlike  <code>fetch()</code> , it cannot set custom headers<br>or redirects.</p>
+    <p class="param-description">Options for the connection to the remote. Unlike <code>fetch()</code>, it cannot set custom headers or redirects.</p>
     <ul class="param-ul">
       <li class="param-li">
         <span class="param-name">callbacks</span><span class="param-type">RemoteCallbacks</span>
@@ -96,7 +96,7 @@ class Remote {
     </ul>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>
+    <span class="param-name">signal</span><span class="param-type">AbortSignal | null</span>
     <br>
     <p class="param-description">Abort signal.</p>
   </li>
@@ -118,7 +118,7 @@ class Remote {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws an  <code>InvalidArg</code>  error if an  <code>AbortSignal</code>  is passed as  <code>options</code> , or if  <code>options.credential</code>  is<br>missing a field required by its  <code>type</code> . Throws an error if the connection fails.</p>
+    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.credential</code>  is missing a field required by its  <code>type</code> .<br>Throws an error if the connection fails.</p>
   </li>
 </ul>
 
