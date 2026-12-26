@@ -369,7 +369,7 @@ findEntry(name: string): ConfigEntry | null;
       <li class="param-li">
         <span class="param-name">value</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">이 항목의 값. 값이 정의되지 않은 경우 값은 <code>null</code>이에요.</p>
+        <p class="param-description">이 항목의 값. <code>key</code>처럼 <code>=</code> 없이 이름만 있는 항목이면 생략돼요.</p>
       </li>
     </ul>
   </li>
@@ -608,7 +608,7 @@ getEntry(name: string): ConfigEntry;
       <li class="param-li">
         <span class="param-name">value</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">이 항목의 값. 값이 정의되지 않은 경우 값은 <code>null</code>이 돼요.</p>
+        <p class="param-description">이 항목의 값. <code>key</code>처럼 <code>=</code> 없이 이름만 있는 항목이면 생략돼요.</p>
       </li>
     </ul>
   </li>

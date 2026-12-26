@@ -76,7 +76,7 @@ pub struct AmendOptions {
   pub message: Option<String>,
   /// The encoding for the message in the commit, represented with a standard encoding name.
   /// E.g. "UTF-8".
-  /// If NULL, no encoding header is written and UTF-8 is assumed.
+  /// If it is left out, the new commit keeps the encoding of the amended one.
   pub message_encoding: Option<String>,
 }
 

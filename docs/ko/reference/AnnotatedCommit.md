@@ -32,7 +32,7 @@ refname(): string | null;
   <li class="param-li param-li-root">
     <span class="param-type">string | null</span>
     <br>
-    <p class="param-description">이 Annotated Commit이 참조하는 refname. 참조로부터 생성된 경우, 반환값은 <code>null</code> 이에요.</p>
+    <p class="param-description">이 Annotated Commit이 참조하는 refname. <code>getAnnotatedCommit()</code>으로 커밋에서 만들었으면 <code>null</code>이에요.</p>
   </li>
 </ul>
 

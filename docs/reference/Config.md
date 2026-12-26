@@ -379,7 +379,7 @@ findEntry(name: string): ConfigEntry | null;
       <li class="param-li">
         <span class="param-name">value</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">The value of this entry. If no value is defined, the value will be <code>null</code>.</p>
+        <p class="param-description">The value of this entry. It is left out if the entry has no value, like <code>key</code> without <code>=</code>.</p>
       </li>
     </ul>
   </li>
@@ -626,7 +626,7 @@ getEntry(name: string): ConfigEntry;
       <li class="param-li">
         <span class="param-name">value</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">The value of this entry. If no value is defined, the value will be <code>null</code>.</p>
+        <p class="param-description">The value of this entry. It is left out if the entry has no value, like <code>key</code> without <code>=</code>.</p>
       </li>
     </ul>
   </li>

@@ -261,7 +261,7 @@ pub struct RepositoryCloneOptions {
 
 #[napi(object)]
 pub struct ExtractedSignature {
-  /// GPG signature of the commit, or null if the commit is not signed.
+  /// Signature in the `gpgsig` header of the commit.
   pub signature: String,
   /// Signed data of the commit.
   pub signed_data: String,
@@ -507,9 +507,9 @@ impl Repository {
   }
 
   #[napi(catch_unwind)]
-  /// Extract a signature from an object identified by its ID.
+  /// Extract the signature of a commit identified by its ID.
   ///
-  /// This method can be used for any object that may be signed, such as commits or tags.
+  /// This reads the `gpgsig` header, which holds a GPG or an SSH signature.
   ///
   /// @category Repository/Methods
   ///
@@ -520,9 +520,9 @@ impl Repository {
   /// }
   /// ```
   ///
-  /// @param {string} oid - Object ID (SHA1) of the signed object to extract the signature from.
-  /// @returns An ExtractedSignature object containing the signature and signed data if the object is signed,
-  ///          or null if the object is not signed.
+  /// @param {string} oid - ID (SHA1) of the commit.
+  /// @returns The signature and the signed data, or `null` if the commit has no such header. It is `null`
+  /// too if there is no commit with this ID.
   ///
   /// @example
   /// ```ts
@@ -535,11 +535,11 @@ impl Repository {
   /// const signatureInfo = repo.extractSignature(commit.id());
   ///
   /// if (signatureInfo) {
-  ///   console.log('Object is signed!');
+  ///   console.log('Commit is signed!');
   ///   console.log('Signature:', signatureInfo.signature);
   ///   console.log('Signed data:', signatureInfo.signedData);
   /// } else {
-  ///   console.log('Object is not signed');
+  ///   console.log('No signature in the gpgsig header');
   /// }
   /// ```
   pub fn extract_signature(&self, oid: String) -> crate::Result<Option<ExtractedSignature>> {

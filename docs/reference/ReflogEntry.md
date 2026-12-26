@@ -45,7 +45,7 @@ committer(): Signature;
 Get the message of this reflog entry.
 
 ```ts
-message(): string;
+message(): string | null;
 ```
 
 ### Returns
