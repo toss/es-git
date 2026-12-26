@@ -1,10 +1,20 @@
+import './no-git-config';
+
 import { writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { cloneRepository, initRepository, openRepository, type Repository } from '../index';
+import {
+  cloneRepository,
+  initRepository,
+  openRepository,
+  type Repository,
+  type SubmoduleIgnore,
+  SubmoduleStatus,
+  submoduleStatusContains,
+} from '../index';
 import { commitFiles, useFixture } from './fixtures';
 import { makeTmpDir } from './tmp';
 
@@ -26,6 +36,180 @@ describe('submodule', () => {
     expect(() => repo.getSubmodule('not_exists')).toThrowError(
       expect.objectContaining({ code: 'NotFound', errorClass: 'Submodule' })
     );
+  });
+
+  it.each([true, false])('puts the repository of a submodule in .git/modules with useGitlink %s', async useGitlink => {
+    const parentPath = await useFixture('empty');
+    const repo = await openRepository(parentPath);
+
+    repo.submodule('https://example.com/child.git', 'child', useGitlink);
+
+    const link = await fs.lstat(path.join(parentPath, 'child/.git'));
+    expect(link.isFile()).toBe(useGitlink);
+    const directory = path.join(parentPath, useGitlink ? '.git/modules/child' : 'child/.git');
+    expect(await fs.readdir(directory)).toContain('HEAD');
+  });
+
+  it('finds a submodule by its path if it has another name', async () => {
+    const parentPath = await useFixture('empty');
+    await fs.writeFile(
+      path.join(parentPath, '.gitmodules'),
+      '[submodule "library"]\n\tpath = vendor/lib\n\turl = https://example.com/lib.git\n'
+    );
+    const repo = await openRepository(parentPath);
+
+    expect(repo.getSubmodule('vendor/lib').name()).toBe('library');
+    expect(repo.getSubmodule('library').path()).toBe('vendor/lib');
+  });
+
+  describe('with a section in .gitmodules that has no path', () => {
+    const STRAY_SECTION = '[submodule "stray"]\n\tshallow = true\n';
+
+    it('submodules() still lists one that only HEAD has', async () => {
+      const parentPath = await useFixture('commits');
+      const repo = await openRepository(parentPath);
+      await fs.cp(await useFixture('commits'), path.join(parentPath, 'child'), { recursive: true });
+      repo.index().addPath('child');
+      await commitFiles(repo, {}, 'add submodule');
+      repo.index().removePath('child');
+      repo.index().write();
+      await fs.writeFile(path.join(parentPath, '.gitmodules'), STRAY_SECTION);
+
+      expect(repo.submodules().map(x => x.path())).toEqual(['child']);
+    });
+
+    it('submodules() names one whose name is not UTF-8 in its error', async () => {
+      const parentPath = await useFixture('commits');
+      const section = Buffer.from('[submodule "caf\xe9"]\n\tpath = cafe\n\turl = ./cafe\n', 'latin1');
+      await fs.writeFile(path.join(parentPath, '.gitmodules'), Buffer.concat([section, Buffer.from(STRAY_SECTION)]));
+      const repo = await openRepository(parentPath);
+
+      expect(() => repo.submodules()).toThrow("submodule 'caf\ufffd' is not valid UTF-8");
+    });
+  });
+
+  describe('settings in .gitmodules', () => {
+    async function createParent() {
+      const parentPath = await useFixture('empty');
+      const repo = await openRepository(parentPath);
+      repo.submodule('https://example.com/child.git', 'child', true);
+      const readSettings = () => fs.readFile(path.join(parentPath, '.gitmodules'), 'utf8');
+      return { repo, readSettings };
+    }
+
+    it('have defaults', async () => {
+      const { repo } = await createParent();
+      const submodule = repo.getSubmodule('child');
+      expect([submodule.ignoreRule(), submodule.updateStrategy()]).toEqual(['None', 'Checkout']);
+    });
+
+    it.each([
+      ['None', 'none'],
+      ['Untracked', 'untracked'],
+      ['Dirty', 'dirty'],
+      ['All', 'all'],
+    ] as const)('store and read back the ignore rule %s', async (rule, stored) => {
+      const { repo, readSettings } = await createParent();
+      repo.submoduleSetIgnore('child', rule);
+      expect(await readSettings()).toContain(`\tignore = ${stored}\n`);
+      expect(repo.getSubmodule('child').ignoreRule()).toBe(rule);
+    });
+
+    it.each([
+      ['Rebase', 'rebase'],
+      ['Merge', 'merge'],
+      ['None', 'none'],
+    ] as const)('store and read back the update strategy %s', async (strategy, stored) => {
+      const { repo, readSettings } = await createParent();
+      repo.submoduleSetUpdate('child', strategy);
+      expect(await readSettings()).toContain(`\tupdate = ${stored}\n`);
+      expect(repo.getSubmodule('child').updateStrategy()).toBe(strategy);
+    });
+
+    it('store and read back the branch', async () => {
+      const { repo, readSettings } = await createParent();
+      repo.submoduleSetBranch('child', 'stable');
+      expect(await readSettings()).toContain('\tbranch = stable\n');
+      expect(repo.getSubmodule('child').branch()).toBe('stable');
+    });
+  });
+
+  describe('state', () => {
+    const { InHead, InIndex, InConfig, InWD, IndexAdded, IndexModified, WDModified, WDWDModified, WDUntracked } =
+      SubmoduleStatus;
+    const everywhere = InHead | InIndex | InConfig | InWD;
+
+    async function createParent() {
+      const parentPath = await useFixture('commits');
+      const parent = await openRepository(parentPath);
+      const submodule = parent.submodule(pathToFileURL(await useFixture('commits')).toString(), 'child', true);
+      const child = await submodule.clone();
+      return { parentPath, parent, submodule, child, tip: child.head().target()! };
+    }
+
+    it('addFinalize stages the submodule and .gitmodules', async () => {
+      const { parentPath, submodule, tip } = await createParent();
+
+      submodule.addFinalize();
+
+      const index = (await openRepository(parentPath)).index();
+      expect(index.getByPath('child')).toMatchObject({ mode: 0o160000, id: tip });
+      expect(index.getByPath('.gitmodules')).not.toBeNull();
+    });
+
+    it('follows a new commit of the submodule into the index and HEAD', async () => {
+      const { parentPath, parent, submodule, child, tip } = await createParent();
+      const read = async () => {
+        await submodule.reload({ force: true });
+        return {
+          ids: [submodule.headId(), submodule.indexId(), submodule.workdirId()],
+          status: parent.submoduleStatus('child', 'None'),
+          written: (await openRepository(parentPath)).index().getByPath('child')?.id,
+        };
+      };
+      submodule.addFinalize();
+      const added = InIndex | InConfig | InWD | IndexAdded;
+      expect(await read()).toEqual({ ids: [null, tip, tip], status: added, written: tip });
+      await commitFiles(parent, {}, 'add submodule');
+      expect(await read()).toEqual({ ids: [tip, tip, tip], status: everywhere, written: tip });
+
+      const next = await commitFiles(child, { third: 'third' }, 'third');
+      expect(await read()).toEqual({ ids: [tip, tip, next], status: everywhere | WDModified, written: tip });
+      submodule.addToIndex(true);
+      expect(await read()).toEqual({ ids: [tip, next, next], status: everywhere | IndexModified, written: next });
+    });
+
+    it.each([false, undefined])('addToIndex(%s) leaves writing the index to the caller', async writeIndex => {
+      const { parentPath, parent, submodule, tip } = await createParent();
+      const writtenId = async () => (await openRepository(parentPath)).index().getByPath('child')?.id;
+
+      submodule.addToIndex(writeIndex);
+      expect(await writtenId()).toBeUndefined();
+      parent.index().write();
+      expect(await writtenId()).toBe(tip);
+    });
+
+    it('leaves out of the status what the ignore rule covers', async () => {
+      const { parent, submodule, child } = await createParent();
+      submodule.addFinalize();
+      await commitFiles(parent, {}, 'add submodule');
+      await fs.writeFile(path.join(child.workdir()!, 'first'), 'edited');
+      await fs.writeFile(path.join(child.workdir()!, 'untracked'), 'untracked');
+
+      const status = (ignore: SubmoduleIgnore) => parent.submoduleStatus('child', ignore);
+      expect(status('None')).toBe(everywhere | WDWDModified | WDUntracked);
+      expect(status('Untracked')).toBe(everywhere | WDWDModified);
+      expect(status('Dirty')).toBe(everywhere);
+
+      await commitFiles(child, { third: 'third' }, 'third');
+      expect(status('Dirty')).toBe(everywhere | WDModified);
+      expect(status('All')).toBe(everywhere);
+    });
+
+    it('submoduleStatusContains needs every given flag', () => {
+      expect(submoduleStatusContains(everywhere, InHead | InWD)).toBe(true);
+      expect(submoduleStatusContains(everywhere, InHead | WDModified)).toBe(false);
+    });
   });
 
   it('sync copies the URL in .gitmodules to the config and to the origin of the submodule', async () => {
@@ -189,6 +373,34 @@ describe('submodule', () => {
       await expect(result).rejects.toThrowError(/'first' already exists and differs/);
       expect(await fs.readFile(path.join(directory, 'first'), 'utf8')).toBe('mine');
       expect(await fs.readdir(directory)).not.toContain('second');
+    });
+
+    it.each(['update', 'clone'] as const)('%s overwrites a differing file with force', async operation => {
+      const { childPath, tip } = await createSource();
+      const childUrl = pathToFileURL(childPath).toString();
+      const parent =
+        operation === 'update' ? await createParent(childUrl, tip) : await openRepository(await useFixture('commits'));
+      const submodule =
+        operation === 'update' ? parent.getSubmodule('child') : parent.submodule(childUrl, 'child', true);
+      const file = path.join(parent.workdir()!, 'child', 'first');
+      await fs.writeFile(file, 'mine');
+
+      const options = { checkout: { force: true } };
+      await (operation === 'update' ? submodule.update({ ...options, init: true }) : submodule.clone(options));
+
+      expect((await fs.readFile(file, 'utf8')).trimEnd()).toBe('first');
+    });
+
+    it('needs init before update, or the init option', async () => {
+      const { childPath, tip } = await createSource();
+      const submodule = (await createParent(pathToFileURL(childPath).toString(), tip)).getSubmodule('child');
+
+      await expect(submodule.update()).rejects.toThrowError('submodule is not initialized');
+      expect(submodule.workdirId()).toBeNull();
+
+      await submodule.init();
+      await submodule.update();
+      expect(submodule.workdirId()).toBe(tip);
     });
 
     it('keeps an ignored file with force if overwriteIgnored is false', async () => {
@@ -379,6 +591,63 @@ describe('submodule', () => {
 
       expect(submodule.workdirId()).toBe(next);
       expect([...(await submodule.open()).statuses().iter()]).toEqual([]);
+    });
+
+    describe('a later update', () => {
+      /** A submodule checked out at `tip`, whose parent records the commit `next` that changes the file `first`. */
+      async function createOutdated() {
+        const { child, childPath, tip } = await createSource();
+        const next = await commitFiles(child, { first: 'next' }, 'next');
+        const parent = await createParent(pathToFileURL(childPath).toString(), next);
+        const submodule = parent.getSubmodule('child');
+        await submodule.update({ init: true });
+        const repo = await submodule.open();
+        repo.setHeadDetached(repo.getCommit(tip));
+        repo.checkoutHead({ force: true });
+        await submodule.reload({ force: true });
+        const read = (name: string) => fs.readFile(path.join(repo.workdir()!, name), 'utf8');
+        const write = (name: string) => fs.writeFile(path.join(repo.workdir()!, name), 'mine');
+        return { parent, submodule, repo, tip, next, read, write };
+      }
+
+      it('keeps edited files that it does not change', async () => {
+        const { submodule, next, read, write } = await createOutdated();
+        await write('second');
+
+        await submodule.update();
+
+        expect(submodule.workdirId()).toBe(next);
+        expect([await read('first'), await read('second')]).toEqual(['next', 'mine']);
+      });
+
+      it('overwrites an edited file only with force', async () => {
+        const { submodule, tip, next, read, write } = await createOutdated();
+        await write('first');
+
+        await expect(submodule.update()).rejects.toThrowError(expect.objectContaining({ code: 'Conflict' }));
+        expect(submodule.workdirId()).toBe(tip);
+        expect(await read('first')).toBe('mine');
+
+        await submodule.update({ checkout: { force: true } });
+        expect(submodule.workdirId()).toBe(next);
+        expect(await read('first')).toBe('next');
+      });
+
+      it('fetches from the remote that the checked out branch tracks', async () => {
+        const { childPath, branch } = await createSource();
+        const forkPath = await useFixture('commits');
+        const forkUrl = pathToFileURL(forkPath).toString();
+        const onlyInFork = await commitFiles(await openRepository(forkPath), { forked: 'forked' }, 'forked');
+        const parent = await createParent(forkUrl, onlyInFork);
+        const repo = await cloneRepository(childPath, path.join(parent.workdir()!, 'child'));
+        repo.createRemote('fork', forkUrl);
+        repo.config().setString(`branch.${branch}.remote`, 'fork');
+        const submodule = parent.getSubmodule('child');
+
+        await submodule.update();
+
+        expect(submodule.workdirId()).toBe(onlyInFork);
+      });
     });
 
     it('checks out a commit that no reference of a local repository reaches', async () => {

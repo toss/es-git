@@ -48,7 +48,7 @@ export async function listen(handler: http.RequestListener, tls?: TlsCertificate
   servers.push(server);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  return { url: `${tls != null ? 'https' : 'http'}://127.0.0.1:${port}`, close: () => close(server) };
+  return { url: `${tls != null ? 'https' : 'http'}://127.0.0.1:${port}`, server, close: () => close(server) };
 }
 
 /**
@@ -100,6 +100,27 @@ export async function createRejectingServer(): Promise<AuthServer> {
     rejectUnauthorized(res);
   });
   return { url, authorizations };
+}
+
+/** HTTP proxy that refuses every tunnel. `targets` are the hosts it was asked to connect to, such as `example.com:443`. */
+export async function createRefusingProxy(): Promise<{ url: string; targets: string[] }> {
+  const targets: string[] = [];
+  const { url, server } = await listen((_, res) => res.writeHead(502).end());
+  server.on('connect', (req, socket) => {
+    targets.push(req.url ?? '');
+    socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+  });
+  return { url, targets };
+}
+
+/** Listener that takes connections but serves no TLS, so a request to its `https://` URL fails after it connected. */
+export async function createConnectionCounter(): Promise<{ url: string; count: () => number }> {
+  let connections = 0;
+  const { url, server } = await listen((_, res) => res.writeHead(400).end());
+  server.on('connection', () => {
+    connections += 1;
+  });
+  return { url: url.replace('http://', 'https://'), count: () => connections };
 }
 
 /** HTTP server that redirects every request to the same path on `target`. */
@@ -180,12 +201,26 @@ export async function serveGitRepositories(root: string): Promise<string> {
   return url;
 }
 
+/** The environment without git's variables and without the config and the language of the user. */
+function cleanGitEnv(home: string): NodeJS.ProcessEnv {
+  const inherited = Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_'));
+  return {
+    ...Object.fromEntries(inherited),
+    HOME: home,
+    XDG_CONFIG_HOME: home,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    LC_ALL: 'C',
+    LANGUAGE: '',
+  };
+}
+
 function gitHttpBackend(root: string, user: string): http.RequestListener {
   return (req, res) => {
     const { pathname, search } = new URL(req.url ?? '/', 'http://localhost');
     const child = spawn('git', ['http-backend'], {
       env: {
-        ...process.env,
+        ...cleanGitEnv(root),
         GIT_PROJECT_ROOT: root,
         GIT_HTTP_EXPORT_ALL: '1',
         PATH_INFO: pathname,

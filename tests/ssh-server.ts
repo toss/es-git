@@ -31,7 +31,7 @@ async function findSshd(): Promise<string | null> {
 export interface SshServer {
   /**
    * `ssh://` URL without a username of a repository path on the server. Nothing is served; the server only
-   * exchanges host keys and turns down every login.
+   * exchanges host keys and turns down every login, unless `authorizedKeys` was given.
    */
   url: string;
   /** SHA-256 of the server's host key blob, as `ssh-keygen -l` prints it without the `SHA256:` prefix (base64). */
@@ -39,11 +39,12 @@ export interface SshServer {
 }
 
 /**
- * SSH server with a fresh ed25519 host key, which accepts no logins.
+ * SSH server with a fresh ed25519 host key, which accepts only logins of the current user with a key of the public
+ * key file `authorizedKeys`.
  *
  * Runs the system `sshd` as the current user. `null` when `sshd` or `ssh-keygen` is not installed or does not start.
  */
-export async function createSshServer(): Promise<SshServer | null> {
+export async function createSshServer(authorizedKeys = 'none'): Promise<SshServer | null> {
   const sshd = await findSshd();
   if (sshd == null) {
     return null;
@@ -63,9 +64,15 @@ export async function createSshServer(): Promise<SshServer | null> {
   const config = path.join(dir, 'sshd_config');
   await fs.writeFile(
     config,
-    [`HostKey ${hostKey}`, 'PidFile none', 'StrictModes no', 'UsePAM no', 'AuthenticationMethods publickey', ''].join(
-      '\n'
-    )
+    [
+      `HostKey ${hostKey}`,
+      'PidFile none',
+      'StrictModes no',
+      'UsePAM no',
+      'AuthenticationMethods publickey',
+      `AuthorizedKeysFile ${authorizedKeys}`,
+      '',
+    ].join('\n')
   );
   const child = spawn(sshd, ['-D', '-e', '-f', config, '-p', String(port), '-o', 'ListenAddress=127.0.0.1'], {
     stdio: 'ignore',
@@ -75,6 +82,50 @@ export async function createSshServer(): Promise<SshServer | null> {
     return null;
   }
   return { url: `ssh://127.0.0.1:${port}/repo.git`, fingerprint };
+}
+
+/**
+ * Makes an ed25519 key pair and returns the path of the private key. The public key is in `<path>.pub`. `null` when
+ * `ssh-keygen` is not installed.
+ */
+export async function createSshKey(passphrase = ''): Promise<string | null> {
+  const keyPath = path.join(await makeTmpDir('ssh-key'), 'id_ed25519');
+  const { status } = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', passphrase, '-f', keyPath]);
+  return status === 0 ? keyPath : null;
+}
+
+/**
+ * Whether the current user can log in to `server` with the key file `keyPath` and find git there. Neither is certain:
+ * the account may be locked or have no shell.
+ */
+export function canUseGit(server: SshServer, keyPath: string): boolean {
+  const { hostname, port } = new URL(server.url);
+  const options = [
+    'BatchMode=yes',
+    'IdentitiesOnly=yes',
+    'IdentityAgent=none',
+    'StrictHostKeyChecking=no',
+    'UserKnownHostsFile=/dev/null',
+  ];
+  const args = ['-F', 'none', '-i', keyPath, '-p', port, ...options.flatMap(x => ['-o', x]), hostname];
+  return spawnSync('ssh', [...args, 'command -v git-upload-pack'], { timeout: 20_000 }).status === 0;
+}
+
+/** Starts an `ssh-agent` with the key file `keyPath` and returns its socket. `null` when it does not start. */
+export async function createSshAgent(keyPath: string): Promise<string | null> {
+  // The path of a socket has a limit of about 100 characters.
+  const socket = path.join(await makeTmpDir('agent'), 's');
+  const child = spawn('ssh-agent', ['-D', '-a', socket], { stdio: 'ignore' });
+  child.on('error', () => {});
+  processes.push(child);
+  const add = () => spawnSync('ssh-add', ['-q', keyPath], { env: { ...process.env, SSH_AUTH_SOCK: socket } }).status;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (add() === 0) {
+      return socket;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return null;
 }
 
 async function freePort(): Promise<number> {

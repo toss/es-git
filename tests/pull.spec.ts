@@ -1176,6 +1176,28 @@ describe('pull', () => {
         error: /not a valid remote/,
       },
       {
+        name: 'a remote that is not the configured one, without branch',
+        prepare: local => local.createRemote('mirror', local.getRemote('origin').url()),
+        options: { remote: 'mirror' },
+        error: /'mirror' is not the configured remote of 'main'; pass `branch`/,
+      },
+      {
+        name: 'HEAD on something that is not a branch',
+        prepare: local => writeFileSync(path.join(local.path(), 'HEAD'), 'ref: refs/remotes/origin/main\n'),
+        options: { remote: 'origin', branch: 'main' },
+        error: /'refs\/remotes\/origin\/main', which is not a branch/,
+      },
+      {
+        name: 'pull.ff=sometimes',
+        prepare: local => local.config().setString('pull.ff', 'sometimes'),
+        error: /invalid value for `pull.ff`: 'sometimes'/,
+      },
+      {
+        name: 'pull.rebase=sometimes',
+        prepare: local => local.config().setString('pull.rebase', 'sometimes'),
+        error: /invalid value for `pull.rebase`: 'sometimes'/,
+      },
+      {
         name: 'pull.rebase=merges',
         prepare: local => local.config().setString('pull.rebase', 'merges'),
         error: /`pull.rebase=merges` is not supported/,
@@ -1324,6 +1346,27 @@ describe('pull', () => {
     expect(await readFile(local, 'a.txt')).toBe('a\n');
   });
 
+  it.skipIf(systemPullConfig)('leaves an unborn branch and its files alone if one is in the way', async () => {
+    const { remotePath, publish } = await setup();
+    await publish({ 'staged.txt': 'same\n', 'untracked.txt': 'theirs\n' }, 'remote');
+    const local = await initRepository(await makeTmpDir('pull-unborn'), { initialHead: 'main' });
+    local.createRemote('origin', remotePath);
+    await fs.writeFile(path.join(local.workdir()!, 'staged.txt'), 'same\n');
+    await fs.writeFile(path.join(local.workdir()!, 'untracked.txt'), 'mine\n');
+    local.index().addPath('staged.txt');
+    local.index().write();
+
+    await expect(local.pull({ remote: 'origin', branch: 'main' })).rejects.toMatchObject({
+      code: 'LocalChangesConflict',
+      conflicts: ['staged.txt', 'untracked.txt'],
+    });
+
+    expect(() => local.head()).toThrow(expect.objectContaining({ code: 'UnbornBranch' }));
+    expect(await readFile(local, 'untracked.txt')).toBe('mine\n');
+    expect(local.index().getByPath('staged.txt')).not.toBeNull();
+    expect(local.index().getByPath('untracked.txt')).toBeNull();
+  });
+
   it.each([
     {
       name: 'rewritten upstream',
@@ -1380,5 +1423,159 @@ describe('pull', () => {
     expect(local.revparseSingle(`${result.head}^`)).toBe(fetched);
     expect(local.revparseSingle(`${fetched}^`)).toBe(shared);
     expect(await readFile(local, 'a.txt')).toBe('changed\n');
+  });
+
+  it('leaves out local commits whose change the upstream has in another commit', async () => {
+    const { local, publish } = await setup();
+    await commitFiles(local, { 'a.txt': 'a\n' }, 'local a');
+    await commitFiles(local, { 'l.txt': 'l\n' }, 'local l');
+    const fetched = await publish({ 'a.txt': 'a\n' }, 'upstream a');
+
+    const result = await local.pull({ strategy: 'Rebase', committer: sig });
+
+    expect(result).toMatchObject({ status: 'Rebase', fetchHead: fetched });
+    expect(local.getCommit(result.head).message()).toBe('local l');
+    expect(local.revparseSingle(`${result.head}^`)).toBe(fetched);
+  });
+
+  it.each<{ strategy: PullStrategy; diverged: boolean }>([
+    { strategy: 'FfOnly', diverged: false },
+    { strategy: 'Merge', diverged: true },
+    { strategy: 'Rebase', diverged: true },
+  ])('pulls into a detached HEAD with $strategy and leaves every branch where it is', async ({
+    strategy,
+    diverged,
+  }) => {
+    const { base, local, publish } = await setup();
+    const fetched = await publish({ 'a.txt': 'a\n' }, 'remote');
+    local.setHeadDetached(local.getCommit(base));
+    if (diverged) {
+      await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
+    }
+
+    const result = await local.pull({ remote: 'origin', branch: 'main', strategy, committer: sig });
+
+    expect(result).toMatchObject({ status: diverged ? strategy : 'FastForward', fetchHead: fetched });
+    expect(local.isHeadDetached()).toBe(true);
+    expect(headOf(local)).toBe(result.head);
+    expect(local.getReference('refs/heads/main').target()).toBe(base);
+    expect(await readFile(local, 'a.txt')).toBe('a\n');
+    expect(await readFile(local, 'l.txt')).toBe(diverged ? 'l\n' : null);
+  });
+
+  // In a rebase, "ours" is the upstream that the local commits are replayed on.
+  it.each([
+    { strategy: 'Merge', fileFavor: 'Ours', content: 'local\n' },
+    { strategy: 'Merge', fileFavor: 'Theirs', content: 'remote\n' },
+    { strategy: 'Rebase', fileFavor: 'Ours', content: 'remote\n' },
+    { strategy: 'Rebase', fileFavor: 'Theirs', content: 'local\n' },
+  ] as const)('resolves conflicts with mergeOptions.fileFavor: $strategy, $fileFavor', async testCase => {
+    const { strategy, fileFavor, content } = testCase;
+    const { local, publish } = await setup();
+    await publish({ 'base.txt': 'remote\n' }, 'remote');
+    // A commit without a change of its own is left out of a rebase, so this one has another file too.
+    await commitFiles(local, { 'base.txt': 'local\n', 'l.txt': 'l\n' }, 'local');
+
+    const { status } = await local.pull({ strategy, committer: sig, mergeOptions: { fileFavor } });
+
+    expect(status).toBe(strategy);
+    expect(await readFile(local, 'base.txt')).toBe(content);
+  });
+
+  describe('signs what it creates', () => {
+    const configured = { name: 'Configured', email: 'configured@example.com' };
+    const given = { name: 'Given', email: 'given@example.com', timestamp: 1_700_000_000, offset: 540 };
+
+    async function pullDiverged(strategy: PullStrategy, prepare: (local: Repository) => void, options?: PullOptions) {
+      const { local, publish } = await setup();
+      await publish({ 'a.txt': 'a\n' }, 'remote');
+      await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
+      prepare(local);
+      const before = contents(local);
+      return { local, before, pulled: local.pull({ strategy, ...options }) };
+    }
+
+    const configure = (local: Repository) => {
+      local.config().setString('user.name', configured.name);
+      local.config().setString('user.email', configured.email);
+    };
+
+    it.each([
+      { strategy: 'Merge', options: { committer: given }, author: given, committer: given },
+      { strategy: 'Merge', options: {}, author: configured, committer: configured },
+      { strategy: 'Rebase', options: { committer: given }, author: sig, committer: given },
+      { strategy: 'Rebase', options: {}, author: sig, committer: configured },
+    ] as const)('$strategy with $options as $committer.name', async ({ strategy, options, author, committer }) => {
+      const { local, pulled } = await pullDiverged(strategy, configure, options);
+
+      const commit = local.getCommit((await pulled).head);
+
+      expect(commit.author()).toMatchObject(author);
+      expect(commit.committer()).toMatchObject(committer);
+    });
+
+    it.each(['Merge', 'Rebase'] as const)('%s only if there is a signature', async strategy => {
+      const { local, before, pulled } = await pullDiverged(strategy, () => {});
+
+      await expect(pulled).rejects.toThrow(/no `committer` given and no default signature/);
+
+      expect(local.state()).toBe('Clean');
+      expect(contents(local)).toEqual(before);
+    });
+  });
+
+  it.each<{ name: string; options?: PullOptions; merge?: string; branch: 'main' | 'other' }>([
+    { name: 'the configured branch of the configured remote', options: { remote: 'origin' }, branch: 'main' },
+    { name: 'a branch configured with another name', merge: 'refs/heads/other', branch: 'other' },
+    { name: 'a given branch of the configured remote', options: { branch: 'other' }, branch: 'other' },
+    { name: 'a branch given as a reference', options: { branch: 'refs/heads/other' }, branch: 'other' },
+  ])('fetches $name', async ({ options, merge, branch }) => {
+    const { author, base, local, publish } = await setup();
+    const tips = { main: await publish({ 'a.txt': 'main\n' }, 'main'), other: '' };
+    tips.other = await commitFiles(author, { 'a.txt': 'other\n' }, 'other', { parents: [base] });
+    author.createBranch('other', author.getCommit(tips.other));
+    await author.getRemote('origin').push(['refs/heads/other:refs/heads/other']);
+    if (merge) {
+      local.config().setString('branch.main.merge', merge);
+    }
+
+    const result = await local.pull({ strategy: 'FfOnly', ...options });
+
+    expect(result).toMatchObject({ status: 'FastForward', head: tips[branch], fetchHead: tips[branch] });
+  });
+
+  it('throws if the remote does not have the branch', async () => {
+    const { local } = await setup();
+    const before = contents(local);
+
+    await expect(local.pull({ remote: 'origin', branch: 'missing' })).rejects.toThrow(
+      "couldn't find remote ref 'refs/heads/missing' on 'origin'"
+    );
+
+    expect(contents(local)).toEqual(before);
+  });
+
+  it.each<PullStrategy>([
+    'FfOnly',
+    'Merge',
+    'Rebase',
+  ])('integrates nothing with %s if it is aborted at the end of the fetch', async strategy => {
+    const { local, publish } = await setup();
+    const fetched = await publish({ 'base.txt': 'remote\n' }, 'remote');
+    if (strategy !== 'FfOnly') {
+      await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
+    }
+    const before = contents(local);
+    const controller = new AbortController();
+    const reason = new Error('no longer needed');
+    const callbacks = { updateTips: () => controller.abort(reason) };
+
+    await expect(local.pull({ strategy, committer: sig, fetch: { callbacks } }, controller.signal)).rejects.toBe(
+      reason
+    );
+
+    expect(local.getReference('refs/remotes/origin/main').target()).toBe(fetched);
+    expect(local.state()).toBe('Clean');
+    expect(contents(local)).toEqual(before);
   });
 });
