@@ -256,9 +256,7 @@ async function main() {
       mismatches.push({ expected, actual });
     }
   }
-  process.stdout.write(
-    JSON.stringify({ total: items.length, mismatches: mismatches.slice(0, 3), bad: mismatches.length })
-  );
+  process.stdout.write(JSON.stringify({ total: items.length, mismatches: mismatches.slice(0, 3) }));
 }
 
 main();

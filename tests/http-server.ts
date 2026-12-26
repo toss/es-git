@@ -7,11 +7,17 @@ import path from 'node:path';
 import { afterAll } from 'vitest';
 import { makeTmpDir } from './tmp';
 
+export const hasGit = spawnSync('git', ['--version']).status === 0;
+
 const servers: Array<http.Server | https.Server> = [];
 
+function close(server: http.Server | https.Server) {
+  server.closeAllConnections();
+  return new Promise(resolve => server.close(resolve));
+}
+
 afterAll(async () => {
-  const closes = servers.map(server => new Promise(resolve => server.close(resolve)));
-  await Promise.allSettled(closes);
+  await Promise.all(servers.map(close));
 });
 
 export interface AuthServer {
@@ -36,12 +42,13 @@ export interface TlsCertificate {
   cert: string;
 }
 
-async function listen(handler: http.RequestListener, tls?: TlsCertificate): Promise<string> {
+/** Serves `handler` on a free port of `127.0.0.1` until `close` is called or the tests of the file end. */
+export async function listen(handler: http.RequestListener, tls?: TlsCertificate) {
   const server = tls != null ? https.createServer(tls, handler) : http.createServer(handler);
   servers.push(server);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  return `${tls != null ? 'https' : 'http'}://127.0.0.1:${port}`;
+  return { url: `${tls != null ? 'https' : 'http'}://127.0.0.1:${port}`, close: () => close(server) };
 }
 
 /**
@@ -87,7 +94,7 @@ function rejectUnauthorized(res: http.ServerResponse) {
  */
 export async function createRejectingServer(): Promise<AuthServer> {
   const authorizations: Array<string | null> = [];
-  const url = await listen((req, res) => {
+  const { url } = await listen((req, res) => {
     authorizations.push(req.headers.authorization ?? null);
     req.resume();
     rejectUnauthorized(res);
@@ -97,21 +104,24 @@ export async function createRejectingServer(): Promise<AuthServer> {
 
 /** HTTP server that redirects every request to the same path on `target`. */
 export async function createRedirectingServer(target: string): Promise<string> {
-  return listen((req, res) => {
+  const { url } = await listen((req, res) => {
     req.resume();
     res.writeHead(302, { Location: `${target}${req.url}` });
     res.end();
   });
+  return url;
+}
+
+/** `data` as a pkt-line of the git protocol. */
+export function packet(data: Buffer | string) {
+  const body = Buffer.from(data);
+  return Buffer.concat([Buffer.from((body.length + 4).toString(16).padStart(4, '0')), body]);
 }
 
 /** HTTP git server of an empty repository that rejects a push to `refs/heads/main` with the bytes of `reason`. */
 export async function createPushRejectingServer(reason: Buffer): Promise<string> {
-  const packet = (data: Buffer | string) => {
-    const body = Buffer.from(data);
-    return Buffer.concat([Buffer.from((body.length + 4).toString(16).padStart(4, '0')), body]);
-  };
   const flush = Buffer.from('0000');
-  return listen((req, res) => {
+  const { url } = await listen((req, res) => {
     req.resume();
     req.on('end', () => {
       if (req.method === 'GET') {
@@ -125,11 +135,8 @@ export async function createPushRejectingServer(reason: Buffer): Promise<string>
       res.end(Buffer.concat([packet('unpack ok\n'), packet(status), flush]));
     });
   });
+  return url;
 }
-
-export const hasGitHttpBackend =
-  spawnSync('git', ['http-backend'], { env: { ...process.env, REQUEST_METHOD: 'GET', PATH_INFO: '/' } }).status !==
-  null;
 
 /**
  * Smart HTTP git server for the bare repositories under `root`, behind Basic authentication.
@@ -140,7 +147,7 @@ export async function createGitHttpServer(root: string, auth: BasicAuth): Promis
   const authorizations: Array<string | null> = [];
   const expected = basicAuthorization(auth);
   const backend = gitHttpBackend(root, auth.username);
-  const url = await listen((req, res) => {
+  const { url } = await listen((req, res) => {
     authorizations.push(req.headers.authorization ?? null);
     if (req.headers.authorization !== expected) {
       req.resume();
@@ -158,47 +165,79 @@ export async function createGitHttpServer(root: string, auth: BasicAuth): Promis
  * Serves through `git http-backend`, so it needs the `git` command line installed.
  */
 export async function createGitHttpsServer(root: string, tls: TlsCertificate): Promise<string> {
-  return listen(gitHttpBackend(root, 'anonymous'), tls);
+  const { url } = await listen(gitHttpBackend(root, 'anonymous'), tls);
+  return url;
+}
+
+/**
+ * Smart HTTP git server for the repositories under `root`, without authentication.
+ *
+ * libgit2's local transport (local paths and `file://` URLs) does not support shallow fetches, so tests of those need
+ * a real protocol.
+ */
+export async function serveGitRepositories(root: string): Promise<string> {
+  const { url } = await listen(gitHttpBackend(root, 'anonymous'));
+  return url;
 }
 
 function gitHttpBackend(root: string, user: string): http.RequestListener {
   return (req, res) => {
     const { pathname, search } = new URL(req.url ?? '/', 'http://localhost');
-    const backend = spawn('git', ['http-backend'], {
+    const child = spawn('git', ['http-backend'], {
       env: {
         ...process.env,
         GIT_PROJECT_ROOT: root,
         GIT_HTTP_EXPORT_ALL: '1',
         PATH_INFO: pathname,
         QUERY_STRING: search.slice(1),
-        REQUEST_METHOD: req.method ?? 'GET',
+        REQUEST_METHOD: req.method,
         CONTENT_TYPE: req.headers['content-type'] ?? '',
         // Setting a user enables `git push` (receive-pack).
         REMOTE_USER: user,
         REMOTE_ADDR: '127.0.0.1',
       },
     });
-    req.pipe(backend.stdin);
-    const chunks: Buffer[] = [];
-    backend.stdout.on('data', chunk => chunks.push(chunk));
-    backend.on('close', () => {
-      const output = Buffer.concat(chunks);
-      const separator = output.indexOf('\r\n\r\n');
-      const headerLines = output.subarray(0, separator).toString().split('\r\n');
+    res.on('close', () => child.kill());
+    child.on('error', error => {
+      res.destroy(error);
+    });
+    // Ignore EPIPE when the backend exits before reading the whole request; 'error' above handles failures.
+    child.stdin.on('error', () => {});
+    req.pipe(child.stdin);
+
+    // The CGI response is headers, a blank line, then the (binary) body.
+    let head: Buffer | null = Buffer.alloc(0);
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (head == null) {
+        res.write(chunk);
+        return;
+      }
+      head = Buffer.concat([head, chunk]);
+      const end = head.indexOf('\r\n\r\n');
+      if (end === -1) {
+        return;
+      }
       let status = 200;
-      const headers: Record<string, string> = {};
-      for (const line of headerLines) {
-        const index = line.indexOf(':');
-        const name = line.slice(0, index).trim();
-        const value = line.slice(index + 1).trim();
+      for (const line of head.subarray(0, end).toString('utf8').split('\r\n')) {
+        const separator = line.indexOf(':');
+        const name = line.slice(0, separator).trim();
+        const value = line.slice(separator + 1).trim();
         if (name.toLowerCase() === 'status') {
           status = Number.parseInt(value, 10);
         } else {
-          headers[name] = value;
+          res.setHeader(name, value);
         }
       }
-      res.writeHead(status, headers);
-      res.end(output.subarray(separator + 4));
+      res.writeHead(status);
+      res.write(head.subarray(end + 4));
+      head = null;
+    });
+    child.stdout.on('end', () => {
+      if (head != null) {
+        res.destroy(new Error('git http-backend exited without a response'));
+        return;
+      }
+      res.end();
     });
   };
 }

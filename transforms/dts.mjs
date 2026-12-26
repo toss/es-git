@@ -1,5 +1,3 @@
-// TODO: Migrate to https://docs.grit.io/
-
 const options = {
   quote: 'single',
   trailingComma: false,
@@ -15,7 +13,6 @@ export default function transform(file, { j }) {
     return file.source;
   }
   let source = file.source;
-  source = transformStringEnums(source, j, ['CredentialType']);
   source = transformCredentialUnion(source, j);
   source = transformIteratorClasses(source, j);
   source = transformErrorClasses(source, j, ['GitError']);
@@ -249,38 +246,16 @@ function transformIteratorClasses(source, j) {
   }, transformed);
 }
 
-/**
- * Transform string enums to literal type
- * @param {string} source
- * @param {import('jscodeshift').API.j} j
- * @param {string[]} ignore
- * @returns {string}
- */
-function transformStringEnums(source, j, ignore) {
-  return j(source)
-    .find(j.TSEnumDeclaration, node => {
-      const ignored = ignore.includes(node.id.name);
-      const isStringEnum = node.members.some(member => typeof member.initializer.value === 'string');
-      return !ignored && isStringEnum;
-    })
-    .replaceWith(path => {
-      const node = j.tsTypeAliasDeclaration.from({
-        comments: path.node.comments ?? null,
-        id: j.identifier(path.node.id.name),
-        typeAnnotation: j.tsUnionType(
-          path.node.members.map(member => {
-            const type = j.tsLiteralType.from({
-              comments: member.comments ?? null,
-              literal: j.stringLiteral(member.initializer.value),
-            });
-            return type;
-          })
-        ),
-      });
-      return node;
-    })
-    .toSource(options);
-}
+/** The fields that each type of `Credential` takes besides `type`, all of them strings. `?` marks an optional one. */
+const CREDENTIAL_FIELDS = {
+  Default: [],
+  SSHKeyFromAgent: ['username?'],
+  SSHKeyFromPath: ['username?', 'publicKeyPath?', 'privateKeyPath', 'passphrase?'],
+  SSHKey: ['username?', 'publicKey?', 'privateKey', 'passphrase?'],
+  Plain: ['username?', 'password'],
+  CredentialHelper: ['username?'],
+  Username: ['username'],
+};
 
 /**
  * Transform `Credential` as union type
@@ -289,16 +264,7 @@ function transformStringEnums(source, j, ignore) {
  * @returns {string}
  */
 function transformCredentialUnion(source, j) {
-  let modified = source;
-  modified = j(source)
-    .find(
-      j.ExportNamedDeclaration,
-      node => node.declaration.type === 'TSEnumDeclaration' && node.declaration.id.name === 'CredentialType'
-    )
-    .remove()
-    .toSource(options);
-
-  modified = j(modified)
+  return j(source)
     .find(j.ExportNamedDeclaration, node => {
       return (
         node.declaration.id.name === 'Credential' &&
@@ -314,84 +280,20 @@ function transformCredentialUnion(source, j) {
         comments: path.node.comments ?? null,
         declaration: j.tsTypeAliasDeclaration.from({
           id: j.identifier('Credential'),
-          typeAnnotation: j.tsUnionType([
-            // Default
-            j.tsTypeLiteral.from({
-              members: [
-                j.tsPropertySignature(
-                  j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('Default')))
+          typeAnnotation: j.tsUnionType(
+            Object.entries(CREDENTIAL_FIELDS).map(([type, fields]) =>
+              j.tsTypeLiteral([
+                j.tsPropertySignature(j.identifier('type'), j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral(type)))),
+                ...fields.map(field =>
+                  j.tsPropertySignature(
+                    j.identifier(field.replace('?', '')),
+                    j.tsTypeAnnotation(j.tsStringKeyword()),
+                    field.endsWith('?')
+                  )
                 ),
-              ],
-            }),
-            // SSHKeyFromAgent
-            j.tsTypeLiteral.from({
-              members: [
-                j.tsPropertySignature(
-                  j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('SSHKeyFromAgent')))
-                ),
-                j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-              ],
-            }),
-            // SSHKeyFromPath
-            j.tsTypeLiteral.from({
-              members: [
-                j.tsPropertySignature(
-                  j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('SSHKeyFromPath')))
-                ),
-                j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-                j.tsPropertySignature(j.identifier('publicKeyPath'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-                j.tsPropertySignature(j.identifier('privateKeyPath'), j.tsTypeAnnotation(j.tsStringKeyword())),
-                j.tsPropertySignature(j.identifier('passphrase'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-              ],
-            }),
-            // SSHKey
-            j.tsTypeLiteral.from({
-              members: [
-                j.tsPropertySignature(
-                  j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('SSHKey')))
-                ),
-                j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-                j.tsPropertySignature(j.identifier('publicKey'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-                j.tsPropertySignature(j.identifier('privateKey'), j.tsTypeAnnotation(j.tsStringKeyword())),
-                j.tsPropertySignature(j.identifier('passphrase'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-              ],
-            }),
-            // Plain
-            j.tsTypeLiteral.from({
-              members: [
-                j.tsPropertySignature(
-                  j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('Plain')))
-                ),
-                j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-                j.tsPropertySignature(j.identifier('password'), j.tsTypeAnnotation(j.tsStringKeyword())),
-              ],
-            }),
-            // CredentialHelper
-            j.tsTypeLiteral.from({
-              members: [
-                j.tsPropertySignature(
-                  j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('CredentialHelper')))
-                ),
-                j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword()), true),
-              ],
-            }),
-            // Username
-            j.tsTypeLiteral.from({
-              members: [
-                j.tsPropertySignature(
-                  j.identifier('type'),
-                  j.tsTypeAnnotation(j.tsLiteralType(j.stringLiteral('Username')))
-                ),
-                j.tsPropertySignature(j.identifier('username'), j.tsTypeAnnotation(j.tsStringKeyword())),
-              ],
-            }),
-          ]),
+              ])
+            )
+          ),
         }),
       });
       for (const variant of node.declaration.typeAnnotation.types) {
@@ -402,8 +304,6 @@ function transformCredentialUnion(source, j) {
       return node;
     })
     .toSource(options);
-
-  return modified;
 }
 
 export const parser = 'ts';

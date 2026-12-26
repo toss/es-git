@@ -23,6 +23,7 @@ describe('branch', () => {
     const target = repo.getCommit('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
     const branch = repo.createBranch('other', target);
     expect(branch.name()).toEqual('other');
+    expect(repo.getBranch('other', 'Local').referenceTarget()).toEqual(target.id());
   });
 
   it('set upstream', async () => {
@@ -39,6 +40,7 @@ describe('branch', () => {
     const branch = repo.getBranch('main', 'Local');
     const newBranch = branch.rename('other');
     expect(newBranch.name()).toEqual('other');
+    expect([...repo.branches()]).toEqual([{ type: 'Local', name: 'other' }]);
   });
 
   it('get branch reference target', async () => {
@@ -48,22 +50,17 @@ describe('branch', () => {
     expect(branch.referenceTarget()).toEqual('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
   });
 
-  it('throws error if renaming branch already exists', async () => {
+  it('renames a branch to an existing name only with the force option', async () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
-    const target = repo.getCommit('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
-    expect(() => repo.createBranch('main', target)).toThrowError(
+    const parent = 'b33e0101b828225f77eeff4dfa31259dcf379002';
+    const branch = repo.createBranch('other', repo.getCommit(parent));
+
+    expect(() => branch.rename('main')).toThrowError(
       expect.objectContaining({ code: 'Exists', errorClass: 'Reference' })
     );
-  });
-
-  it('rename branch with force option', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-    const target = repo.getCommit('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
-    const branch = repo.createBranch('other', target);
-    const newBranch = branch.rename('main', { force: true });
-    expect(newBranch.name()).toEqual('main');
+    expect(branch.rename('main', { force: true }).name()).toEqual('main');
+    expect(repo.getBranch('main', 'Local').referenceTarget()).toEqual(parent);
   });
 
   it('iterates branches', async () => {

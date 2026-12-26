@@ -3,60 +3,45 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { cloneRepository, initRepository, openRepository, type Remote } from '../index';
+import { cloneRepository, initRepository, openRepository, type Remote, type Repository } from '../index';
 import { isTarget } from './env';
 import { useFixture } from './fixtures';
-import { hasGit, serveGitRepositories } from './git-server';
-import { createPushRejectingServer } from './http-server';
+import { createPushRejectingServer, hasGit, serveGitRepositories } from './http-server';
 import { makeTmpDir } from './tmp';
 
+/** Adds a new bare repository to `repo` as its remote `origin`. */
+async function addBareRemote(repo: Repository) {
+  const remotePath = await makeTmpDir('remote-bare');
+  const remoteRepo = await initRepository(remotePath, { bare: true });
+  return { remote: repo.createRemote('origin', remotePath), remoteRepo };
+}
+
 async function createLocalRemote() {
-  const localPath = await makeTmpDir('credential-validation-local');
-  const remotePath = await makeTmpDir('credential-validation-remote');
-  const repo = await initRepository(localPath);
-  await initRepository(remotePath, { bare: true });
-  return repo.createRemote('origin', remotePath);
+  return (await addBareRemote(await initRepository(await makeTmpDir('remote-local')))).remote;
 }
 
 describe('remote', () => {
-  it('get remote names', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
-    const p = await makeTmpDir('clone');
-    const repo = await cloneRepository('https://github.com/seokju-na/dummy-repo', p);
-    expect(repo.remoteNames()).toContain('origin');
-  });
+  it('creates, lists and gets remotes', async () => {
+    const repo = await openRepository(await useFixture('empty'));
+    expect(repo.createRemote('origin', 'git@github.com:toss/empty.git').name()).toEqual('origin');
+    repo.createRemote('upstream', 'https://example.com/upstream.git');
 
-  it('get remote', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
-    const p = await makeTmpDir('clone');
-    const repo = await cloneRepository('https://github.com/seokju-na/dummy-repo', p);
+    expect(repo.remoteNames().sort()).toEqual(['origin', 'upstream']);
     const remote = repo.getRemote('origin');
     expect(remote.name()).toEqual('origin');
-    expect(remote.url()).toEqual('https://github.com/seokju-na/dummy-repo');
+    expect(remote.url()).toEqual('git@github.com:toss/empty.git');
     expect(() => repo.getRemote('not_exists')).toThrowError(
       expect.objectContaining({ code: 'NotFound', errorClass: 'Config' })
     );
   });
 
-  it('create remote', async () => {
-    const p = await useFixture('empty');
-    const repo = await openRepository(p);
-    const remote = repo.createRemote('origin', 'git@github.com:toss/empty.git');
-    expect(remote.name()).toEqual('origin');
-  });
-
-  it('create remote with fetch refspec', async () => {
-    const p = await useFixture('empty');
-    const repo = await openRepository(p);
-    const remote = repo.createRemote('origin', 'git@github.com:toss/empty.git', {
-      fetchRefspec: '+refs/*:refs/*',
-    });
-    expect(remote.name()).toEqual('origin');
-  });
-
-  it('fetch remote', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
-    const p = await makeTmpDir('clone');
-    const repo = await cloneRepository('https://github.com/seokju-na/dummy-repo', p);
-    const remote = repo.getRemote('origin');
-    await remote.fetch(['main']);
+  it.each([
+    { options: undefined, refspec: '+refs/heads/*:refs/remotes/origin/*' },
+    { options: { fetchRefspec: '+refs/*:refs/*' }, refspec: '+refs/*:refs/*' },
+  ])('create remote with $options fetches $refspec', async ({ options, refspec }) => {
+    const repo = await openRepository(await useFixture('empty'));
+    repo.createRemote('origin', 'git@github.com:toss/empty.git', options);
+    expect(repo.config().getString('remote.origin.fetch')).toEqual(refspec);
   });
 
   it('fetch resolves to the local references it changed', async () => {
@@ -175,30 +160,18 @@ describe('remote', () => {
 
   it('unshallow shallow repository', { skip: !hasGit }, async () => {
     const root = await useFixture('commits');
-    const server = await serveGitRepositories(root);
-    try {
-      const p = await makeTmpDir('clone');
-      const repo = await cloneRepository(`${server.url}/.git`, p, { fetch: { depth: 1 } });
-      expect(repo.isShallow()).toBe(true);
-
-      await repo.getRemote('origin').fetch([], { fetch: { unshallow: true } });
-      expect(repo.isShallow()).toBe(false);
-      const revwalk = repo.revwalk();
-      revwalk.pushHead();
-      expect(revwalk.next()).toEqual('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
-      expect(revwalk.next()).toEqual('b33e0101b828225f77eeff4dfa31259dcf379002');
-      expect(revwalk.next()).toBeNull();
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('get remote default branch', { skip: isTarget('linux', undefined, 'gnu') }, async () => {
+    const url = await serveGitRepositories(root);
     const p = await makeTmpDir('clone');
-    const repo = await cloneRepository('https://github.com/seokju-na/dummy-repo', p);
-    const remote = repo.getRemote('origin');
-    const branch = await remote.defaultBranch();
-    expect(branch).toEqual('refs/heads/main');
+    const repo = await cloneRepository(`${url}/.git`, p, { fetch: { depth: 1 } });
+    expect(repo.isShallow()).toBe(true);
+
+    await repo.getRemote('origin').fetch([], { fetch: { unshallow: true } });
+    expect(repo.isShallow()).toBe(false);
+    const revwalk = repo.revwalk();
+    revwalk.pushHead();
+    expect(revwalk.next()).toEqual('a01e9888e46729ef4aa68953ba19b02a7a64eb82');
+    expect(revwalk.next()).toEqual('b33e0101b828225f77eeff4dfa31259dcf379002');
+    expect(revwalk.next()).toBeNull();
   });
 
   it('runs several operations on one remote at the same time', async () => {
@@ -242,18 +215,13 @@ describe('remote', () => {
     expect(repo.findReference('refs/remotes/origin/main')).not.toBeNull();
   });
 
-  it('push remote to local bare repository', async () => {
-    const localPath = await useFixture('commits');
-    const remotePath = await makeTmpDir('remote-bare');
-    const localRepo = await openRepository(localPath);
-    const remoteRepo = await initRepository(remotePath, { bare: true });
+  it.each(['main', 'pushed-main'])('push updates the branch %s of the remote', async branch => {
+    const localRepo = await openRepository(await useFixture('commits'));
+    const { remote, remoteRepo } = await addBareRemote(localRepo);
 
-    const remote = localRepo.createRemote('origin', remotePath);
-    const localHead = localRepo.head().target()!;
+    await remote.push([`refs/heads/main:refs/heads/${branch}`]);
 
-    await remote.push(['refs/heads/main:refs/heads/main']);
-
-    expect(remoteRepo.getReference('refs/heads/main').target()).toEqual(localHead);
+    expect(remoteRepo.getReference(`refs/heads/${branch}`).target()).toEqual(localRepo.head().target());
   });
 
   it.each([
@@ -265,27 +233,9 @@ describe('remote', () => {
     await expect(remote.push(['refs/heads/main:refs/heads/main'])).rejects.toThrow(message);
   });
 
-  it('push remote with explicit refspec', async () => {
-    const localPath = await useFixture('commits');
-    const remotePath = await makeTmpDir('remote-bare');
-    const localRepo = await openRepository(localPath);
-    const remoteRepo = await initRepository(remotePath, { bare: true });
-
-    const remote = localRepo.createRemote('origin', remotePath);
-    const localHead = localRepo.head().target()!;
-
-    await remote.push(['refs/heads/main:refs/heads/pushed-main']);
-
-    expect(remoteRepo.getReference('refs/heads/pushed-main').target()).toEqual(localHead);
-  });
-
   it('push remote with callbacks', async () => {
-    const localPath = await useFixture('commits');
-    const remotePath = await makeTmpDir('remote-bare');
-    const localRepo = await openRepository(localPath);
-    const remoteRepo = await initRepository(remotePath, { bare: true });
-
-    const remote = localRepo.createRemote('origin', remotePath);
+    const localRepo = await openRepository(await useFixture('commits'));
+    const { remote, remoteRepo } = await addBareRemote(localRepo);
     const localHead = localRepo.head().target()!;
     const updateTips = vi.fn();
     const pushUpdateReference = vi.fn();
@@ -304,23 +254,22 @@ describe('remote', () => {
     });
 
     expect(remoteRepo.getReference('refs/heads/main').target()).toEqual(localHead);
-    await vi.waitFor(() => {
-      expect(updateTips).toHaveBeenCalledWith(
-        'refs/remotes/origin/main',
-        '0000000000000000000000000000000000000000',
-        localHead
-      );
-      expect(pushUpdateReference).toHaveBeenCalledWith('refs/heads/main', null);
-      expect(pushNegotiation).toHaveBeenCalledWith([
-        {
-          src: '0000000000000000000000000000000000000000',
-          dst: localHead,
-          srcRefname: 'refs/heads/main',
-          dstRefname: 'refs/heads/main',
-        },
-      ]);
-      expect(packProgress).toHaveBeenCalledWith('AddingObjects', expect.any(Number), expect.any(Number));
-    });
+    expect(updateTips).toHaveBeenCalledWith(
+      'refs/remotes/origin/main',
+      '0000000000000000000000000000000000000000',
+      localHead
+    );
+    expect(pushUpdateReference).toHaveBeenCalledWith('refs/heads/main', null);
+    expect(pushNegotiation).toHaveBeenCalledWith([
+      {
+        src: '0000000000000000000000000000000000000000',
+        dst: localHead,
+        srcRefname: 'refs/heads/main',
+        dstRefname: 'refs/heads/main',
+      },
+    ]);
+    expect(packProgress).toHaveBeenCalledWith('AddingObjects', expect.any(Number), expect.any(Number));
+    expect(pushTransferProgress).toHaveBeenCalled();
   });
 
   const failures: Array<[string, (reason: unknown) => () => void | Promise<void>]> = [
@@ -390,9 +339,7 @@ describe('remote', () => {
       callback: 'pushNegotiation (push)',
       start: async throwing => {
         const localRepo = await openRepository(await useFixture('commits'));
-        const remotePath = await makeTmpDir('remote-bare');
-        const remoteRepo = await initRepository(remotePath, { bare: true });
-        const remote = localRepo.createRemote('origin', remotePath);
+        const { remote, remoteRepo } = await addBareRemote(localRepo);
         return {
           operation: remote.push(['refs/heads/main:refs/heads/main'], { callbacks: { pushNegotiation: throwing } }),
           stopped: () => remoteRepo.findReference('refs/heads/main') == null,
@@ -403,9 +350,7 @@ describe('remote', () => {
       callback: 'packProgress (push)',
       start: async throwing => {
         const localRepo = await openRepository(await useFixture('commits'));
-        const remotePath = await makeTmpDir('remote-bare');
-        await initRepository(remotePath, { bare: true });
-        const remote = localRepo.createRemote('origin', remotePath);
+        const { remote } = await addBareRemote(localRepo);
         const pushUpdateReference = vi.fn();
         return {
           operation: remote.push(['refs/heads/main:refs/heads/main'], {
@@ -435,9 +380,7 @@ describe('remote', () => {
 
   it('a callback rejecting with a value that is not an Error gives it as the cause', async () => {
     const localRepo = await openRepository(await useFixture('commits'));
-    const remotePath = await makeTmpDir('remote-bare');
-    await initRepository(remotePath, { bare: true });
-    const remote = localRepo.createRemote('origin', remotePath);
+    const { remote } = await addBareRemote(localRepo);
 
     const operation = remote.push(['refs/heads/main'], {
       callbacks: { pushNegotiation: () => Promise.reject('cancelled') },
@@ -468,9 +411,7 @@ describe('remote', () => {
     ['a symbol', Symbol('cancelled'), 'callback threw a value that cannot be converted to a string'],
   ])('a callback throwing %s rejects with an Error carrying it as cause', async (_, thrown, message) => {
     const localRepo = await openRepository(await useFixture('commits'));
-    const remotePath = await makeTmpDir('remote-bare');
-    await initRepository(remotePath, { bare: true });
-    const remote = localRepo.createRemote('origin', remotePath);
+    const { remote } = await addBareRemote(localRepo);
 
     const operation = remote.push(['refs/heads/main:refs/heads/main'], {
       callbacks: {

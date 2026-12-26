@@ -25,7 +25,6 @@ interface ParamLIHtmlOptions {
   type: string;
   /** @defaultValue false */
   required?: boolean;
-  defaultValue?: string;
   description?: string;
   children?: string;
   /** @defaultValue false */
@@ -37,7 +36,6 @@ export function paramLIHtml({
   name,
   type,
   required = false,
-  defaultValue,
   description,
   children,
   root = false,
@@ -47,7 +45,6 @@ export function paramLIHtml({
   const labels = [
     required ? `<span class="param-required">${t('required', lang)}</span>` : null,
     `<span class="param-type">${escapeHtml(type)}</span>`,
-    defaultValue != null ? `<span class="param-default">${escapeHtml(defaultValue)}</span>` : null,
   ]
     .filter(isNotNil)
     .join(separator);

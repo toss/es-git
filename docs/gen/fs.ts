@@ -9,14 +9,15 @@ export async function findRootDir(): Promise<string> {
   }
   let current = process.cwd();
   while (true) {
-    if (current === '.') {
-      throw new Error('Cannot find root directory.');
-    }
     const files = await fs.readdir(current);
     if (files.includes('yarn.lock')) {
       break;
     }
-    current = path.resolve(current, '../');
+    const parent = path.dirname(current);
+    if (parent === current) {
+      throw new Error('Cannot find root directory.');
+    }
+    current = parent;
   }
   rootDir = current;
   return rootDir;

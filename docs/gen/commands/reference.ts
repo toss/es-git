@@ -32,7 +32,7 @@ export class ReferenceCommand extends Command {
     env: 'TRANSLATE_AI_TOKEN',
   });
   readonly translateAiModel = Option.String('--translate-ai-model', {
-    description: 'AI model for when translating documentation with OpenAI. Default model is "gpt-4o".',
+    description: 'AI model for when translating documentation with OpenAI. Default model is "gpt-5.2".',
     env: 'TRANSLATE_AI_MODEL',
   });
   readonly translateAiBaseUrl = Option.String('--translate-ai-base-url', {
