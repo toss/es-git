@@ -127,7 +127,17 @@ getPath(path: string): TreeEntry | null;
   <li class="param-li param-li-root">
     <span class="param-type">TreeEntry | null</span>
     <br>
-    <p class="param-description">Tree entry.</p>
+    <p class="param-description">Tree entry, or <code>null</code> if the path does not exist in the tree.</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws if a subtree on the way to the entry cannot be read.</p>
   </li>
 </ul>
 

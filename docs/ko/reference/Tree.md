@@ -130,6 +130,16 @@ getPath(path: string): TreeEntry | null;
   </li>
 </ul>
 
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">항목까지 가는 길에 있는 하위 트리를 읽을 수 없는 경우</p>
+  </li>
+</ul>
+
 ## id {#id}
 
 리포지토리 개체의 ID(SHA1)를 반환해요.

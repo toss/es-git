@@ -982,7 +982,7 @@ blameFile(path: string, options?: BlameOptions): Blame;
       <li class="param-li">
         <span class="param-name">newestCommit</span><span class="param-type">string</span>
         <br>
-        <p class="param-description">고려할 가장 최신 커밋의 oid. blame 알고리즘은 이 커밋에 도달하면 중단해요.</p>
+        <p class="param-description">고려할 가장 최신 커밋의 oid. 기본값은 HEAD예요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">oldestCommit</span><span class="param-type">string</span>
@@ -1039,7 +1039,7 @@ blameFile(path: string, options?: BlameOptions): Blame;
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">파일이 존재하지 않거나 열 수 없는 경우</p>
+    <p class="param-description">파일이 존재하지 않거나 열 수 없는 경우, 또는 <code>newestCommit</code>이나 <code>oldestCommit</code>이 개체 ID가 아닌 경우</p>
   </li>
 </ul>
 

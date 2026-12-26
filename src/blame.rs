@@ -42,8 +42,7 @@ pub struct BlameOptions {
   pub min_line: Option<u32>,
   /// The maximum line number to blame (1-based index)
   pub max_line: Option<u32>,
-  /// The oid of the newest commit to consider. The blame algorithm will stop
-  /// when this commit is reached.
+  /// The oid of the newest commit to consider. Defaults to HEAD.
   pub newest_commit: Option<String>,
   /// The oid of the oldest commit to consider. The blame algorithm will
   /// stop when this commit is reached.
@@ -89,8 +88,10 @@ pub struct BlameHunksByLine {
   pub(crate) processed_hunks: HashSet<(u32, u32)>,
 }
 
-impl From<&BlameOptions> for git2::BlameOptions {
-  fn from(options: &BlameOptions) -> Self {
+impl TryFrom<&BlameOptions> for git2::BlameOptions {
+  type Error = crate::Error;
+
+  fn try_from(options: &BlameOptions) -> crate::Result<Self> {
     let mut git_opts = git2::BlameOptions::new();
 
     if let Some(min_line) = options.min_line {
@@ -101,16 +102,12 @@ impl From<&BlameOptions> for git2::BlameOptions {
       git_opts.max_line(max_line as usize);
     }
 
-    if let Some(ref newest_commit) = options.newest_commit {
-      if let Ok(oid) = git2::Oid::from_str(newest_commit) {
-        git_opts.newest_commit(oid);
-      }
+    if let Some(newest_commit) = &options.newest_commit {
+      git_opts.newest_commit(git2::Oid::from_str(newest_commit)?);
     }
 
-    if let Some(ref oldest_commit) = options.oldest_commit {
-      if let Ok(oid) = git2::Oid::from_str(oldest_commit) {
-        git_opts.oldest_commit(oid);
-      }
+    if let Some(oldest_commit) = &options.oldest_commit {
+      git_opts.oldest_commit(git2::Oid::from_str(oldest_commit)?);
     }
 
     if let Some(track_lines_movement) = options.track_lines_movement {
@@ -141,7 +138,7 @@ impl From<&BlameOptions> for git2::BlameOptions {
       git_opts.use_mailmap(use_mailmap);
     }
 
-    git_opts
+    Ok(git_opts)
   }
 }
 
@@ -441,9 +438,9 @@ impl Repository {
   /// @param {string} path - Path to the file to blame
   /// @param {BlameOptions} [options] - Options to control blame behavior
   /// @returns Blame object for the specified file
-  /// @throws If the file doesn't exist or can't be opened
+  /// @throws If the file doesn't exist or can't be opened, or if `newestCommit` or `oldestCommit` is not an object ID
   pub fn blame_file(&self, path: String, options: Option<BlameOptions>) -> crate::Result<Blame> {
-    let mut options = options.as_ref().map(git2::BlameOptions::from);
+    let mut options = options.as_ref().map(git2::BlameOptions::try_from).transpose()?;
     Ok(Blame {
       inner: self
         .inner

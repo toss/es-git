@@ -11,7 +11,7 @@ use napi_derive::napi;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 /// The bits of `git2::IndexEntry::flags` that hold the stage.
 pub(crate) const STAGE_MASK: u16 = 0x3000;
@@ -410,8 +410,7 @@ impl Index {
   pub fn get_by_path(&self, path: String, stage: Option<IndexStage>) -> crate::Result<Option<IndexEntry>> {
     let index = self.inner.get()?;
     // git2 panics on a path that no index entry can have.
-    let is_relative = matches!(Path::new(&path).components().next(), Some(Component::Normal(_)));
-    if !is_relative || util::has_nul(&path) {
+    if !util::starts_with_name(Path::new(&path)) || util::has_nul(&path) {
       return Ok(None);
     }
     let entry = index.get_path(Path::new(&path), stage.unwrap_or_default().into());

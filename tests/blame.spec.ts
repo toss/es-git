@@ -106,6 +106,16 @@ describe('blame', () => {
     expect(() => repo.blameFile('non_existent_file')).toThrow(expect.objectContaining({ code: 'NotFound' }));
   });
 
+  it.each(['newestCommit', 'oldestCommit'])('throws if %s is not an object ID', async option => {
+    const repo = await openFixture();
+    expect(() => repo.blameFile('blame', { [option]: 'zz' })).toThrow(
+      expect.objectContaining({
+        code: 'GenericError',
+        message: 'unable to parse OID - contains invalid characters',
+      })
+    );
+  });
+
   it.each<{ options: BlameOptions; hunks: ReturnType<typeof summarize> }>([
     { options: { minLine: 2, maxLine: 2 }, hunks: [[SECOND, 2, 1]] },
     {

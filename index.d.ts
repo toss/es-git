@@ -3230,7 +3230,7 @@ export declare class Repository {
    * @param {string} path - Path to the file to blame
    * @param {BlameOptions} [options] - Options to control blame behavior
    * @returns Blame object for the specified file
-   * @throws If the file doesn't exist or can't be opened
+   * @throws If the file doesn't exist or can't be opened, or if `newestCommit` or `oldestCommit` is not an object ID
    */
   blameFile(path: string, options?: BlameOptions | undefined | null): Blame
   /**
@@ -7254,7 +7254,8 @@ export declare class Tree {
    *
    * @param {string} path - Relative path to tree entry.
    *
-   * @returns Tree entry.
+   * @returns Tree entry, or `null` if the path does not exist in the tree.
+   * @throws Throws if a subtree on the way to the entry cannot be read.
    */
   getPath(path: string): TreeEntry | null
   /**
@@ -7618,10 +7619,7 @@ export interface BlameOptions {
   minLine?: number
   /** The maximum line number to blame (1-based index) */
   maxLine?: number
-  /**
-   * The oid of the newest commit to consider. The blame algorithm will stop
-   * when this commit is reached.
-   */
+  /** The oid of the newest commit to consider. Defaults to HEAD. */
   newestCommit?: string
   /**
    * The oid of the oldest commit to consider. The blame algorithm will

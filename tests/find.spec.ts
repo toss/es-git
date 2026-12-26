@@ -90,6 +90,10 @@ describe('find', () => {
     ['findUpstream: remote is not configured', () => branch('upstream-remote-gone').findUpstream()],
     ['findUpstream: remote is a URL', () => branch('upstream-url').findUpstream()],
     ['findUpstream: remote tracking branch', () => repo.getBranch('origin/main', 'Remote').findUpstream()],
+    ['Tree.getPath: no such path', () => headTree().getPath('none/file')],
+    ['Tree.getPath: path through a file', () => headTree().getPath('first/file')],
+    ['Tree.getPath: NUL in the path', () => headTree().getPath('first\0')],
+    ['Tree.getPath: absolute path', () => headTree().getPath('/first')],
     ['Config.findBool: not set', () => config.findBool('test.none')],
     ['Config.findI32: not set', () => config.findI32('test.none')],
     ['Config.findI64: not set', () => config.findI64('test.none')],
@@ -222,10 +226,22 @@ describe('find', () => {
     expect(error).toMatchObject({ code, message });
   });
 
+  it('Tree.getPath throws if it cannot read a subtree on the way', () => {
+    expect(headTree().getPath('broken')?.type()).toBe('Tree');
+    expect(catchError(() => headTree().getPath('broken/file'))).toMatchObject({
+      code: 'GenericError',
+      errorClass: 'Odb',
+    });
+  });
+
   it('finds a tree by a short ID', () => {
     expect(repo.findTree(TREE.slice(0, 7))?.id()).toEqual(TREE);
   });
 });
+
+function headTree() {
+  return repo.head().peelToTree();
+}
 
 function catchError(fn: () => unknown): Error & { code: string } {
   try {
