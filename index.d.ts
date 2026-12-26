@@ -9085,7 +9085,8 @@ export interface IndexAddAllOptions {
    * a positive number to skip it, and `'stop'` to end the scan before it. A
    * negative number ends the scan by throwing an error. Either way, items
    * that were already handled stay changed in the index. Any other value
-   * throws a `TypeError`.
+   * throws a `TypeError`. In the argument, `pathspec` can lack `./` at the
+   * start and a slash at the end.
    */
   onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }
@@ -9152,7 +9153,7 @@ export interface IndexEntry {
 export interface IndexOnMatchCallbackArgs {
   /** The path of entry. */
   path: string
-  /** The patchspec that matched it. */
+  /** The pathspec that matched it. `./` at the start and a slash at the end can be left out. */
   pathspec: string
 }
 
@@ -9163,7 +9164,8 @@ export interface IndexRemoveAllOptions {
    * to remove the item, `'skip'` or a positive number to skip it, and `'stop'`
    * to end the scan before it. A negative number ends the scan by throwing an
    * error. Either way, items that were already handled stay changed in the
-   * index. Any other value throws a `TypeError`.
+   * index. Any other value throws a `TypeError`. In the argument, `pathspec`
+   * can lack `./` at the start and a slash at the end.
    */
   onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }
@@ -9193,7 +9195,8 @@ export interface IndexUpdateAllOptions {
    * update the item, `'skip'` or a positive number to skip it, and `'stop'` to
    * end the scan before it. A negative number ends the scan by throwing an
    * error. Either way, items that were already handled stay changed in the
-   * index. Any other value throws a `TypeError`.
+   * index. Any other value throws a `TypeError`. In the argument, `pathspec`
+   * can lack `./` at the start and a slash at the end.
    */
   onMatch?: (args: IndexOnMatchCallbackArgs) => number | 'skip' | 'stop' | null | void
 }

@@ -3,7 +3,7 @@ use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::sparse_checkout::{ensure_skip_bits_current, path_to_bytes, SkippedEntries};
 use crate::sync_callback::{SyncCallback, PROCEED, SKIP};
-use crate::util;
+use crate::{pathspec, util};
 use chrono::{DateTime, Utc};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
@@ -96,7 +96,7 @@ impl TryFrom<git2::IndexEntry> for IndexEntry {
 pub struct IndexOnMatchCallbackArgs {
   /// The path of entry.
   pub path: String,
-  /// The patchspec that matched it.
+  /// The pathspec that matched it. `./` at the start and a slash at the end can be left out.
   pub pathspec: String,
 }
 
@@ -109,24 +109,13 @@ impl IndexOnMatchCallbackArgs {
   }
 }
 
-/// Returns the patterns to use when a callback is told which pattern matched.
-///
-/// libgit2 skips patterns such as `""` and `"/"`, and with none left it selects
-/// every file and reports a null pattern, which git2 dereferences. `"."`
-/// selects every file too.
-fn pathspecs_for_callback(mut pathspecs: Vec<String>) -> crate::Result<Vec<String>> {
-  // libgit2 reads past the end of an empty pattern that comes with other patterns.
-  pathspecs.retain(|pathspec| !pathspec.is_empty());
-  let matches_probe = |specs: &[String]| -> crate::Result<bool> {
-    Ok(git2::Pathspec::new(specs)?.matches_path(Path::new("a"), git2::PathspecFlags::DEFAULT))
-  };
-  // The first matching pattern decides, so a trailing exclusion of everything
-  // changes the answer only when libgit2 kept no pattern before it.
-  let with_exclusion = [pathspecs.as_slice(), &["!*".to_string()]].concat();
-  if matches_probe(&pathspecs)? && !matches_probe(&with_exclusion)? {
-    return Ok(vec![".".to_string()]);
+/// Returns the patterns to use when a callback is told which pattern matched. Without one, libgit2 selects every file and
+/// reports a null pattern, which git2 dereferences.
+fn patterns_for_callback(pathspecs: &[String]) -> Vec<Vec<u8>> {
+  if pathspecs.is_empty() {
+    return vec![b".".to_vec()];
   }
-  Ok(pathspecs)
+  pathspec::to_patterns(pathspecs)
 }
 
 #[napi(object)]
@@ -155,7 +144,8 @@ pub struct IndexAddAllOptions {
   /// a positive number to skip it, and `'stop'` to end the scan before it. A
   /// negative number ends the scan by throwing an error. Either way, items
   /// that were already handled stay changed in the index. Any other value
-  /// throws a `TypeError`.
+  /// throws a `TypeError`. In the argument, `pathspec` can lack `./` at the
+  /// start and a slash at the end.
   pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
@@ -223,7 +213,8 @@ pub struct IndexRemoveAllOptions {
   /// to remove the item, `'skip'` or a positive number to skip it, and `'stop'`
   /// to end the scan before it. A negative number ends the scan by throwing an
   /// error. Either way, items that were already handled stay changed in the
-  /// index. Any other value throws a `TypeError`.
+  /// index. Any other value throws a `TypeError`. In the argument, `pathspec`
+  /// can lack `./` at the start and a slash at the end.
   pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
@@ -236,7 +227,8 @@ pub struct IndexUpdateAllOptions {
   /// update the item, `'skip'` or a positive number to skip it, and `'stop'` to
   /// end the scan before it. A negative number ends the scan by throwing an
   /// error. Either way, items that were already handled stay changed in the
-  /// index. Any other value throws a `TypeError`.
+  /// index. Any other value throws a `TypeError`. In the argument, `pathspec`
+  /// can lack `./` at the start and a slash at the end.
   pub on_match: Option<Function<'static, IndexOnMatchCallbackArgs, Unknown<'static>>>,
 }
 
@@ -335,9 +327,9 @@ fn match_unskipped(
   skip: &SkippedEntries,
   pathspecs: Vec<String>,
   literal: Option<Vec<LiteralPathspec>>,
-  run: impl FnOnce(&[String], Option<&mut git2::IndexMatchedPath<'_>>) -> std::result::Result<(), git2::Error>,
+  run: impl FnOnce(&[Vec<u8>], Option<&mut git2::IndexMatchedPath<'_>>) -> std::result::Result<(), git2::Error>,
 ) -> crate::Result<std::result::Result<(), git2::Error>> {
-  if let Some(names) = literal.filter(|x| !x.is_empty()) {
+  if let Some(names) = literal.filter(|_| !pathspecs.is_empty()) {
     let mut callback = |path: &Path, _: &[u8]| {
       let Some(name) = names.iter().find(|x| x.matches(path)) else {
         return SKIP;
@@ -347,7 +339,11 @@ fn match_unskipped(
       }
       on_match.as_mut().map_or(PROCEED, |x| x(path, name.given.as_bytes()))
     };
-    let patterns: Vec<_> = names.iter().flat_map(LiteralPathspec::patterns).collect();
+    let patterns: Vec<_> = names
+      .iter()
+      .flat_map(LiteralPathspec::patterns)
+      .map(String::into_bytes)
+      .collect();
     // Without a pattern, libgit2 takes every path.
     if patterns.is_empty() {
       return Ok(Ok(()));
@@ -355,16 +351,16 @@ fn match_unskipped(
     return Ok(run(&patterns, Some(&mut callback)));
   }
   if on_match.is_none() && skip.is_empty() {
-    return Ok(run(&pathspecs, None));
+    return Ok(run(&pathspec::to_patterns(&pathspecs), None));
   }
-  let pathspecs = pathspecs_for_callback(pathspecs)?;
+  let patterns = patterns_for_callback(&pathspecs);
   let mut callback = |path: &Path, pathspec: &[u8]| {
     if skip.protects(&path_to_bytes(path)) {
       return SKIP;
     }
     on_match.as_mut().map_or(PROCEED, |x| x(path, pathspec))
   };
-  Ok(run(&pathspecs, Some(&mut callback)))
+  Ok(run(&patterns, Some(&mut callback)))
 }
 
 /// The name of a file, or of a directory with all that is in it.
@@ -973,12 +969,12 @@ impl Index {
         index.remove_all(pathspecs, cb)
       })??);
     };
-    let pathspecs = pathspecs_for_callback(pathspecs)?;
+    let patterns = patterns_for_callback(&pathspecs);
     let mut callback = SyncCallback::new(env, &on_match);
     // libgit2 reads the entry again after the callback returns, when the callback may have removed it.
     let mut matches = Vec::new();
     index.remove_all(
-      &pathspecs,
+      &patterns,
       Some(&mut |path: &Path, pathspec: &[u8]| {
         if !skip.protects(&path_to_bytes(path)) {
           matches.push((path.to_path_buf(), pathspec.to_vec()));
@@ -1004,7 +1000,7 @@ impl Index {
     literal: Option<Vec<LiteralPathspec>>,
     run: impl FnOnce(
       &mut git2::Index,
-      &[String],
+      &[Vec<u8>],
       Option<&mut git2::IndexMatchedPath<'_>>,
     ) -> std::result::Result<(), git2::Error>,
   ) -> crate::Result<()> {

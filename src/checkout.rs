@@ -1,5 +1,6 @@
 use crate::index::Index;
 use crate::object::GitObject;
+use crate::pathspec;
 use crate::repository::Repository;
 use crate::sparse_checkout::{
   ensure_checkout_stays_sparse, ensure_index_checkout_stays_sparse, ensure_not_sparse, guard_index, IndexUse,
@@ -166,9 +167,6 @@ impl TryFrom<CheckoutOptions> for git2::build::CheckoutBuilder<'static> {
     if let Some(on) = value.conflict_style_diff3 {
       builder.conflict_style_diff3(on);
     }
-    if let Some(on) = value.disable_pathspec_match {
-      builder.disable_pathspec_match(on);
-    }
     if let Some(disable) = value.disable_filters {
       builder.disable_filters(disable);
     }
@@ -179,7 +177,12 @@ impl TryFrom<CheckoutOptions> for git2::build::CheckoutBuilder<'static> {
       builder.file_perm(perm);
     }
     if let Some(path) = value.path {
-      builder.path(reject_nul("path", path)?);
+      let path = [reject_nul("path", path)?];
+      let (patterns, is_literal) = pathspec::for_options(&path, value.disable_pathspec_match);
+      builder.disable_pathspec_match(is_literal);
+      for pattern in patterns {
+        builder.path(pattern);
+      }
     }
     if let Some(dst) = value.target_dir {
       builder.target_dir(Path::new(&reject_nul("targetDir", dst)?));

@@ -3,8 +3,9 @@ use crate::handle::{find, Changing, Shared};
 use crate::index::{
   file_checksum, has_checksum, loaded_checksum, same_entries, IndexChecksum, GITLINK_MODE, STAGE_MASK,
 };
+use crate::pathspec;
 use crate::repository::Repository;
-use crate::util::{reject_nul, to_repo_path};
+use crate::util::reject_nul;
 use napi_derive::napi;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -409,7 +410,7 @@ fn ensure_written_files_are_included<'repo>(
     .filter_map(|delta| delta.new_file().path_bytes().map(<[u8]>::to_vec))
     .collect::<Vec<_>>();
   if let Some(path) = options.and_then(|x| x.path.as_deref()) {
-    retain_matching(repo, &mut paths, path, is_set(|x| x.disable_pathspec_match))?;
+    retain_matching(repo, &mut paths, path, options.and_then(|x| x.disable_pathspec_match))?;
   }
   ensure_leaves_excluded(
     repo,
@@ -425,15 +426,20 @@ fn retain_matching(
   repo: &git2::Repository,
   paths: &mut Vec<Vec<u8>>,
   pathspec: &str,
-  is_literal: bool,
+  disable_match: Option<bool>,
 ) -> crate::Result<()> {
   let ignore_case = ignores_case(repo)?;
+  let (patterns, is_literal) = pathspec::for_options(&[reject_nul("path", pathspec)?], disable_match);
   if is_literal {
-    let selected = path_key(to_repo_path(pathspec).trim_end_matches('/').as_bytes(), ignore_case);
+    let mut selected = patterns.first().map(Vec::as_slice).unwrap_or_default();
+    while let Some(rest) = selected.strip_suffix(b"/") {
+      selected = rest;
+    }
+    let selected = path_key(selected, ignore_case);
     paths.retain(|path| {
       let rest = path_key(path, ignore_case);
       let rest = rest.strip_prefix(selected.as_slice());
-      selected.is_empty() || rest.is_some_and(|x| x.is_empty() || x.starts_with(b"/"))
+      rest.is_some_and(|x| x.is_empty() || x.starts_with(b"/"))
     });
     return Ok(());
   }
@@ -441,7 +447,7 @@ fn retain_matching(
     true => git2::PathspecFlags::IGNORE_CASE,
     false => git2::PathspecFlags::USE_CASE,
   };
-  let pathspec = git2::Pathspec::new([reject_nul("path", pathspec)?])?;
+  let pathspec = git2::Pathspec::new(patterns)?;
   paths.retain(|path| {
     let path = bytes_to_path(path);
     // git2 panics on the others.

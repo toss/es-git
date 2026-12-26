@@ -1,10 +1,11 @@
 use crate::handle::{Positions, Shared};
 use crate::index::Index;
 use crate::iterable::next_or_throw;
+use crate::pathspec;
 use crate::repository::Repository;
 use crate::sparse_checkout::{guard_index, IndexUse};
 use crate::tree::Tree;
-use crate::util::{panic_message, reject_nul};
+use crate::util::{panic_message, reject_nul, reject_nul_in};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -955,9 +956,6 @@ impl TryFrom<DiffOptions> for git2::DiffOptions {
     if let Some(ignore_case) = value.ignore_case {
       opts.ignore_case(ignore_case);
     }
-    if let Some(disable_pathspec_match) = value.disable_pathspec_match {
-      opts.disable_pathspec_match(disable_pathspec_match);
-    }
     if let Some(skip_binary_check) = value.skip_binary_check {
       opts.skip_binary_check(skip_binary_check);
     }
@@ -1028,8 +1026,11 @@ impl TryFrom<DiffOptions> for git2::DiffOptions {
       opts.new_prefix(reject_nul("newPrefix", new_prefix)?);
     }
     if let Some(pathspecs) = value.pathspecs {
-      for pathspec in pathspecs {
-        opts.pathspec(reject_nul("pathspecs", pathspec)?);
+      let pathspecs = reject_nul_in("pathspecs", &pathspecs)?;
+      let (patterns, is_literal) = pathspec::for_options(&pathspecs, value.disable_pathspec_match);
+      opts.disable_pathspec_match(is_literal);
+      for pattern in patterns {
+        opts.pathspec(pattern);
       }
     }
     Ok(opts)
