@@ -9172,7 +9172,7 @@ export interface IndexRemoveOptions {
 }
 
 /**
- * - `Any` : Match any index stage.
+ * - `Any` : Match any index stage. `getByPath()` returns the first entry of the path, `removePath()` removes all.
  * - `Normal` : A normal staged file in the index.
  * - `Ancestor` : The ancestor side of a conflict.
  * - `Ours` : The "ours" side of a conflict.

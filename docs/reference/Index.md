@@ -179,7 +179,7 @@ getByPath(path: string, stage?: IndexStage | null | undefined): IndexEntry | nul
     <span class="param-name">stage</span><span class="param-type">IndexStage | null</span>
     <br>
     <p class="param-description">Git index stage states.</p>
-    <p class="param-description">- <code>Any</code> : Match any index stage.<br>- <code>Normal</code> : A normal staged file in the index.<br>- <code>Ancestor</code> : The ancestor side of a conflict.<br>- <code>Ours</code> : The &quot;ours&quot; side of a conflict.<br>- <code>Theirs</code> : The &quot;theirs&quot; side of a conflict.</p>
+    <p class="param-description">- <code>Any</code> : Match any index stage. <code>getByPath()</code> returns the first entry of the path, <code>removePath()</code> removes all.<br>- <code>Normal</code> : A normal staged file in the index.<br>- <code>Ancestor</code> : The ancestor side of a conflict.<br>- <code>Ours</code> : The &quot;ours&quot; side of a conflict.<br>- <code>Theirs</code> : The &quot;theirs&quot; side of a conflict.</p>
   </li>
 </ul>
 
@@ -414,7 +414,7 @@ removePath(path: string, options?: IndexRemoveOptions | null | undefined): void;
       <li class="param-li">
         <span class="param-name">stage</span><span class="param-type">IndexStage</span>
         <br>
-        <p class="param-description">- <code>Any</code> : Match any index stage.<br>- <code>Normal</code> : A normal staged file in the index.<br>- <code>Ancestor</code> : The ancestor side of a conflict.<br>- <code>Ours</code> : The &quot;ours&quot; side of a conflict.<br>- <code>Theirs</code> : The &quot;theirs&quot; side of a conflict.</p>
+        <p class="param-description">- <code>Any</code> : Match any index stage. <code>getByPath()</code> returns the first entry of the path, <code>removePath()</code> removes all.<br>- <code>Normal</code> : A normal staged file in the index.<br>- <code>Ancestor</code> : The ancestor side of a conflict.<br>- <code>Ours</code> : The &quot;ours&quot; side of a conflict.<br>- <code>Theirs</code> : The &quot;theirs&quot; side of a conflict.</p>
       </li>
     </ul>
   </li>

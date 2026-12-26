@@ -173,7 +173,7 @@ getByPath(path: string, stage?: IndexStage | null | undefined): IndexEntry | nul
     <span class="param-name">stage</span><span class="param-type">null | IndexStage</span>
     <br>
     <p class="param-description">가져올 인덱스 항목의 스테이지를 설정해요.</p>
-    <p class="param-description">- <code>Any</code> : 모든 인덱스 스테이지와 일치.<br>- <code>Normal</code> : 인덱스에 정상적으로 스테이징된 파일.<br>- <code>Ancestor</code> : 충돌 시 조상 측 파일.<br>- <code>Ours</code> : 충돌 시 &quot;우리&quot; 측 파일.<br>- <code>Theirs</code> : 충돌 시 &quot;상대&quot; 측 파일.</p>
+    <p class="param-description">- <code>Any</code> : 모든 인덱스 스테이지와 일치. <code>getByPath()</code>는 경로의 첫 번째 항목을 반환하고, <code>removePath()</code>는 모두 제거해요.<br>- <code>Normal</code> : 인덱스에 정상적으로 스테이징된 파일.<br>- <code>Ancestor</code> : 충돌 시 조상 측 파일.<br>- <code>Ours</code> : 충돌 시 &quot;우리&quot; 측 파일.<br>- <code>Theirs</code> : 충돌 시 &quot;상대&quot; 측 파일.</p>
   </li>
 </ul>
 
@@ -402,7 +402,7 @@ removePath(path: string, options?: IndexRemoveOptions | null | undefined): void;
       <li class="param-li">
         <span class="param-name">stage</span><span class="param-type">IndexStage</span>
         <br>
-        <p class="param-description">- <code>Any</code> : 모든 인덱스 스테이지와 일치.<br>- <code>Normal</code> : 인덱스에 정상적으로 스테이징된 파일.<br>- <code>Ancestor</code> : 충돌 시 조상 측 파일.<br>- <code>Ours</code> : 충돌 시 &quot;우리&quot; 측 파일.<br>- <code>Theirs</code> : 충돌 시 &quot;상대&quot; 측 파일.</p>
+        <p class="param-description">- <code>Any</code> : 모든 인덱스 스테이지와 일치. <code>getByPath()</code>는 경로의 첫 번째 항목을 반환하고, <code>removePath()</code>는 모두 제거해요.<br>- <code>Normal</code> : 인덱스에 정상적으로 스테이징된 파일.<br>- <code>Ancestor</code> : 충돌 시 조상 측 파일.<br>- <code>Ours</code> : 충돌 시 &quot;우리&quot; 측 파일.<br>- <code>Theirs</code> : 충돌 시 &quot;상대&quot; 측 파일.</p>
       </li>
     </ul>
   </li>

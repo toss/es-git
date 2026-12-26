@@ -283,6 +283,44 @@ describe('index', () => {
     }
   });
 
+  describe('with the stage `Any`', () => {
+    async function createIndex() {
+      const p = await useFixture('empty');
+      const repo = await openRepository(p);
+      const treeOf = async (content: string) =>
+        repo.getCommit(await commitFiles(repo, { conflict: content, ordinary: 'same' })).tree();
+      const [base, ours, theirs] = [await treeOf('base'), await treeOf('ours'), await treeOf('theirs')];
+      return repo.mergeTrees(base, ours, theirs);
+    }
+
+    const list = (index: Index) => [...index.entries()].map(entry => `${entry.path} ${(entry.flags & 0x3000) >> 12}`);
+
+    it('getByPath returns the first entry of the path', async () => {
+      const index = await createIndex();
+      const stageOf = (name: string) => {
+        const entry = index.getByPath(name, 'Any');
+        return entry && (entry.flags & 0x3000) >> 12;
+      };
+      expect(list(index)).toEqual(['conflict 1', 'conflict 2', 'conflict 3', 'ordinary 0']);
+      expect(stageOf('ordinary')).toBe(0);
+      expect(stageOf('missing')).toBeNull();
+      expect(stageOf('conflict')).toBe(1);
+      index.removePath('conflict', { stage: 'Ancestor' });
+      expect(stageOf('conflict')).toBe(2);
+      index.removePath('conflict', { stage: 'Ours' });
+      expect(stageOf('conflict')).toBe(3);
+    });
+
+    it.each([
+      { name: 'conflict', left: ['ordinary 0'] },
+      { name: 'missing', left: ['conflict 1', 'conflict 2', 'conflict 3', 'ordinary 0'] },
+    ])('removePath of $name leaves $left', async ({ name, left }) => {
+      const index = await createIndex();
+      index.removePath(name, { stage: 'Any' });
+      expect(list(index)).toEqual(left);
+    });
+  });
+
   describe('while a method runs its callback', () => {
     const uses: Record<string, (repo: Repository, index: Index) => unknown> = {
       'a read': (_, index) => [...index].length + index.count() + (index.getByPath('first')?.fileSize ?? 0),
