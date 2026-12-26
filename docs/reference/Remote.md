@@ -82,12 +82,12 @@ defaultBranch(
           <li class="param-li">
             <span class="param-name">auto</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Try to auto-detect the proxy from the git configuration.  Note that this will override <code>url</code> specified before.</p>
+            <p class="param-description">Try to auto-detect the proxy from the git configuration.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>url</code> specified before.</p>
           </li>
           <li class="param-li">
             <span class="param-name">url</span><span class="param-type">string</span>
             <br>
-            <p class="param-description">Specify the exact URL of the proxy to use.  Note that this will override <code>auto</code> specified before.</p>
+            <p class="param-description">Specify the exact URL of the proxy to use.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>auto</code> specified before.</p>
           </li>
         </ul>
       </li>
@@ -253,12 +253,12 @@ fetch(
               <li class="param-li">
                 <span class="param-name">auto</span><span class="param-type">boolean</span>
                 <br>
-                <p class="param-description">Try to auto-detect the proxy from the git configuration.  Note that this will override <code>url</code> specified before.</p>
+                <p class="param-description">Try to auto-detect the proxy from the git configuration.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>url</code> specified before.</p>
               </li>
               <li class="param-li">
                 <span class="param-name">url</span><span class="param-type">string</span>
                 <br>
-                <p class="param-description">Specify the exact URL of the proxy to use.  Note that this will override <code>auto</code> specified before.</p>
+                <p class="param-description">Specify the exact URL of the proxy to use.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>auto</code> specified before.</p>
               </li>
             </ul>
           </li>
@@ -556,12 +556,12 @@ push(
           <li class="param-li">
             <span class="param-name">auto</span><span class="param-type">boolean</span>
             <br>
-            <p class="param-description">Try to auto-detect the proxy from the git configuration.  Note that this will override <code>url</code> specified before.</p>
+            <p class="param-description">Try to auto-detect the proxy from the git configuration.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>url</code> specified before.</p>
           </li>
           <li class="param-li">
             <span class="param-name">url</span><span class="param-type">string</span>
             <br>
-            <p class="param-description">Specify the exact URL of the proxy to use.  Note that this will override <code>auto</code> specified before.</p>
+            <p class="param-description">Specify the exact URL of the proxy to use.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>auto</code> specified before.</p>
           </li>
         </ul>
       </li>

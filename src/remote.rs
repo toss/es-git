@@ -714,9 +714,15 @@ mod credential_tests {
 pub struct ProxyOptions {
   /// Try to auto-detect the proxy from the git configuration.
   ///
+  /// The proxy is used for `https://` remotes. For an `http://` remote it is
+  /// used only on Windows: elsewhere es-git connects to the remote directly.
+  ///
   /// Note that this will override `url` specified before.
   pub auto: Option<bool>,
   /// Specify the exact URL of the proxy to use.
+  ///
+  /// The proxy is used for `https://` remotes. For an `http://` remote it is
+  /// used only on Windows: elsewhere es-git connects to the remote directly.
   ///
   /// Note that this will override `auto` specified before.
   pub url: Option<String>,

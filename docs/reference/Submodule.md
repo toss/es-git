@@ -310,12 +310,12 @@ clone(
               <li class="param-li">
                 <span class="param-name">auto</span><span class="param-type">boolean</span>
                 <br>
-                <p class="param-description">Try to auto-detect the proxy from the git configuration.  Note that this will override <code>url</code> specified before.</p>
+                <p class="param-description">Try to auto-detect the proxy from the git configuration.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>url</code> specified before.</p>
               </li>
               <li class="param-li">
                 <span class="param-name">url</span><span class="param-type">string</span>
                 <br>
-                <p class="param-description">Specify the exact URL of the proxy to use.  Note that this will override <code>auto</code> specified before.</p>
+                <p class="param-description">Specify the exact URL of the proxy to use.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>auto</code> specified before.</p>
               </li>
             </ul>
           </li>
@@ -643,6 +643,10 @@ the commit specified in the index of the containing repository. If
 the submodule repository doesn't contain the target commit, then the
 submodule is fetched using the fetch options supplied in options.
 
+Like `git submodule update --checkout`, this always checks out the commit,
+whatever `updateStrategy()` returns. It also updates a submodule whose
+strategy is `None`.
+
 ```ts
 update(
   options?: SubmoduleUpdateOptions | null | undefined,
@@ -883,12 +887,12 @@ update(
               <li class="param-li">
                 <span class="param-name">auto</span><span class="param-type">boolean</span>
                 <br>
-                <p class="param-description">Try to auto-detect the proxy from the git configuration.  Note that this will override <code>url</code> specified before.</p>
+                <p class="param-description">Try to auto-detect the proxy from the git configuration.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>url</code> specified before.</p>
               </li>
               <li class="param-li">
                 <span class="param-name">url</span><span class="param-type">string</span>
                 <br>
-                <p class="param-description">Specify the exact URL of the proxy to use.  Note that this will override <code>auto</code> specified before.</p>
+                <p class="param-description">Specify the exact URL of the proxy to use.  The proxy is used for <code>https://</code> remotes. For an <code>http://</code> remote it is used only on Windows: elsewhere es-git connects to the remote directly.  Note that this will override <code>auto</code> specified before.</p>
               </li>
             </ul>
           </li>

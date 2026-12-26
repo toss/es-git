@@ -5,7 +5,7 @@ use crate::handle::{find, Shared};
 use crate::options::OptionsArg;
 use crate::remote::{CallbackError, FetchOptions};
 use crate::sparse_checkout::{ensure_valid_directories, setup_cloned_repository};
-use crate::submodule::update_submodule;
+use crate::submodule::{register_if_excluded, update_submodule};
 use crate::util;
 use crate::util::reject_nul;
 use crate::worktree::Worktree;
@@ -240,7 +240,9 @@ pub struct RepositoryCloneOptions {
   /// Clone a remote repository, initialize and update its submodules
   /// recursively.
   ///
-  /// This is similar to `git clone --recursive`.
+  /// This is similar to `git clone --recursive`. Like git, it does not clone
+  /// a submodule whose `submodule.<name>.update` is `none`: the submodule is
+  /// initialized and its directory stays empty. `Submodule.update()` clones it.
   pub recursive: Option<bool>,
   /// Options which can be specified to various fetch operations.
   pub fetch: Option<FetchOptions>,
@@ -674,6 +676,9 @@ fn update_submodules(repo: &git2::Repository) -> crate::Result<()> {
   fn add_subrepos(repo: &git2::Repository, list: &mut Vec<git2::Repository>) -> crate::Result<()> {
     for mut subm in crate::submodule_list::submodules(repo)? {
       check_aborted()?;
+      if register_if_excluded(repo, &mut subm)? {
+        continue;
+      }
       update_submodule(repo, &mut subm, true, None)?;
       list.push(subm.open()?);
     }
