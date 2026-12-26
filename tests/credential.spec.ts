@@ -10,7 +10,7 @@ import {
   openRepository,
 } from '../index';
 import { useFixture } from './fixtures';
-import { basicAuthorization, createGitHttpServer, createRejectingServer, hasGitHttpBackend } from './http-server';
+import { basicAuthorization, createGitHttpServer, createRejectingServer, hasGit } from './http-server';
 import { createSshServer } from './ssh-server';
 import { makeTmpDir } from './tmp';
 
@@ -267,7 +267,7 @@ describe('credential callback', () => {
   });
 });
 
-describe.skipIf(!hasGitHttpBackend)('credential over authenticated HTTP', () => {
+describe.skipIf(!hasGit)('credential over authenticated HTTP', () => {
   it('keeps accepting a credential object', async () => {
     const { head, url } = await serveBareRepository();
     const repo = await cloneRepository(url, await makeTmpDir('clone'), {

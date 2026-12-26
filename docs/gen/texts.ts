@@ -17,10 +17,6 @@ const texts = {
     en: 'required',
     ko: '필수',
   },
-  default: {
-    en: 'Default',
-    ko: '기본값',
-  },
   errors: {
     en: 'Errors',
     ko: '에러',

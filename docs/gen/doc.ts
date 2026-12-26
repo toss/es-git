@@ -27,6 +27,17 @@ export interface ReferenceDoc {
   examples?: string;
 }
 
+function renderChildren(children: ParameterDoc['children'], lang: Language): string | undefined {
+  if (typeof children === 'string') {
+    return `<p class="param-description">${escapeHtml(children)}</p>`;
+  }
+  // A translation is JSON from a model, so its shape is not certain.
+  if (!Array.isArray(children) || children.length === 0) {
+    return undefined;
+  }
+  return paramULHtml(children.map(x => renderParameterDoc(x, lang, false)));
+}
+
 function renderParameterDoc(doc: ParameterDoc, lang: Language, root = true): string {
   const { name, type, required, description, children } = doc;
   return paramLIHtml({
@@ -34,12 +45,7 @@ function renderParameterDoc(doc: ParameterDoc, lang: Language, root = true): str
     type,
     required,
     description,
-    children:
-      typeof children === 'string'
-        ? `<p class="param-description">${escapeHtml(children)}</p>`
-        : Array.isArray(children) && children.length > 0
-          ? paramULHtml(children.map(x => renderParameterDoc(x, lang, false)))
-          : undefined,
+    children: renderChildren(children, lang),
     root,
     lang,
   });
@@ -73,12 +79,7 @@ function renderReferenceSection(doc: ReferenceDoc, lang: Language): string {
               required: false,
               type: returns.type,
               description: returns.description,
-              children:
-                typeof returns.children === 'string'
-                  ? `<p class="param-description">${escapeHtml(returns.children)}</p>`
-                  : Array.isArray(returns.children) && returns.children.length > 0
-                    ? paramULHtml(returns.children.map(x => renderParameterDoc(x, lang, false)))
-                    : undefined,
+              children: renderChildren(returns.children, lang),
               root: true,
               lang,
             })

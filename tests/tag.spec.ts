@@ -1,10 +1,16 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { isValidTagName, openRepository, type Repository } from '../index';
-import { useFixture } from './fixtures';
+import { signature, useFixture } from './fixtures';
 
 describe('tag', () => {
+  const tagIds = {
+    v0: 'aa0040546ed22b8bb33f3bd621e8d10ed849b02c',
+    v1: '674e3327707fcf32a348ecfc0cb6b93e57398b8c',
+    v2: '567aa5c6b219312dc7758ab88ebb7a1e5d36d26b',
+  };
+
   // Reference: https://git-scm.com/docs/git-check-ref-format
   it('check tag name is valid', () => {
     expect(isValidTagName('blah_blah')).toBe(true);
@@ -25,18 +31,6 @@ describe('tag', () => {
     expect(repo.tagNames()).toEqual(['v0', 'v1', 'v2']);
   });
 
-  it('foreach tags', async () => {
-    const p = await useFixture('tag');
-    const repo = await openRepository(p);
-    const foreach = vi.fn().mockReturnValue(true);
-    repo.tagForeach(foreach);
-    expect(foreach.mock.calls).toEqual([
-      ['aa0040546ed22b8bb33f3bd621e8d10ed849b02c', 'refs/tags/v0'],
-      ['674e3327707fcf32a348ecfc0cb6b93e57398b8c', 'refs/tags/v1'],
-      ['567aa5c6b219312dc7758ab88ebb7a1e5d36d26b', 'refs/tags/v2'],
-    ]);
-  });
-
   it.each([
     { value: undefined, visited: ['v0', 'v1', 'v2'] },
     { value: null, visited: ['v0', 'v1', 'v2'] },
@@ -46,15 +40,13 @@ describe('tag', () => {
   ] as const)('foreach tags visits $visited when the callback returns $value on v1', async ({ value, visited }) => {
     const p = await useFixture('tag');
     const repo = await openRepository(p);
-    const seen: string[] = [];
-    repo.tagForeach((_, name) => {
-      seen.push(name);
+    const seen: string[][] = [];
+    repo.tagForeach((oid, name) => {
+      seen.push([oid, name]);
       return name === 'refs/tags/v1' ? value : true;
     });
-    expect(seen).toEqual(visited.map(name => `refs/tags/${name}`));
+    expect(seen).toEqual(visited.map(name => [tagIds[name], `refs/tags/${name}`]));
   });
-
-  const oid = '674e3327707fcf32a348ecfc0cb6b93e57398b8c';
 
   function listTags(repo: Repository) {
     const seen: string[] = [];
@@ -68,7 +60,7 @@ describe('tag', () => {
     {
       reason: 'has a name that is not valid utf8',
       file: 'packed-refs',
-      content: `${oid} refs/tags/v2-\xff\n${oid} refs/tags/v3\n`,
+      content: `${tagIds.v1} refs/tags/v2-\xff\n${tagIds.v1} refs/tags/v3\n`,
       after: ['v3'],
     },
     { reason: 'points to a missing tag', file: 'refs/tags/v1a', content: 'ref: refs/tags/missing\n' },
@@ -141,10 +133,7 @@ describe('tag', () => {
     const repo = await openRepository(p);
     const commit = repo.getCommit('828954d');
     const tagId = repo.createTag('a0', commit.asObject(), 'a0', {
-      tagger: {
-        name: 'Seokju Na',
-        email: 'seokju.me@toss.im',
-      },
+      tagger: signature,
     });
     const tag = repo.getTag(tagId);
     expect(tag.name()).toEqual('a0');
@@ -157,28 +146,21 @@ describe('tag', () => {
     const repo = await openRepository(p);
     const firstCommit = repo.getCommit('828954d');
     repo.createTag('a0', firstCommit.asObject(), 'a0', {
-      tagger: {
-        name: 'Seokju Na',
-        email: 'seokju.me@toss.im',
-      },
+      tagger: signature,
     });
     const secondCommit = repo.getCommit('26cf7eb');
     expect(() =>
       repo.createTag('a0', secondCommit.asObject(), 'new a0', {
-        tagger: {
-          name: 'Seokju Na',
-          email: 'seokju.me@toss.im',
-        },
+        tagger: signature,
       })
     ).toThrowError(expect.objectContaining({ code: 'Exists', errorClass: 'Tag' }));
     const tagId = repo.createTag('a0', secondCommit.asObject(), 'new a0', {
-      tagger: {
-        name: 'Seokju Na',
-        email: 'seokju.me@toss.im',
-      },
+      tagger: signature,
       force: true,
     });
     const tag = repo.getTag(tagId);
     expect(tag.name()).toEqual('a0');
+    expect(tag.target().id()).toEqual(secondCommit.id());
+    expect(repo.getReference('refs/tags/a0').target()).toEqual(tagId);
   });
 });

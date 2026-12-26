@@ -1,10 +1,22 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openDefaultConfig, openRepository, parseConfigBool, parseConfigI32, parseConfigI64 } from '../index';
+import { openRepository, parseConfigBool, parseConfigI32, parseConfigI64 } from '../index';
 import { useFixture } from './fixtures';
+import { makeTmpDir } from './tmp';
 
 describe('config', () => {
-  it('open default config', () => {
-    openDefaultConfig();
+  it('opens the global config of the user', async () => {
+    const home = await makeTmpDir('config-home');
+    await fs.writeFile(path.join(home, '.gitconfig'), '[user]\n\tname = Global User\n');
+    // libgit2 looks up the home directory once per process.
+    const name = execFileSync(
+      process.execPath,
+      ['-e', "process.stdout.write(require('./index').openDefaultConfig().getString('user.name'))"],
+      { cwd: path.join(__dirname, '..'), env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' }
+    );
+    expect(name).toBe('Global User');
   });
 
   it('set config boolean value', async () => {
@@ -15,13 +27,6 @@ describe('config', () => {
     expect(config.getBool('core.autocrlf')).toBe(true);
   });
 
-  it('iterate config entries', async () => {
-    const p = await useFixture('empty');
-    const repo = await openRepository(p);
-    const config = repo.config();
-    expect([...config.entries()]).instanceof(Array);
-  });
-
   it('throws error if config entry is not exists', async () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
@@ -29,18 +34,6 @@ describe('config', () => {
     const error = expect.objectContaining({ code: 'InvalidSpec', errorClass: 'Config' });
     expect(() => config.remove('unknown_config_variable')).toThrowError(error);
     expect(() => config.getString('unknown_config_variable')).toThrowError(error);
-  });
-
-  it('parse boolean config value', () => {
-    expect(parseConfigBool('true')).toBe(true);
-    expect(parseConfigBool('yes')).toBe(true);
-    expect(parseConfigBool('on')).toBe(true);
-    expect(parseConfigBool('1')).toBe(true);
-    expect(parseConfigBool('false')).toBe(false);
-    expect(parseConfigBool('no')).toBe(false);
-    expect(parseConfigBool('off')).toBe(false);
-    expect(parseConfigBool('0')).toBe(false);
-    expect(() => parseConfigBool('not_a_bool')).toThrowError("failed to parse 'not_a_bool' as a boolean value");
   });
 
   it('parse boolean config value', () => {

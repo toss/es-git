@@ -16,7 +16,8 @@ import {
   type RepositoryOpenOptions,
 } from '../index';
 import { isTarget } from './env';
-import { createGitHttpServer, hasGitHttpBackend } from './http-server';
+import { commitFiles, signature as sig } from './fixtures';
+import { createGitHttpServer, hasGit } from './http-server';
 import { makeTmpDir } from './tmp';
 
 // Pull behaviour depends on git config, so keep the user's global config (pull.rebase, user.*) out.
@@ -38,8 +39,6 @@ afterAll(async () => {
   await fs.rm(isolatedHome, { recursive: true, force: true });
 });
 
-const sig = { name: 'es-git', email: 'es-git@example.com' };
-
 // Git for Windows ships `pull.rebase=false` in the system config and no global config can unset it,
 // so pulling without any pull config is only observable where the system config leaves it unset.
 const systemPullConfig = await (async () => {
@@ -47,29 +46,8 @@ const systemPullConfig = await (async () => {
   return config.findString('pull.rebase') != null || config.findString('pull.ff') != null;
 })();
 
-async function commitFiles(
-  repo: Repository,
-  files: Record<string, string>,
-  message: string,
-  options: { parents: string[]; updateRef?: string }
-) {
-  const workdir = repo.workdir()!;
-  const index = repo.index();
-  for (const [name, content] of Object.entries(files)) {
-    await fs.writeFile(path.join(workdir, name), content);
-    index.addPath(name);
-  }
-  index.write();
-  const tree = repo.getTree(index.writeTree());
-  return repo.commit(tree, message, { ...options, author: sig, committer: sig });
-}
-
 function headOf(repo: Repository) {
   return repo.head().target()!;
-}
-
-async function commitOnHead(repo: Repository, files: Record<string, string>, message: string) {
-  return commitFiles(repo, files, message, { parents: [headOf(repo)], updateRef: 'HEAD' });
 }
 
 async function forcePushCommit(author: Repository, oid: string) {
@@ -91,7 +69,7 @@ async function setup() {
   const localPath = await makeTmpDir('pull-local');
   const local = await cloneRepository(remotePath, localPath);
   const publish = async (files: Record<string, string>, message: string) => {
-    const oid = await commitOnHead(author, files, message);
+    const oid = await commitFiles(author, files, message);
     await author.getRemote('origin').push(['refs/heads/main:refs/heads/main']);
     return oid;
   };
@@ -237,7 +215,7 @@ describe('pull', () => {
     const ctx = await setup();
     const fetched = remote ? await ctx.publish(remote, 'remote') : ctx.base;
     if (localCommit) {
-      await commitOnHead(ctx.local, localCommit, 'local');
+      await commitFiles(ctx.local, localCommit, 'local');
     }
     const localHead = headOf(ctx.local);
     ctx.local.index();
@@ -286,7 +264,7 @@ describe('pull', () => {
     const { local, publish } = await setup();
     await publish({ 'base.txt': 'remote\n', 'new.txt': 'remote\n' }, 'remote');
     if (diverged) {
-      await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+      await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
     }
     for (const name of ['base.txt', 'new.txt', 'staged.txt', 'untouched.txt']) {
       await fs.writeFile(path.join(local.workdir()!, name), 'uncommitted\n');
@@ -414,7 +392,7 @@ describe('pull', () => {
       await publish({ 'gone.txt': 'gone\n' }, 'add gone.txt');
       await local.pull({ strategy: 'FfOnly' });
       if (strategy !== 'FfOnly') {
-        await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+        await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
       }
       await fs.mkdir(path.join(author.workdir()!, 'dir'));
       author.index().removePath('gone.txt');
@@ -476,7 +454,7 @@ describe('pull', () => {
   ])('changes nothing with %s while the index is locked', async strategy => {
     const { local, localPath, publish } = await setup();
     if (strategy !== 'FfOnly') {
-      await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+      await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
     }
     await publish({ 'base.txt': 'remote\n' }, 'remote');
     const before = contents(local);
@@ -686,7 +664,7 @@ describe('pull', () => {
       await publish({ [tracked]: 'tracked\n' }, 'tracked');
       await local.pull({ strategy: 'FfOnly' });
       if (strategy !== 'FfOnly') {
-        await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+        await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
       }
       for (const name of remove) {
         author.index().removePath(name);
@@ -716,7 +694,7 @@ describe('pull', () => {
     await publish({ 'config/local.json': 'base\n' }, 'config');
     await local.pull({ strategy: 'FfOnly' });
     local.index().removePath('config/local.json');
-    await commitOnHead(local, {}, 'stop tracking');
+    await commitFiles(local, {}, 'stop tracking');
     await fs.writeFile(path.join(localPath, 'config/local.json'), 'local\n');
     await publish({ 'config/local.json': 'remote\n' }, 'remote');
     const before = contents(local);
@@ -736,7 +714,7 @@ describe('pull', () => {
   ])('replaces an ignored file that upstream adds with %s, as git does', async strategy => {
     const { author, local, localPath, publish } = await setup();
     if (strategy !== 'FfOnly') {
-      await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+      await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
     }
     await fs.mkdir(path.join(author.workdir()!, 'config'));
     await publish({ 'config/local.json': 'remote\n' }, 'remote');
@@ -835,12 +813,12 @@ describe('pull', () => {
       await publish({ ...baseFiles, ...(untracked ? {} : { 'Gemfile.lock': 'base lock\n' }) }, 'Gemfile');
       await local.pull({ strategy: 'FfOnly' });
       await publish({ 'a.txt': 'a\n', ...remoteFiles }, 'remote');
-      await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+      await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
       if (renamed) {
         local.index().removePath('old.txt');
         await fs.rm(path.join(localPath, 'old.txt'));
       }
-      await commitOnHead(local, localFiles, 'local Gemfile');
+      await commitFiles(local, localFiles, 'local Gemfile');
       if (untracked) {
         await fs.writeFile(path.join(localPath, 'Gemfile.lock'), 'untracked lock\n');
       }
@@ -870,7 +848,7 @@ describe('pull', () => {
       cloned.config().setBool('core.ignorecase', false);
       const local = await openRepository(localPath);
       if (strategy !== 'FfOnly') {
-        await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+        await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
       }
       await publish({ 'a.txt': 'a\n', 'base.txt': 'remote\n' }, 'remote');
       await fs.chmod(path.join(localPath, 'base.txt'), 0o444);
@@ -890,7 +868,7 @@ describe('pull', () => {
       cloned.config().setBool('core.ignorecase', false);
       const local = await openRepository(localPath);
       if (strategy !== 'FfOnly') {
-        await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+        await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
       }
       await fs.chmod(path.join(author.workdir()!, 'base.txt'), 0o755);
       await publish({ 'base.txt': 'remote\n' }, 'remote');
@@ -911,7 +889,7 @@ describe('pull', () => {
       await publish({ 'dir/tracked.txt': 'tracked\n' }, 'dir');
       await local.pull({ strategy: 'FfOnly' });
       if (strategy !== 'FfOnly') {
-        await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+        await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
       }
       await publish({ 'base.txt': 'remote\n', 'dir/new.txt': 'new\n', 'z.txt': 'z\n' }, 'remote');
       const dir = path.join(localPath, 'dir');
@@ -968,7 +946,7 @@ describe('pull', () => {
       await publish({}, 'add submodule');
       await local.pull({ strategy: 'FfOnly' });
       if (strategy !== 'FfOnly') {
-        await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+        await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
       }
       await cloneRepository(authorSubmodule, path.join(local.workdir()!, 'sub'));
       author.index().removePath('sub');
@@ -1080,7 +1058,7 @@ describe('pull', () => {
         await fs.writeFile(path.join(local.path(), 'refs/remotes/origin/main'), `${base}\n`);
       }
       if (strategy !== 'FfOnly') {
-        await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+        await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
       }
       const other = await openRepository(localPath);
       let changed: ReturnType<typeof contents> | undefined;
@@ -1114,7 +1092,7 @@ describe('pull', () => {
     },
     {
       name: 'a common ancestor hidden by a shallow history',
-      skip: !hasGitHttpBackend,
+      skip: !hasGit,
       prepare: async () => {
         const ctx = await setup();
         await ctx.publish({ 'a.txt': 'a\n' }, 'tip');
@@ -1247,7 +1225,7 @@ describe('pull', () => {
   it.each(['Merge', 'Rebase'] as const)('names the files still in conflict after a pull with %s', async strategy => {
     const { local, publish } = await setup();
     await publish({ 'base.txt': 'remote\n', 'new.txt': 'remote\n' }, 'remote');
-    await commitOnHead(local, { 'base.txt': 'local\n', 'new.txt': 'local\n' }, 'local');
+    await commitFiles(local, { 'base.txt': 'local\n', 'new.txt': 'local\n' }, 'local');
     await local.pull({ strategy, committer: sig });
 
     await expect(local.pull()).rejects.toSatisfy(
@@ -1285,7 +1263,7 @@ describe('pull', () => {
     skip(Object.keys(config).length === 0 && systemPullConfig, 'the system git config sets pull.*');
     const { local, publish } = await setup();
     await publish({ 'a.txt': 'a\n' }, 'remote');
-    await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+    await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
     const cfg = local.config();
     for (const [key, value] of Object.entries(config)) {
       cfg.setString(key, value);
@@ -1300,13 +1278,13 @@ describe('pull', () => {
     await expect(pulling).resolves.toMatchObject({ strategy: expected, status: expected });
   });
 
-  it.skipIf(!hasGitHttpBackend)('leaves the credentials of the remote URL out of the merge message', async () => {
+  it.skipIf(!hasGit)('leaves the credentials of the remote URL out of the merge message', async () => {
     const { remotePath, local, publish } = await setup();
     const server = await createGitHttpServer(path.dirname(remotePath), { username: 'alice', password: 'secret' });
     const url = `${server.url}/${path.basename(remotePath)}`;
     local.config().setString('remote.origin.url', url.replace('http://', 'http://alice:secret@'));
     await publish({ 'a.txt': 'a\n' }, 'remote');
-    await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+    await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
 
     const { status, head } = await local.pull({ strategy: 'Merge', committer: sig });
 
@@ -1373,7 +1351,7 @@ describe('pull', () => {
     const ctx = await setup();
     await ctx.publish({ 'u.txt': 'upstream\n' }, 'upstream');
     await ctx.local.pull();
-    await commitOnHead(ctx.local, { 'l.txt': 'l\n' }, 'local');
+    await commitFiles(ctx.local, { 'l.txt': 'l\n' }, 'local');
     const newUpstream = await rewrite(ctx);
 
     const result = await ctx.local.pull({ strategy: 'Rebase', committer: sig });
@@ -1388,13 +1366,13 @@ describe('pull', () => {
   it('does not replay local commits the upstream already has', async () => {
     const { author, local, remotePath } = await setup();
     // Publish a local commit without moving `refs/remotes/origin/main`, so the fork point stays behind it.
-    const shared = await commitOnHead(local, { 'a.txt': 'a\n' }, 'shared');
+    const shared = await commitFiles(local, { 'a.txt': 'a\n' }, 'shared');
     local.createRemote('mirror', remotePath);
     await local.getRemote('mirror').push(['refs/heads/main:refs/heads/main']);
     await author.pull({ remote: 'origin', branch: 'main' });
-    const fetched = await commitOnHead(author, { 'a.txt': 'changed\n' }, 'change shared');
+    const fetched = await commitFiles(author, { 'a.txt': 'changed\n' }, 'change shared');
     await author.getRemote('origin').push(['refs/heads/main:refs/heads/main']);
-    await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
+    await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
 
     const result = await local.pull({ strategy: 'Rebase', committer: sig });
 

@@ -2,316 +2,157 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openRepository } from '../index';
-import { useFixture } from './fixtures';
+import { commitFiles, signature, useFixture } from './fixtures';
+
+async function setup() {
+  const p = await useFixture('commits');
+  const repo = await openRepository(p);
+  const readFile = (name: string) => fs.readFile(path.join(p, name), 'utf8');
+  const writeFile = (name: string, content: string) => fs.writeFile(path.join(p, name), content);
+  const stash = async (content: string, message?: string) => {
+    await writeFile('second', content);
+    return repo.stashSave({ stasher: signature, message });
+  };
+  const messages = () => [...repo.stashList().iter()].map(entry => entry.message());
+  return { p, repo, readFile, writeFile, stash, messages };
+}
 
 describe('stash', () => {
-  const signature = { name: 'Seokju Na', email: 'seokju.me@gmail.com' };
+  it('saves the changes and removes them from the working directory', async () => {
+    const { repo, readFile, stash } = await setup();
 
-  it('save stash', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
+    const oid = await stash('stashed');
 
-    await fs.writeFile(path.join(p, 'second'), 'Stashed content');
-    const oid = repo.stashSave({ stasher: signature, message: 'WIP: test stash' });
-    expect(oid).toBeDefined();
-    expect(oid.toString()).toMatch(/^[0-9a-f]{40}$/);
-
-    const content = await fs.readFile(path.join(p, 'second'), 'utf8');
-    expect(content.trim()).toBe('second');
+    expect(repo.stashList().get(0)!.id()).toBe(oid);
+    expect((await readFile('second')).trim()).toBe('second');
   });
 
-  it('list stashes', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
+  it('lists stashes from the newest', async () => {
+    const { repo, stash } = await setup();
+    const older = await stash('older', 'older');
+    const newer = await stash('newer', 'newer');
 
-    await fs.writeFile(path.join(p, 'second'), 'First stash content');
-    repo.stashSave({ stasher: signature, message: 'First stash' });
+    const list = repo.stashList();
 
-    await fs.writeFile(path.join(p, 'second'), 'Second stash content');
-    repo.stashSave({ stasher: signature, message: 'Second stash' });
-
-    const stashList = repo.stashList();
-    expect(stashList.len()).toBe(2);
-
-    const first = stashList.get(0);
-    expect(first).toBeDefined();
-    if (first) {
-      expect(first.index()).toBe(0);
-      expect(first.id().toString()).toMatch(/^[0-9a-f]{40}$/);
-      expect(first.message()).toContain('Second stash');
-    }
-
-    const second = stashList.get(1);
-    expect(second).toBeDefined();
-    if (second) {
-      expect(second.index()).toBe(1);
-      expect(second.message()).toContain('First stash');
-    }
+    expect(list.len()).toBe(2);
+    expect(list.isEmpty()).toBe(false);
+    const entries = [0, 1].map(i => list.get(i)!).map(entry => [entry.index(), entry.id(), entry.message()]);
+    expect(entries).toEqual([
+      [0, newer, 'On main: newer'],
+      [1, older, 'On main: older'],
+    ]);
+    expect(list.get(2)).toBeNull();
+    expect([...list.iter()].map(entry => entry.index())).toEqual([0, 1]);
   });
 
-  it('iterate over stashes', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    await fs.writeFile(path.join(p, 'second'), 'First stash');
-    repo.stashSave({ stasher: signature });
-
-    await fs.writeFile(path.join(p, 'second'), 'Second stash');
-    repo.stashSave({ stasher: signature });
-
-    const stashList = repo.stashList();
-    const entries = Array.from(stashList.iter());
-    expect(entries.length).toBe(2);
-    expect(entries[0]!.index()).toBe(0);
-    expect(entries[1]!.index()).toBe(1);
+  it('lists nothing without a stash', async () => {
+    const { repo } = await setup();
+    const list = repo.stashList();
+    expect(list.len()).toBe(0);
+    expect(list.isEmpty()).toBe(true);
+    expect(list.get(0)).toBeNull();
   });
 
-  it('apply stash', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
+  it('describes HEAD in the message by default', async () => {
+    const { stash, messages } = await setup();
+    await stash('stashed');
+    expect(messages()).toEqual(['WIP on main: a01e988 second']);
+  });
 
-    const originalContent = await fs.readFile(path.join(p, 'second'), 'utf8');
-    const stashedContent = 'Stashed content for apply test';
-    await fs.writeFile(path.join(p, 'second'), stashedContent);
-    repo.stashSave({ stasher: signature });
-
-    let content = await fs.readFile(path.join(p, 'second'), 'utf8');
-    expect(content).toBe(originalContent);
+  it('apply restores the changes and keeps the stash', async () => {
+    const { repo, readFile, stash } = await setup();
+    await stash('stashed');
 
     repo.stashApply(0);
 
-    content = await fs.readFile(path.join(p, 'second'), 'utf8');
-    expect(content).toBe(stashedContent);
-
-    const stashList = repo.stashList();
-    expect(stashList.len()).toBe(1);
+    expect(await readFile('second')).toBe('stashed');
+    expect(repo.stashList().len()).toBe(1);
   });
 
-  it('drop stash', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    await fs.writeFile(path.join(p, 'second'), 'First stash');
-    repo.stashSave({ stasher: signature });
-
-    await fs.writeFile(path.join(p, 'second'), 'Second stash');
-    repo.stashSave({ stasher: signature });
-
-    let stashList = repo.stashList();
-    expect(stashList.len()).toBe(2);
-
-    repo.stashDrop(0);
-
-    stashList = repo.stashList();
-    expect(stashList.len()).toBe(1);
-  });
-
-  it('pop stash', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    const stashedContent = 'Stashed content for pop test';
-    await fs.writeFile(path.join(p, 'second'), stashedContent);
-    repo.stashSave({ stasher: signature });
-
-    let stashList = repo.stashList();
-    expect(stashList.len()).toBe(1);
+  it('pop restores the changes and removes the stash', async () => {
+    const { repo, readFile, stash } = await setup();
+    await stash('stashed');
 
     repo.stashPop(0);
 
-    const content = await fs.readFile(path.join(p, 'second'), 'utf8');
-    expect(content).toBe(stashedContent);
-
-    stashList = repo.stashList();
-    expect(stashList.len()).toBe(0);
+    expect(await readFile('second')).toBe('stashed');
+    expect(repo.stashList().len()).toBe(0);
   });
 
-  it('stash with untracked files', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
+  it('drop removes only the given stash', async () => {
+    const { repo, stash, messages } = await setup();
+    await stash('older', 'older');
+    await stash('newer', 'newer');
 
-    await fs.writeFile(path.join(p, 'untracked.txt'), 'Untracked content');
-    repo.stashSave({
-      stasher: signature,
-      message: 'Stash with untracked',
-      includeUntracked: true,
-    });
+    repo.stashDrop(0);
 
-    const exists = await fs
-      .access(path.join(p, 'untracked.txt'))
-      .then(() => true)
-      .catch(() => false);
-    expect(exists).toBe(false);
+    expect(messages()).toEqual(['On main: older']);
+  });
+
+  it.each(['stashApply', 'stashPop', 'stashDrop'] as const)('%s throws if there is no such stash', async method => {
+    const { repo, stash } = await setup();
+    const notFound = expect.objectContaining({ code: 'NotFound' });
+    expect(() => repo[method](0)).toThrow(notFound);
+    await stash('stashed');
+
+    expect(() => repo[method](1)).toThrow(notFound);
+    expect(repo.stashList().len()).toBe(1);
+  });
+
+  it.each([
+    { options: { includeUntracked: true }, stashed: ['untracked.txt'], left: ['ignored.log'] },
+    { options: { includeUntracked: true, includeIgnored: true }, stashed: ['ignored.log', 'untracked.txt'], left: [] },
+  ])('stashes $stashed with $options', async ({ options, stashed, left }) => {
+    const { p, repo, readFile, writeFile } = await setup();
+    const tracked = ['.git', 'first', 'second'];
+    await writeFile('.git/info/exclude', '*.log\n');
+    await writeFile('ignored.log', 'content of ignored.log');
+    await writeFile('untracked.txt', 'content of untracked.txt');
+
+    repo.stashSave({ stasher: signature, ...options });
+    expect((await fs.readdir(p)).sort()).toEqual([...tracked, ...left].sort());
 
     repo.stashApply(0);
-
-    const content = await fs.readFile(path.join(p, 'untracked.txt'), 'utf8');
-    expect(content).toBe('Untracked content');
+    expect((await fs.readdir(p)).sort()).toEqual([...tracked, ...left, ...stashed].sort());
+    expect(await Promise.all(stashed.map(readFile))).toEqual(stashed.map(name => `content of ${name}`));
   });
 
-  it('stash with keep index', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    await fs.writeFile(path.join(p, 'test.txt'), 'original');
-    let index = repo.index();
+  it('keeps staged changes with keepIndex', async () => {
+    const { repo, readFile, writeFile } = await setup();
+    await commitFiles(repo, { 'test.txt': 'original' });
+    await writeFile('test.txt', 'staged');
+    const index = repo.index();
     index.addPath('test.txt');
     index.write();
-    const treeSha = index.writeTree();
-    const tree = repo.getTree(treeSha);
-    repo.commit(tree, 'Add test.txt', {
-      author: signature,
-      committer: signature,
-      parents: [repo.head().target()!],
-      updateRef: 'HEAD',
-    });
+    await writeFile('test.txt', 'staged and unstaged');
 
-    await fs.writeFile(path.join(p, 'test.txt'), 'Staged content');
-    index = repo.index();
-    index.addPath('test.txt');
-    index.write();
+    repo.stashSave({ stasher: signature, keepIndex: true });
 
-    await fs.writeFile(path.join(p, 'test.txt'), 'Staged content\nUnstaged changes');
-
-    repo.stashSave({
-      stasher: signature,
-      keepIndex: true,
-    });
-
-    const content = await fs.readFile(path.join(p, 'test.txt'), 'utf8');
-    expect(content).toBe('Staged content');
-
-    const status = repo.statuses();
-    expect(status.isEmpty()).toBe(false);
+    expect(await readFile('test.txt')).toBe('staged');
+    expect(repo.getStatusFile('test.txt')).toMatchObject({ indexModified: true, wtModified: false });
   });
 
-  it('empty stash list', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    const stashList = repo.stashList();
-    expect(stashList.len()).toBe(0);
-    expect(stashList.isEmpty()).toBe(true);
-    expect(stashList.get(0)).toBeNull();
-  });
-
-  it('stash apply with reinstantiate index', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    await fs.writeFile(path.join(p, 'second'), 'Staged changes');
+  it('apply stages what was staged with reinstantiateIndex', async () => {
+    const { repo, writeFile } = await setup();
+    await writeFile('second', 'staged');
     const index = repo.index();
     index.addPath('second');
     index.write();
-
     repo.stashSave({ stasher: signature });
 
     repo.stashApply(0, { reinstantiateIndex: true });
 
-    const statusFile = repo.getStatusFile('second');
-    expect(statusFile.indexModified).toBe(true);
-  });
-
-  it('stash without message', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    await fs.writeFile(path.join(p, 'second'), 'Modified content');
-    const oid = repo.stashSave({ stasher: signature });
-    expect(oid).toBeDefined();
-    expect(oid.toString()).toMatch(/^[0-9a-f]{40}$/);
-
-    const stashList = repo.stashList();
-    const entry = stashList.get(0);
-    expect(entry).toBeDefined();
-    if (entry) {
-      const message = entry.message();
-      expect(message).toBeTruthy(); // Should have a default message
-    }
-  });
-
-  it('stash with ignored files', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    await fs.writeFile(path.join(p, '.gitignore'), '*.log\n');
-
-    const index = repo.index();
-    index.addPath('.gitignore');
-    index.write();
-    const treeSha = index.writeTree();
-    const tree = repo.getTree(treeSha);
-    repo.commit(tree, 'Add .gitignore', {
-      author: signature,
-      committer: signature,
-      parents: [repo.head().target()!],
-      updateRef: 'HEAD',
-    });
-
-    await fs.writeFile(path.join(p, 'test.log'), 'Ignored content');
-
-    await fs.writeFile(path.join(p, 'normal.txt'), 'Normal content');
-
-    repo.stashSave({
-      stasher: signature,
-      message: 'Stash with ignored',
-      includeIgnored: true,
-      includeUntracked: true,
-    });
-
-    const logExists = await fs
-      .access(path.join(p, 'test.log'))
-      .then(() => true)
-      .catch(() => false);
-    const normalExists = await fs
-      .access(path.join(p, 'normal.txt'))
-      .then(() => true)
-      .catch(() => false);
-
-    expect(logExists).toBe(false);
-    expect(normalExists).toBe(false);
-
-    repo.stashApply(0);
-
-    const logContent = await fs.readFile(path.join(p, 'test.log'), 'utf8');
-    expect(logContent).toBe('Ignored content');
-
-    const normalContent = await fs.readFile(path.join(p, 'normal.txt'), 'utf8');
-    expect(normalContent).toBe('Normal content');
-  });
-
-  it('error handling - invalid stash index', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    expect(() => repo.stashApply(999)).toThrow();
-    expect(() => repo.stashDrop(999)).toThrow();
-    expect(() => repo.stashPop(999)).toThrow();
-  });
-
-  it('error handling - get invalid index', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-
-    const stashList = repo.stashList();
-    expect(stashList.get(999)).toBeNull();
+    expect(repo.getStatusFile('second').indexModified).toBe(true);
   });
 
   it('replaces invalid utf8 in stash messages', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-    for (const message of ['older', 'a?b']) {
-      await fs.writeFile(path.join(p, 'second'), message);
-      repo.stashSave({ stasher: signature, message });
-    }
+    const { p, stash, messages } = await setup();
+    await stash('older', 'older');
+    await stash('newer', 'a?b');
     const reflog = path.join(p, '.git', 'logs', 'refs', 'stash');
     const content = await fs.readFile(reflog, 'latin1');
     await fs.writeFile(reflog, Buffer.from(content.replace('a?b', 'a\xffb'), 'latin1'));
 
-    const entries = [...repo.stashList().iter()].map(stash => [stash.index(), stash.message()]);
-    expect(entries).toEqual([
-      [0, 'On main: a\uFFFDb'],
-      [1, 'On main: older'],
-    ]);
+    expect(messages()).toEqual(['On main: a\uFFFDb', 'On main: older']);
   });
 });

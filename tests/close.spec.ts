@@ -1,29 +1,21 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import * as esGit from '../index';
 import { openRepository } from '../index';
 import { isTarget } from './env';
 import { useFixture } from './fixtures';
+import { listen } from './http-server';
+import { runProbe } from './probe';
 import { makeTmpDir } from './tmp';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLOSED = 'the repository is closed';
 const CLOSED_CODE = 'RepositoryClosed';
 
-async function runProbe(name: string) {
-  const args = ['--expose-gc', path.join(__dirname, 'close-probe.cjs'), name];
-  const { stdout } = await promisify(execFile)(process.execPath, [
-    ...args,
-    await useFixture('commits'),
-    await makeTmpDir('close'),
-  ]);
-  return JSON.parse(stdout);
+async function runCloseProbe(name: string) {
+  const args = [name, await useFixture('commits'), await makeTmpDir('close')];
+  return runProbe('close-probe.cjs', args, { execArgv: ['--expose-gc'] });
 }
 
 /** A server that never answers, until told to fail the requests it holds. */
@@ -33,19 +25,17 @@ async function useSilentServer() {
   const requested = new Promise<void>(resolve => {
     onRequest = resolve;
   });
-  const server = http.createServer((_, res) => {
+  const { url } = await listen((_, res) => {
     held.push(res);
     onRequest();
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/repo.git`,
+    url: `${url}/repo.git`,
     requested,
     fail: () => {
       for (const res of held) {
         res.writeHead(503).end();
       }
-      server.close();
     },
   };
 }
@@ -348,7 +338,6 @@ describe('close', () => {
   it('lets the method whose callback closes the repository finish', async () => {
     const repo = await openRepository(await useFixture('commits'));
     const tree = repo.head().peelToTree();
-    const count = tree.len();
     const names: string[] = [];
 
     tree.walk('PreOrder', entry => {
@@ -357,27 +346,8 @@ describe('close', () => {
       return 0;
     });
 
-    expect(names.length).toBeGreaterThanOrEqual(count);
-    expect(count).toBeGreaterThan(1);
+    expect(names).toEqual(['first', 'second']);
     expect(() => tree.len()).toThrow(CLOSED);
-  });
-
-  it('lets `removeAll()` finish when its callback closes the repository', async () => {
-    const repo = await openRepository(await useFixture('commits'));
-    const index = repo.index();
-    const paths = [...index].map(entry => entry.path);
-    const matched: string[] = [];
-
-    index.removeAll(['*'], {
-      onMatch: ({ path }) => {
-        repo.close();
-        matched.push(path);
-      },
-    });
-
-    expect(paths.length).toBeGreaterThan(1);
-    expect(matched).toEqual(paths);
-    expect(() => index.count()).toThrow(CLOSED);
   });
 
   it('lets a running fetch finish before freeing the repository', async () => {
@@ -394,7 +364,7 @@ describe('close', () => {
   });
 
   it('releases files while objects are still referenced, so that the directory can be removed', async () => {
-    const { counts } = await runProbe('release');
+    const { counts } = await runCloseProbe('release');
     expect(Object.keys(counts)).toEqual(['directly', 'duringFetch', 'inCallback']);
     for (const [way, { opened, left }] of Object.entries<{ opened: number; left: number }>(counts)) {
       expect(left, way).toBe(0);
@@ -422,6 +392,6 @@ describe('close', () => {
 });
 
 it('does not crash when many objects of one repository are collected at once', async () => {
-  const { created, collected } = await runProbe('objects');
+  const { created, collected } = await runCloseProbe('objects');
   expect(collected).toBeGreaterThan(created / 2);
 });

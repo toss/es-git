@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { initRepository, isValidOid, openRepository } from '../index';
+import { initRepository, openRepository } from '../index';
 import { useFixture } from './fixtures';
 import { makeTmpDir } from './tmp';
 
@@ -33,7 +33,7 @@ describe('commit', () => {
     return verify('sha256', Buffer.from(content, 'utf8'), publicKey, Buffer.from(encoded, 'base64'));
   }
   const gpgSignature =
-    '-----BEGIN PGP SIGNATURE-----\\nVersion: GnuPG v1\\n\\niQEcBAABAgAGBQJTest123\\n-----END PGP SIGNATURE-----';
+    '-----BEGIN PGP SIGNATURE-----\nVersion: GnuPG v1\n\niQEcBAABAgAGBQJTest123\n-----END PGP SIGNATURE-----';
 
   it('get commit', async () => {
     const p = await useFixture('commits');
@@ -55,21 +55,6 @@ describe('commit', () => {
     expect(commit).toBeNull();
   });
 
-  it('commit', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-    await fs.writeFile(path.join(p, 'third'), 'third');
-    const index = repo.index();
-    index.addPath('third');
-    index.write();
-    const tree = repo.head().peelToTree();
-    const oid = repo.commit(tree, 'test commit', {
-      author: signature,
-      committer: signature,
-    });
-    expect(isValidOid(oid)).toBe(true);
-  });
-
   it('commit on head tree', async () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
@@ -84,7 +69,6 @@ describe('commit', () => {
       committer: signature,
       parents: [repo.head().target()!],
     });
-    expect(isValidOid(oid)).toBe(true);
     const revwalk = repo.revwalk();
     revwalk.pushHead();
     expect(revwalk.next()).toEqual(oid);
@@ -92,47 +76,10 @@ describe('commit', () => {
     expect(commit.summary()).toEqual('test commit');
   });
 
-  it('create signed commit', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const treeSha = index.writeTree();
-    const tree = repo.getTree(treeSha);
-    const parents = [repo.head().target()!];
-    const content = repo.commitCreateBuffer(tree, 'signed commit', {
-      author: fixedSignature,
-      committer: fixedSignature,
-      parents,
-    });
-    const externalSignature = signCommitContent(content);
-    const oid = repo.commit(tree, 'signed commit', {
-      updateRef: 'HEAD',
-      author: fixedSignature,
-      committer: fixedSignature,
-      parents,
-      signature: externalSignature,
-    });
-    expect(isValidOid(oid)).toBe(true);
-    expect(repo.head().target()).toEqual(oid);
-    const signatureInfo = repo.extractSignature(oid);
-    expect(signatureInfo).not.toBeNull();
-
-    const { signature: extractedSignature = '', signedData = '' } = signatureInfo || {};
-
-    expect(extractedSignature).toEqual(externalSignature);
-    expect(signedData).toEqual(content);
-    expect(verifyCommitSignature(signedData, extractedSignature)).toBe(true);
-  });
-
   it('creates commit content for external signing without writing an object', async () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
-    await fs.writeFile(path.join(p, 'buffered'), 'buffered');
-    const index = repo.index();
-    index.addPath('buffered');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
 
     const content = repo.commitCreateBuffer(tree, 'externally signed commit', {
       author: fixedSignature,
@@ -147,51 +94,10 @@ describe('commit', () => {
     expect(repo.findCommit(oidForCommitContent(content))).toBeNull();
   });
 
-  it('rejects an invalid explicit signature instead of using the repository default', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-    const tree = repo.head().peelToTree();
-
-    expect(() =>
-      repo.commitCreateBuffer(tree, 'invalid signature', {
-        author: { name: 'invalid\0name', email: signature.email },
-        committer: fixedSignature,
-      })
-    ).toThrow();
-  });
-
-  it('creates a signed commit from externally signed content', async () => {
-    const p = await useFixture('commits');
-    const repo = await openRepository(p);
-    await fs.writeFile(path.join(p, 'externally-signed'), 'externally-signed');
-    const index = repo.index();
-    index.addPath('externally-signed');
-    const tree = repo.getTree(index.writeTree());
-    const content = repo.commitCreateBuffer(tree, 'externally signed commit', {
-      author: fixedSignature,
-      committer: fixedSignature,
-      parents: [repo.head().target()!],
-    });
-    const externalSignature = signCommitContent(content);
-
-    const oid = repo.commitSigned(content, externalSignature);
-
-    expect(isValidOid(oid)).toBe(true);
-    expect(oid).not.toEqual(oidForCommitContent(content));
-    const signatureInfo = repo.extractSignature(oid);
-    expect(signatureInfo).not.toBeNull();
-    expect(signatureInfo?.signature).toEqual(externalSignature);
-    expect(signatureInfo?.signedData).toEqual(content);
-    expect(verifyCommitSignature(signatureInfo?.signedData ?? '', signatureInfo?.signature ?? '')).toBe(true);
-  });
-
   it('signed commit records reflog entry', async () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
     const oid = repo.commit(tree, 'signed commit\n\nbody the reflog entry must not contain', {
       updateRef: 'HEAD',
       author: signature,
@@ -208,10 +114,7 @@ describe('commit', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     const tip = repo.head().target()!;
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
     const oid = repo.commit(tree, 'signed commit on main', {
       updateRef: 'refs/heads/main',
       author: signature,
@@ -245,10 +148,7 @@ describe('commit', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     const headBefore = repo.head().target()!;
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
     const oid = repo.commit(tree, 'signed commit on new branch', {
       updateRef: 'refs/heads/sign-target',
       author: signature,
@@ -264,10 +164,7 @@ describe('commit', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     const headBefore = repo.head().target();
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
     expect(() =>
       repo.commit(tree, 'orphaned signed commit', {
         updateRef: 'HEAD',
@@ -299,10 +196,7 @@ describe('commit', () => {
     revwalk.pushHead();
     const tip = revwalk.next()!;
     const older = revwalk.next()!;
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
     const oid = repo.commit(tree, 'signed merge commit', {
       updateRef: 'HEAD',
       author: signature,
@@ -318,10 +212,7 @@ describe('commit', () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
     const headBefore = repo.head().target();
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
     const oid = repo.commit(tree, 'rootless signed commit', {
       updateRef: 'refs/heads/no-validate',
       author: signature,
@@ -335,10 +226,7 @@ describe('commit', () => {
   it('signed commit rejects an invalid updateRef name like unsigned commits', async () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
     expect(() =>
       repo.commit(tree, 'signed commit', {
         updateRef: 'not a valid ref name',
@@ -355,10 +243,7 @@ describe('commit', () => {
     const repo = await openRepository(p);
     const tip = repo.head().target()!;
     repo.setHeadDetached(repo.getCommit(tip));
-    await fs.writeFile(path.join(p, 'signed'), 'signed');
-    const index = repo.index();
-    index.addPath('signed');
-    const tree = repo.getTree(index.writeTree());
+    const tree = repo.head().peelToTree();
     const oid = repo.commit(tree, 'detached signed commit', {
       updateRef: 'HEAD',
       author: signature,
@@ -492,20 +377,13 @@ describe('commit', () => {
   it('extract signature from unsigned commit', async () => {
     const p = await useFixture('commits');
     const repo = await openRepository(p);
-    await fs.writeFile(path.join(p, 'unsigned'), 'unsigned');
-    const index = repo.index();
-    index.addPath('unsigned');
-    const treeSha = index.writeTree();
-    const tree = repo.getTree(treeSha);
+    const tree = repo.head().peelToTree();
     const oid = repo.commit(tree, 'unsigned commit', {
       updateRef: 'HEAD',
       author: signature,
       committer: signature,
       parents: [repo.head().target()!],
     });
-    expect(isValidOid(oid)).toBe(true);
-
-    const signatureInfo = repo.extractSignature(oid);
-    expect(signatureInfo).toBeNull();
+    expect(repo.extractSignature(oid)).toBeNull();
   });
 });

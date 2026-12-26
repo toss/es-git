@@ -78,6 +78,7 @@ describe('GitError', () => {
       },
       code: 'NotSupported',
       errorClass: 'Net',
+      message: 'shallow fetch is not supported by the local transport',
     },
     {
       name: 'head of an unborn repository',
