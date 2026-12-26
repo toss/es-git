@@ -1,5 +1,5 @@
 use crate::handle::{find, Shared};
-use crate::iterable::next_or_throw;
+use crate::iterable::{next_or_throw, Fallible};
 use crate::repository::Repository;
 use crate::util::path_to_string;
 use napi::bindgen_prelude::*;
@@ -83,7 +83,7 @@ impl TryFrom<&git2::ConfigEntry<'_>> for ConfigEntry {
 #[napi(iterator)]
 /// An iterator over the `ConfigEntry` values of a config.
 pub struct ConfigEntries {
-  pub(crate) inner: Shared<git2::ConfigEntries<'static>>,
+  pub(crate) inner: Fallible<git2::ConfigEntries<'static>>,
 }
 
 #[napi]
@@ -94,12 +94,7 @@ impl<'env> ScopedGenerator<'env> for ConfigEntries {
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
     next_or_throw(env, || {
-      self.inner.get_mut().map(|mut x| {
-        x.next()
-          .and_then(|x| x.ok())
-          .map(ConfigEntry::try_from)
-          .and_then(|x| x.ok())
-      })
+      self.inner.next(|x| x.next().map(|x| x.map(ConfigEntry::try_from)))
     })
   }
 }
@@ -112,7 +107,7 @@ impl<'env> ScopedGenerator<'env> for ConfigEntries {
 /// the highest level; for `Repository.config()` that is usually the repository's own file.
 ///
 /// `get*` methods throw when the variable is missing or cannot be parsed. `find*` methods
-/// return `null` in both cases.
+/// return `null` when it is missing, and throw when it cannot be parsed.
 ///
 /// Integers are JavaScript numbers, so `getI64`, `findI64` and `parseConfigI64` round
 /// values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1). Use `getString` to read such a
@@ -198,7 +193,8 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @returns The value of a boolean config variable.
+  /// @returns The value of a boolean config variable. Returns `null` if the variable is not set.
+  /// @throws Throws the same error as `getBool` for any other failure, such as a value that is not a boolean.
   pub fn find_bool(&self, name: String) -> crate::Result<Option<bool>> {
     find(self.get_bool(name))
   }
@@ -241,7 +237,8 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @returns The value of an integer config variable.
+  /// @returns The value of an integer config variable. Returns `null` if the variable is not set.
+  /// @throws Throws the same error as `getI32` for any other failure, such as a value that is not a 32-bit integer.
   pub fn find_i32(&self, name: String) -> crate::Result<Option<i32>> {
     find(self.get_i32(name))
   }
@@ -286,7 +283,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @returns The value of an integer config variable. Rounded when beyond
-  /// `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
+  /// `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value. Returns `null` if the variable is not set.
+  /// @throws Throws the same error as `getI64` for any other failure, such as a value that is not an integer.
   pub fn find_i64(&self, name: String) -> crate::Result<Option<i64>> {
     find(self.get_i64(name))
   }
@@ -323,7 +321,8 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @returns The value of a string config variable as a byte slice.
+  /// @returns The value of a string config variable as a byte slice. Returns `null` if the variable is not set.
+  /// @throws Throws the same error as `getBytes` for any other failure, such as an invalid name.
   pub fn find_bytes(&self, name: String) -> crate::Result<Option<Uint8Array>> {
     find(self.get_bytes(name))
   }
@@ -367,7 +366,8 @@ impl Config {
   /// ```
   ///
   /// @param {string} name - The name of config entry.
-  /// @returns The value of a string config variable.
+  /// @returns The value of a string config variable. Returns `null` if the variable is not set.
+  /// @throws Throws the same error as `getString` for any other failure, such as a value that is not valid utf-8.
   pub fn find_string(&self, name: String) -> crate::Result<Option<String>> {
     find(self.get_string(name))
   }
@@ -433,6 +433,8 @@ impl Config {
   ///
   /// @param {string} name - The name of config entry.
   /// @returns `ConfigEntry` object representing a certain entry owned by a `Config` instance.
+  /// Returns `null` if the variable is not set.
+  /// @throws Throws the same error as `getEntry` for any other failure, such as a value that is not valid utf-8.
   pub fn find_entry(&self, name: String) -> crate::Result<Option<ConfigEntry>> {
     find(self.get_entry(name))
   }
@@ -455,6 +457,9 @@ impl Config {
   /// subsection is left unchanged.
   ///
   /// @returns An iterator over the `ConfigEntry` values of a config.
+  /// @throws The iterator throws an `InvalidUtf8` error at an entry whose name or value is not valid UTF-8. To go on with
+  /// the entries after it, loop over the same iterator again. `getBytes()` reads such a value.
+  ///
   /// @example
   ///
   /// ```ts
@@ -467,7 +472,9 @@ impl Config {
   /// ```
   pub fn entries(&self, glob: Option<String>) -> crate::Result<ConfigEntries> {
     let inner = self.inner.derive(|config| config.entries(glob.as_deref()))?;
-    Ok(ConfigEntries { inner })
+    Ok(ConfigEntries {
+      inner: Fallible::new(inner),
+    })
   }
 
   #[napi(catch_unwind)]
@@ -487,9 +494,13 @@ impl Config {
   /// The regular expression is applied case-sensitively on the value.
   ///
   /// @returns An iterator over the `ConfigEntry` values of a config.
+  /// @throws The iterator throws an `InvalidUtf8` error at a value that is not valid UTF-8. To go on with the values after
+  /// it, loop over the same iterator again.
   pub fn multivar(&self, name: String, regexp: Option<String>) -> crate::Result<ConfigEntries> {
     let inner = self.inner.derive(|config| config.multivar(&name, regexp.as_deref()))?;
-    Ok(ConfigEntries { inner })
+    Ok(ConfigEntries {
+      inner: Fallible::new(inner),
+    })
   }
 
   #[napi(catch_unwind)]
@@ -650,9 +661,13 @@ pub fn open_default_config() -> crate::Result<Config> {
 /// function findGlobalConfigPath(): string | null;
 /// ```
 ///
-/// @returns The path to the global configuration file.
-pub fn find_global_config_path() -> Option<String> {
-  git2::Config::find_global().ok().map(|x| path_to_string(&x))
+/// @returns The path to the global configuration file. Returns `null` if the file does not exist.
+pub fn find_global_config_path() -> crate::Result<Option<String>> {
+  find(
+    git2::Config::find_global()
+      .map(|x| path_to_string(&x))
+      .map_err(Into::into),
+  )
 }
 
 #[napi(catch_unwind)]
@@ -666,9 +681,13 @@ pub fn find_global_config_path() -> Option<String> {
 /// function findSystemConfigPath(): string | null;
 /// ```
 ///
-/// @returns The path to the system configuration file.
-pub fn find_system_config_path() -> Option<String> {
-  git2::Config::find_system().ok().map(|x| path_to_string(&x))
+/// @returns The path to the system configuration file. Returns `null` if the file does not exist.
+pub fn find_system_config_path() -> crate::Result<Option<String>> {
+  find(
+    git2::Config::find_system()
+      .map(|x| path_to_string(&x))
+      .map_err(Into::into),
+  )
 }
 
 #[napi(catch_unwind)]
@@ -683,9 +702,9 @@ pub fn find_system_config_path() -> Option<String> {
 /// function findXdgConfigPath(): string | null;
 /// ```
 ///
-/// @returns The path to the XDG compatible configuration file.
-pub fn find_xdg_config_path() -> Option<String> {
-  git2::Config::find_xdg().ok().map(|x| path_to_string(&x))
+/// @returns The path to the XDG compatible configuration file. Returns `null` if the file does not exist.
+pub fn find_xdg_config_path() -> crate::Result<Option<String>> {
+  find(git2::Config::find_xdg().map(|x| path_to_string(&x)).map_err(Into::into))
 }
 
 #[napi(catch_unwind)]

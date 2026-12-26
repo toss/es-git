@@ -30,6 +30,16 @@ class Repository {
   </li>
 </ul>
 
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getReference</code>  for any other failure, such as an invalid name.</p>
+  </li>
+</ul>
+
 ## Examples
 
 Get `HEAD` reference from the repository.

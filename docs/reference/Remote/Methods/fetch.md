@@ -15,7 +15,7 @@ class Remote {
     refspecs: string[],
     options?: FetchRemoteOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
-  ): Promise<void>;
+  ): Promise<FetchResult>;
 }
 ```
 
@@ -40,6 +40,7 @@ class Remote {
           <li class="param-li">
             <span class="param-name">callbacks</span><span class="param-type">RemoteCallbacks</span>
             <br>
+            <p class="param-description">Functions called while the operation runs. It waits for a promise they return. If one throws or rejects, the operation stops and rejects with the same error, except for <code>certificateCheck</code>, whose error becomes the message of a <code>GitError</code>.</p>
             <ul class="param-ul">
               <li class="param-li">
                 <span class="param-name">certificateCheck</span><span class="param-type">(args: CertificateCheckArgs) =&gt; boolean | Promise&lt;boolean | null | undefined&gt; | null | undefined</span>
@@ -47,37 +48,37 @@ class Remote {
                 <p class="param-description">Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.  Called once per connection with the remote&#39;s <code>host</code> and <code>certificate</code>. Return (or resolve to) <code>true</code> to accept it, <code>false</code> to reject it and fail the operation, or <code>undefined</code> to leave the decision to libgit2&#39;s own verification. Throwing or rejecting fails the operation with that reason.  Without this callback, libgit2 verifies the certificate against the system&#39;s trust store (HTTPS) or <code>known_hosts</code> (SSH). Returning <code>true</code> skips that verification for the connection, so return it only for a certificate you checked yourself, such as a pinned fingerprint. The callback is not told libgit2&#39;s own verdict; return <code>undefined</code> to keep it.  The operation waits for the callback like it waits for a <code>credential</code> callback.</p>
               </li>
               <li class="param-li">
-                <span class="param-name">packProgress</span><span class="param-type">(stage: PackBuilderStage, current: number, total: number) =&gt; void</span>
+                <span class="param-name">packProgress</span><span class="param-type">(stage: PackBuilderStage, current: number, total: number) =&gt; void | Promise&lt;void&gt;</span>
                 <br>
                 <p class="param-description">Function to call with progress information during pack building.  Be aware that this is called inline with pack building operations, so performance may be affected.</p>
               </li>
               <li class="param-li">
-                <span class="param-name">pushNegotiation</span><span class="param-type">(update: PushUpdate[]) =&gt; void</span>
+                <span class="param-name">pushNegotiation</span><span class="param-type">(update: PushUpdate[]) =&gt; void | Promise&lt;void&gt;</span>
                 <br>
-                <p class="param-description">The callback is called once between the negotiation step and the upload.  The argument to the callback is a slice containing the updates which will be sent as commands to the destination.</p>
+                <p class="param-description">Called once after connecting, before any reference or object is sent. Throw or reject to prevent the push.  The argument to the callback is a slice containing the updates which will be sent as commands to the destination.</p>
               </li>
               <li class="param-li">
-                <span class="param-name">pushTransferProgress</span><span class="param-type">(current: number, total: number, bytes: number) =&gt; void</span>
+                <span class="param-name">pushTransferProgress</span><span class="param-type">(current: number, total: number, bytes: number) =&gt; void | Promise&lt;void&gt;</span>
                 <br>
                 <p class="param-description">The callback through which progress of push transfer is monitored</p>
               </li>
               <li class="param-li">
-                <span class="param-name">pushUpdateReference</span><span class="param-type">(refname: string, status: string | null) =&gt; void</span>
+                <span class="param-name">pushUpdateReference</span><span class="param-type">(refname: string, status: string | null) =&gt; void | Promise&lt;void&gt;</span>
                 <br>
                 <p class="param-description">Set a callback to get invoked for each updated reference on a push.  The first argument to the callback is the name of the reference and the second is a status message sent by the server. If the status is not <code>null</code> then the push was rejected.</p>
               </li>
               <li class="param-li">
-                <span class="param-name">sidebandProgress</span><span class="param-type">(data: Uint8Array) =&gt; void</span>
+                <span class="param-name">sidebandProgress</span><span class="param-type">(data: Uint8Array) =&gt; void | Promise&lt;void&gt;</span>
                 <br>
                 <p class="param-description">Textual progress from the remote.  Text sent over the progress side-band will be passed to this function (this is the &#39;counting objects&#39; output).</p>
               </li>
               <li class="param-li">
-                <span class="param-name">transferProgress</span><span class="param-type">(data: RemoteTransferProgress) =&gt; void</span>
+                <span class="param-name">transferProgress</span><span class="param-type">(data: RemoteTransferProgress) =&gt; void | Promise&lt;void&gt;</span>
                 <br>
                 <p class="param-description">Called with transfer progress during fetch.</p>
               </li>
               <li class="param-li">
-                <span class="param-name">updateTips</span><span class="param-type">(refname: string, oldId: string, newId: string) =&gt; void</span>
+                <span class="param-name">updateTips</span><span class="param-type">(refname: string, oldId: string, newId: string) =&gt; void | Promise&lt;void&gt;</span>
                 <br>
                 <p class="param-description">Each time a reference is updated locally, the callback will be called with information about it.</p>
               </li>
@@ -154,13 +155,23 @@ class Remote {
   </li>
 </ul>
 
+### Returns
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Promise&lt;FetchResult&gt;</span>
+    <br>
+    <p class="param-description">The local references the fetch created, moved or deleted, including tags.  <code>references</code>  is empty if<br>nothing changed, or if the fetch only wrote  <code>FETCH_HEAD</code> . References whose name is not valid UTF-8 are left out.</p>
+  </li>
+</ul>
+
 ### Errors
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.fetch.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the fetch fails.</p>
+    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.fetch.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the fetch fails. With an<br> <code>updateTips</code>  callback, that includes a change of a reference whose name is not valid UTF-8. References updated before<br>the error stay updated.</p>
   </li>
 </ul>
 
@@ -177,6 +188,14 @@ await remote.fetch(['main']);
 
 // Providing an empty array fetches data using the default Refspec configured for the remote
 await remote.fetch([]);
+```
+
+Find out what the fetch changed.
+
+```ts
+const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+const created = references.filter(({ oldId }) => oldId == null);
+const deleted = references.filter(({ newId }) => newId == null);
 ```
 
 Pick a credential when the remote asks for one.

@@ -226,6 +226,9 @@ describe('GitError', () => {
     ['string', 'GitError'],
     ['object', { code: 'NotFound', errorClass: 'Odb' }],
     ['object with the code of a push rejection', { code: 'PushRejected', references: [] }],
+    ['GitError made without its fields', new GitError('x')],
+    ['Error with only the code of a push rejection', Object.assign(new Error('x'), { code: 'PushRejected' })],
+    ['Error with only the code of a pull conflict', Object.assign(new Error('x'), { code: 'IndexConflict' })],
     ['Error with a code that is not a string', Object.assign(new Error('x'), { code: 1 })],
   ])('no error guard accepts %s', (_, value) => {
     expect([isGitError, isPullConflictError, isPushRejectedError].map(guard => guard(value))).toEqual([

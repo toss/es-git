@@ -14,7 +14,7 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">filter</span><span class="param-type">null | BranchesFilter</span>
+    <span class="param-name">filter</span><span class="param-type">BranchesFilter | null</span>
     <br>
     <p class="param-description">Filter for the branches iterator.</p>
     <ul class="param-ul">
@@ -35,6 +35,16 @@ class Repository {
     <span class="param-type">Branches</span>
     <br>
     <p class="param-description">An iterator which loops over the requested branches.</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">The iterator throws an  <code>InvalidUtf8</code>  error at a branch whose name is not valid UTF-8. To go on with the<br>branches after it, loop over the same iterator again.</p>
   </li>
 </ul>
 

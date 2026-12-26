@@ -1,15 +1,18 @@
 use crate::abort::{check_aborted, stop_from_callback, stoppable, AbortFlag, AbortSignal, AsyncTask};
 use crate::handle::{find, Hold, Shared};
 use crate::js::{AwaitedAnswer, AwaitedCallback, WaitableCallback};
+use crate::options::OptionsArg;
 use crate::repository::Repository;
 use crate::util::{panic_message, reject_nul, reject_nul_in};
 use napi::bindgen_prelude::*;
 use napi::{JsValue, ValueType};
 use napi_derive::napi;
 use std::cell::RefCell;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::collections::HashMap;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::SystemTime;
 
 #[napi(string_enum)]
 /// - `Fetch` : Fetch direction.
@@ -829,7 +832,7 @@ impl From<git2::Progress<'_>> for RemoteTransferProgress {
   }
 }
 
-#[napi(string_enum = "snake_case")]
+#[napi(string_enum)]
 pub enum PackBuilderStage {
   AddingObjects,
   Deltafication,
@@ -885,24 +888,40 @@ pub type PushNegotiation = WaitableCallback<Vec<PushUpdate>>;
 /// Callbacks invoked during a fetch, push or clone. Each runs before the
 /// operation's promise settles.
 ///
-/// If a callback throws, no further callback is called, the operation stops
-/// and its promise rejects with the thrown error. A thrown value that is not an
+/// If a callback returns a promise, the operation waits for it. Other returned
+/// values are ignored, except from `certificateCheck`. They are reserved, so
+/// return nothing.
+///
+/// If a callback other than `certificateCheck` throws or rejects, no further callback is called,
+/// the operation stops and its promise rejects with the same error. A value that is not an
 /// `Error` is wrapped in one, with the value as its `cause`. libgit2 cannot be stopped
-/// from `pushTransferProgress` or `packProgress`, so after a throw there the
+/// from `pushTransferProgress` or `packProgress`, so after an error there the
 /// push may still complete before the promise rejects.
+///
+/// Do not wait in a callback for the promise of its own operation: each then waits for the other.
+/// Other calls on the same `Remote` are fine. A waiting callback occupies a
+/// libuv threadpool thread, so do not make it wait for other threadpool work (such as
+/// `fs.promises`) when the pool may be exhausted by waiting operations.
+///
+/// Aborting the signal ends the wait, and a promise that rejects after the abort does not replace the
+/// signal's `reason`. An error thrown without a promise still does. An abort does not apply where the
+/// operation can no longer be stopped: in
+/// `updateTips`, `pushUpdateReference`, and, during a push, `sidebandProgress` and every
+/// `pushTransferProgress` whose `current` equals `total`. A promise that never settles there can keep
+/// the operation waiting.
 pub struct RemoteCallbacks {
   /// Called with transfer progress during fetch.
-  #[napi(ts_type = "(data: RemoteTransferProgress) => void")]
+  #[napi(ts_type = "(data: RemoteTransferProgress) => void | Promise<void>")]
   pub transfer_progress: Option<TransferProgress>,
   /// Textual progress from the remote.
   ///
   /// Text sent over the progress side-band will be passed to this function
   /// (this is the 'counting objects' output).
-  #[napi(ts_type = "(data: Uint8Array) => void")]
+  #[napi(ts_type = "(data: Uint8Array) => void | Promise<void>")]
   pub sideband_progress: Option<SidebandProgress>,
   /// Each time a reference is updated locally, the callback will be called
   /// with information about it.
-  #[napi(ts_type = "(refname: string, oldId: string, newId: string) => void")]
+  #[napi(ts_type = "(refname: string, oldId: string, newId: string) => void | Promise<void>")]
   pub update_tips: Option<UpdateTips>,
   /// Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.
   ///
@@ -924,22 +943,22 @@ pub struct RemoteCallbacks {
   /// The first argument to the callback is the name of the reference and the
   /// second is a status message sent by the server. If the status is not `null`
   /// then the push was rejected.
-  #[napi(ts_type = "(refname: string, status: string | null) => void")]
+  #[napi(ts_type = "(refname: string, status: string | null) => void | Promise<void>")]
   pub push_update_reference: Option<PushUpdateReference>,
   /// The callback through which progress of push transfer is monitored
-  #[napi(ts_type = "(current: number, total: number, bytes: number) => void")]
+  #[napi(ts_type = "(current: number, total: number, bytes: number) => void | Promise<void>")]
   pub push_transfer_progress: Option<PushTransferProgress>,
   /// Function to call with progress information during pack building.
   ///
   /// Be aware that this is called inline with pack building operations,
   /// so performance may be affected.
-  #[napi(ts_type = "(stage: PackBuilderStage, current: number, total: number) => void")]
+  #[napi(ts_type = "(stage: PackBuilderStage, current: number, total: number) => void | Promise<void>")]
   pub pack_progress: Option<PackProgress>,
-  /// The callback is called once between the negotiation step and the upload.
+  /// Called once after connecting, before any reference or object is sent. Throw or reject to prevent the push.
   ///
   /// The argument to the callback is a slice containing the updates which
   /// will be sent as commands to the destination.
-  #[napi(ts_type = "(update: PushUpdate[]) => void")]
+  #[napi(ts_type = "(update: PushUpdate[]) => void | Promise<void>")]
   pub push_negotiation: Option<PushNegotiation>,
 }
 
@@ -961,6 +980,9 @@ pub struct FetchOptions {
     ts_type = "Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)"
   )]
   pub credential: Option<CredentialOption>,
+  /// Functions called while the operation runs. It waits for a promise they return. If one throws or
+  /// rejects, the operation stops and rejects with the same error, except for `certificateCheck`, whose
+  /// error becomes the message of a `GitError`.
   pub callbacks: Option<RemoteCallbacks>,
   /// Set the proxy options to use for the fetch operation.
   pub proxy: Option<ProxyOptions>,
@@ -1012,8 +1034,10 @@ pub(crate) struct CallbackError(Arc<Mutex<Option<Error>>>);
 
 impl CallbackError {
   /// Runs `callback` unless an earlier callback already threw, and records
-  /// what it throws. Returns `true` if the operation may continue.
-  fn run<Args>(&self, callback: &WaitableCallback<Args>, args: Args) -> bool
+  /// what it throws or rejects with. Returns `true` if the operation may continue.
+  ///
+  /// `abort` ends the wait for a promise. Pass `None` where the signal must not stop the operation.
+  fn run<Args>(&self, callback: &WaitableCallback<Args>, args: Args, abort: Option<&AbortFlag>) -> bool
   where
     Args: 'static + Send + JsValuesTupleIntoVec,
   {
@@ -1021,7 +1045,7 @@ impl CallbackError {
     if slot.is_some() {
       return false;
     }
-    match callback.invoke_and_wait(args) {
+    match callback.invoke_and_wait(args, abort) {
       Some(err) => {
         *slot = Some(err);
         false
@@ -1069,7 +1093,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       self.transfer_progress(move |progress| {
         let goes_on = transfer_progress
           .as_ref()
-          .is_none_or(|cb| errors.run(cb, RemoteTransferProgress::from(progress)));
+          .is_none_or(|cb| errors.run(cb, RemoteTransferProgress::from(progress), flag.as_ref()));
         goes_on && !is_aborted(&flag)
       });
     }
@@ -1081,7 +1105,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       self.sideband_progress(move |data| {
         let goes_on = sideband_progress
           .as_ref()
-          .is_none_or(|cb| errors.run(cb, Uint8Array::from(data)));
+          .is_none_or(|cb| errors.run(cb, Uint8Array::from(data), sideband_flag.as_ref()));
         goes_on && !is_aborted(&sideband_flag)
       });
     }
@@ -1089,7 +1113,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       let (cb, errors) = (cb.clone(), errors.clone());
       self.update_tips(move |refname, old_oid, new_oid| {
         let args = (refname.to_string(), old_oid.to_string(), new_oid.to_string());
-        errors.run(&cb, args.into())
+        errors.run(&cb, args.into(), None)
       });
     }
     if let Some(cb) = cbs.and_then(|x| x.certificate_check.as_ref()) {
@@ -1100,15 +1124,16 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
     if push_transfer_progress.is_some() || flag.is_some() {
       let (flag, errors) = (flag.clone(), errors.clone());
       self.push_transfer_progress(move |current, total, bytes| {
+        // libgit2 makes the last of these calls after the server has answered.
+        let flag = flag.as_ref().filter(|_| current < total);
         if let Some(cb) = &push_transfer_progress {
           #[expect(
             clippy::cast_possible_truncation,
             reason = "libgit2 reports the counts as unsigned int"
           )]
-          errors.run(cb, (current as u32, total as u32, bytes as f64).into());
+          errors.run(cb, (current as u32, total as u32, bytes as f64).into(), flag);
         }
-        // libgit2 makes the last of these calls after the server has answered.
-        if current < total && is_aborted(&flag) {
+        if flag.is_some_and(AbortFlag::stops) {
           stop_from_callback();
         }
       });
@@ -1119,7 +1144,7 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
       self.pack_progress(move |stage, current, total| {
         if let Some(cb) = &pack_progress {
           #[expect(clippy::cast_possible_truncation, reason = "libgit2 reports the counts as uint32_t")]
-          errors.run(cb, (stage.into(), current as u32, total as u32).into());
+          errors.run(cb, (stage.into(), current as u32, total as u32).into(), flag.as_ref());
         }
         if is_aborted(&flag) {
           stop_from_callback();
@@ -1130,9 +1155,13 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
     if push_negotiation.is_some() || flag.is_some() {
       let errors = errors.clone();
       self.push_negotiation(move |update| {
-        let goes_on = push_negotiation
-          .as_ref()
-          .is_none_or(|cb| errors.run(cb, update.iter().map(PushUpdate::from).collect::<Vec<_>>()));
+        let goes_on = push_negotiation.as_ref().is_none_or(|cb| {
+          errors.run(
+            cb,
+            update.iter().map(PushUpdate::from).collect::<Vec<_>>(),
+            flag.as_ref(),
+          )
+        });
         match goes_on && !is_aborted(&flag) {
           true => Ok(()),
           false => Err(stop_with_callback_error()),
@@ -1177,11 +1206,32 @@ impl<'a> FetchOptions {
     repo_path: Option<&'a Path>,
     errors: &CallbackError,
   ) -> Result<git2::FetchOptions<'a>> {
-    let follow_redirects = match self.follow_redirects {
-      Some(x) => x,
-      None => configured_redirect(open_config(repo_path).map_err(crate::Error::from)?)?,
-    };
-    self.to_git2_fetch_options_with_redirect(repo_path, follow_redirects, errors)
+    self.to_git2_fetch_options_with_redirect(repo_path, self.resolve_redirect(repo_path)?, errors)
+  }
+
+  /// Like `to_git2_fetch_options`, but also writes each update of a local reference to `updates`.
+  fn to_git2_fetch_options_recording(
+    &'a self,
+    repo_path: Option<&'a Path>,
+    errors: &CallbackError,
+    updates: &'a RefCell<Vec<ReferenceUpdate>>,
+  ) -> Result<git2::FetchOptions<'a>> {
+    let follow_redirects = self.resolve_redirect(repo_path)?;
+    let mut callbacks = self.to_git2_callbacks(repo_path, errors)?;
+    let on_update = self.callbacks.as_ref().and_then(|x| x.update_tips.clone());
+    let errors = errors.clone();
+    callbacks.update_tips(move |refname, old_id, new_id| {
+      updates.borrow_mut().push(ReferenceUpdate {
+        refname: refname.to_string(),
+        old_id,
+        new_id,
+      });
+      on_update.as_ref().is_none_or(|cb| {
+        let args = (refname.to_string(), old_id.to_string(), new_id.to_string());
+        errors.run(cb, args.into(), None)
+      })
+    });
+    self.to_git2_fetch_options_with_callbacks(callbacks, follow_redirects)
   }
 
   /// Like `to_git2_fetch_options`, but with a redirect policy the caller has resolved.
@@ -1191,13 +1241,39 @@ impl<'a> FetchOptions {
     follow_redirects: RemoteRedirect,
     errors: &CallbackError,
   ) -> Result<git2::FetchOptions<'a>> {
-    let mut fetch = git2::FetchOptions::new();
+    let callbacks = self.to_git2_callbacks(repo_path, errors)?;
+    self.to_git2_fetch_options_with_callbacks(callbacks, follow_redirects)
+  }
+
+  fn resolve_redirect(&self, repo_path: Option<&Path>) -> Result<RemoteRedirect> {
+    match self.follow_redirects {
+      Some(x) => Ok(x),
+      None => Ok(configured_redirect(
+        open_config(repo_path).map_err(crate::Error::from)?,
+      )?),
+    }
+  }
+
+  fn to_git2_callbacks(
+    &'a self,
+    repo_path: Option<&'a Path>,
+    errors: &CallbackError,
+  ) -> Result<git2::RemoteCallbacks<'a>> {
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
       cred.validate()?;
       cred.install(&mut callbacks, repo_path);
     }
     callbacks.apply(self.callbacks.as_ref(), errors, git2::Direction::Fetch);
+    Ok(callbacks)
+  }
+
+  fn to_git2_fetch_options_with_callbacks(
+    &'a self,
+    callbacks: git2::RemoteCallbacks<'a>,
+    follow_redirects: RemoteRedirect,
+  ) -> Result<git2::FetchOptions<'a>> {
+    let mut fetch = git2::FetchOptions::new();
     fetch.remote_callbacks(callbacks);
     if let Some(proxy) = &self.proxy {
       fetch.proxy_options(proxy.to_git2_proxy_options()?);
@@ -1220,6 +1296,56 @@ impl<'a> FetchOptions {
     }
     Ok(fetch)
   }
+}
+
+#[napi(object, object_from_js = false, use_nullable = true)]
+/// How a fetch changed one local reference.
+pub struct FetchReferenceResult {
+  /// Name of the local reference, such as `refs/remotes/origin/main` or `refs/tags/v1.0.0`.
+  pub refname: String,
+  /// Id the reference pointed to before the fetch, or `null` if the fetch created it.
+  pub old_id: Option<String>,
+  /// Id the reference points to after the fetch, or `null` if the fetch deleted it (see `FetchOptions.prune`).
+  pub new_id: Option<String>,
+}
+
+#[napi(object, object_from_js = false)]
+/// Result of `Remote.fetch()`.
+pub struct FetchResult {
+  /// One entry for each local reference the fetch created, moved or deleted. Empty if it changed none. References whose
+  /// name is not valid UTF-8 are left out.
+  pub references: Vec<FetchReferenceResult>,
+}
+
+/// A change of a local reference as libgit2 reports it: a zero id stands for a missing reference.
+struct ReferenceUpdate {
+  refname: String,
+  old_id: git2::Oid,
+  new_id: git2::Oid,
+}
+
+/// Combines the updates of each reference into one. A fetch can write a reference more than once, for example when two
+/// refspecs have the same destination, and may leave it as it was.
+fn combine_updates(updates: Vec<ReferenceUpdate>) -> Vec<FetchReferenceResult> {
+  let mut positions = HashMap::new();
+  let mut combined: Vec<ReferenceUpdate> = Vec::new();
+  for update in updates {
+    let position = *positions.entry(update.refname.clone()).or_insert(combined.len());
+    match combined.get_mut(position) {
+      Some(earlier) => earlier.new_id = update.new_id,
+      None => combined.push(update),
+    }
+  }
+  let existing = |id: git2::Oid| (!id.is_zero()).then(|| id.to_string());
+  combined
+    .into_iter()
+    .filter(|x| x.old_id != x.new_id)
+    .map(|x| FetchReferenceResult {
+      refname: x.refname,
+      old_id: existing(x.old_id),
+      new_id: existing(x.new_id),
+    })
+    .collect()
 }
 
 #[napi(object, object_from_js = false, use_nullable = true)]
@@ -1259,6 +1385,9 @@ pub struct PushOptions {
     ts_type = "Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)"
   )]
   pub credential: Option<CredentialOption>,
+  /// Functions called while the operation runs. It waits for a promise they return. If one throws or
+  /// rejects, the operation stops and rejects with the same error, except for `certificateCheck`, whose
+  /// error becomes the message of a `GitError`.
   pub callbacks: Option<RemoteCallbacks>,
   /// Set the proxy options to use for the push operation.
   pub proxy: Option<ProxyOptions>,
@@ -1319,7 +1448,7 @@ impl<'a> PushOptions {
         status: status.clone(),
       });
       match &on_reference {
-        Some(cb) if !errors.run(cb, (refname, status).into()) => Err(stop_with_callback_error()),
+        Some(cb) if !errors.run(cb, (refname, status).into(), None) => Err(stop_with_callback_error()),
         _ => Ok(()),
       }
     });
@@ -1376,17 +1505,137 @@ pub struct FetchRemoteTask {
   options: Option<FetchRemoteOptions>,
 }
 
+impl FetchRemoteTask {
+  /// Repeats the part of a fetch that follows the download, without the network and without telling git2 of each update,
+  /// and adds what it changed to `updates`.
+  ///
+  /// git2 panics on an update of a reference whose name is not valid UTF-8, which leaves the fetch half done.
+  fn finish_unrecorded(
+    &self,
+    remote: &mut git2::Remote<'_>,
+    updates: &RefCell<Vec<ReferenceUpdate>>,
+  ) -> std::result::Result<(), git2::Error> {
+    check_aborted()?;
+    let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
+    let download_tags = fetch.and_then(|x| x.download_tags);
+    let reflog_msg = match self.options.as_ref().and_then(|x| x.reflog_msg.clone()) {
+      Some(x) => x,
+      None => format!(
+        "fetch {}",
+        String::from_utf8_lossy(remote.name_bytes().unwrap_or(remote.url_bytes()))
+      ),
+    };
+    let repo = git2::Repository::open(&self.repo_path)?;
+    let before = LocalReference::list(&repo)?;
+    // libgit2 lists a followed tag in `FETCH_HEAD` only in the run that creates it.
+    for created in updates.borrow().iter().filter(|x| x.old_id.is_zero()) {
+      match repo.find_reference(&created.refname) {
+        Ok(mut tag) if tag.is_tag() && tag.target() == Some(created.new_id) => tag.delete()?,
+        _ => {}
+      }
+    }
+    let prune = match fetch.and_then(|x| x.prune.as_ref()) {
+      Some(FetchPrune::On) => true,
+      Some(FetchPrune::Off) => false,
+      Some(FetchPrune::Unspecified) | None => configured_prune(&repo, remote.name())?,
+    };
+    remote.update_tips(
+      None,
+      git2::RemoteUpdateFlags::UPDATE_FETCHHEAD,
+      download_tags.map_or(git2::AutotagOption::Unspecified, Into::into),
+      Some(&reflog_msg),
+    )?;
+    if prune {
+      remote.prune(None)?;
+    }
+    let after = LocalReference::list(&repo)?;
+    updates.borrow_mut().extend(LocalReference::updates(&before, &after));
+    Ok(())
+  }
+}
+
+/// When `FETCH_HEAD` was last written, and its size. libgit2 truncates the file once the download has finished, before
+/// it updates the first reference.
+fn fetch_head_stamp(repo_path: &Path) -> Option<(SystemTime, u64)> {
+  let metadata = std::fs::metadata(repo_path.join("FETCH_HEAD")).ok()?;
+  Some((metadata.modified().ok()?, metadata.len()))
+}
+
+/// Whether libgit2 prunes after a fetch that does not say so itself.
+fn configured_prune(repo: &git2::Repository, remote: Option<&str>) -> std::result::Result<bool, git2::Error> {
+  let config = repo.config()?.snapshot()?;
+  let keys = remote
+    .map(|x| format!("remote.{x}.prune"))
+    .into_iter()
+    .chain(["fetch.prune".to_string()]);
+  for key in keys {
+    match config.get_bool(&key) {
+      Err(e) if e.code() == git2::ErrorCode::NotFound => {}
+      result => return result,
+    }
+  }
+  Ok(false)
+}
+
+struct LocalReference {
+  id: git2::Oid,
+  is_symbolic: bool,
+}
+
+impl LocalReference {
+  /// References by name, without those whose name is not valid UTF-8 and those that resolve to nothing.
+  fn list(repo: &git2::Repository) -> std::result::Result<HashMap<String, Self>, git2::Error> {
+    let mut references = HashMap::new();
+    for reference in repo.references()? {
+      let reference = reference?;
+      let id = reference.resolve().ok().and_then(|x| x.target());
+      if let (Some(name), Some(id)) = (reference.name(), id) {
+        let is_symbolic = reference.kind() == Some(git2::ReferenceType::Symbolic);
+        references.insert(name.to_string(), Self { id, is_symbolic });
+      }
+    }
+    Ok(references)
+  }
+
+  /// Leaves out symbolic references: a fetch never writes one, but its id follows the reference it names.
+  fn updates(before: &HashMap<String, Self>, after: &HashMap<String, Self>) -> Vec<ReferenceUpdate> {
+    let written = after.iter().filter(|(_, x)| !x.is_symbolic).map(|(name, x)| {
+      let old_id = before.get(name).map_or(git2::Oid::zero(), |x| x.id);
+      (name, old_id, x.id)
+    });
+    let deleted = before
+      .iter()
+      .filter(|(name, x)| !x.is_symbolic && !after.contains_key(*name))
+      .map(|(name, x)| (name, x.id, git2::Oid::zero()));
+    written
+      .chain(deleted)
+      .filter(|(_, old_id, new_id)| old_id != new_id)
+      .map(|(name, old_id, new_id)| ReferenceUpdate {
+        refname: name.clone(),
+        old_id,
+        new_id,
+      })
+      .collect()
+  }
+}
+
 #[napi]
 impl Task for FetchRemoteTask {
-  type Output = ();
-  type JsValue = ();
+  type Output = FetchResult;
+  type JsValue = FetchResult;
 
   fn compute(&mut self) -> Result<Self::Output> {
     let callback_error = CallbackError::default();
+    let updates = RefCell::default();
     let default_options = FetchOptions::default();
     let fetch = self.options.as_ref().and_then(|x| x.fetch.as_ref());
     let fetch = fetch.unwrap_or(&default_options);
-    let mut fetch_options = fetch.to_git2_fetch_options(Some(&self.repo_path), &callback_error)?;
+    let has_update_tips = fetch.callbacks.as_ref().is_some_and(|x| x.update_tips.is_some());
+    // git2 also panics with a `Utf8Error` on the host name of a certificate, while it still connects or downloads.
+    let has_certificate_check = fetch.callbacks.as_ref().is_some_and(|x| x.certificate_check.is_some());
+    let stamp = has_certificate_check.then(|| fetch_head_stamp(&self.repo_path));
+    let has_downloaded = || stamp.is_none_or(|x| x != fetch_head_stamp(&self.repo_path));
+    let mut fetch_options = fetch.to_git2_fetch_options_recording(Some(&self.repo_path), &callback_error, &updates)?;
     let reflog_msg = match &self.options {
       Some(FetchRemoteOptions {
         reflog_msg: Some(reflog_msg),
@@ -1395,19 +1644,31 @@ impl Task for FetchRemoteTask {
       _ => None,
     };
     let result = run(&self.remote, true, &callback_error, |remote| {
-      remote.fetch(&self.refspecs, Some(&mut fetch_options), reflog_msg)
+      let result = catch_unwind(AssertUnwindSafe(|| {
+        remote.fetch(&self.refspecs, Some(&mut fetch_options), reflog_msg)
+      }));
+      match result {
+        Ok(result) => result,
+        Err(panic) if !has_update_tips && panic_message(panic.as_ref()).contains("Utf8Error") && has_downloaded() => {
+          self.finish_unrecorded(remote, &updates)
+        }
+        Err(panic) => resume_unwind(panic),
+      }
     })
     .map_err(|e| fetch.restore_callback_failure(e));
+    drop(fetch_options);
     callback_error.check(result)?;
-    Ok(())
+    Ok(FetchResult {
+      references: combine_updates(updates.into_inner()),
+    })
   }
 
   fn reject(&mut self, env: Env, err: Error) -> Result<Self::JsValue> {
     Err(crate::error::reject(env, err))
   }
 
-  fn resolve(&mut self, _env: Env, _output: Self::Output) -> Result<Self::JsValue> {
-    Ok(())
+  fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+    Ok(output)
   }
 }
 
@@ -1777,7 +2038,7 @@ impl Remote {
   ///     refspecs: string[],
   ///     options?: FetchRemoteOptions | null | undefined,
   ///     signal?: AbortSignal | null | undefined,
-  ///   ): Promise<void>;
+  ///   ): Promise<FetchResult>;
   /// }
   /// ```
   ///
@@ -1785,10 +2046,15 @@ impl Remote {
   /// @param {FetchRemoteOptions} [options] - Options for fetch remote.
   /// @param {AbortSignal} [signal] Abort signal.
   ///
+  /// @returns The local references the fetch created, moved or deleted, including tags. `references` is empty if
+  /// nothing changed, or if the fetch only wrote `FETCH_HEAD`. References whose name is not valid UTF-8 are left out.
+  ///
   /// @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
   /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
   /// `username` for `Username`),
-  /// even if the remote does not require authentication. Throws an error if the fetch fails.
+  /// even if the remote does not require authentication. Throws an error if the fetch fails. With an
+  /// `updateTips` callback, that includes a change of a reference whose name is not valid UTF-8. References updated before
+  /// the error stay updated.
   ///
   /// @example
   /// ```ts
@@ -1802,6 +2068,14 @@ impl Remote {
   ///
   /// // Providing an empty array fetches data using the default Refspec configured for the remote
   /// await remote.fetch([]);
+  /// ```
+  ///
+  /// Find out what the fetch changed.
+  ///
+  /// ```ts
+  /// const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+  /// const created = references.filter(({ oldId }) => oldId == null);
+  /// const deleted = references.filter(({ newId }) => newId == null);
   /// ```
   ///
   /// Pick a credential when the remote asks for one.
@@ -1822,14 +2096,14 @@ impl Remote {
   pub fn fetch(
     &self,
     refspecs: Vec<String>,
-    options: Option<FetchRemoteOptions>,
+    options: Option<OptionsArg<FetchRemoteOptions>>,
     signal: Option<AbortSignal>,
   ) -> AsyncTask<FetchRemoteTask> {
     let task = self.inner.hold().map(|remote| FetchRemoteTask {
       repo_path: self.repo_path.clone(),
       remote,
       refspecs,
-      options,
+      options: options.map(|x| x.0),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
@@ -1897,14 +2171,14 @@ impl Remote {
   pub fn push(
     &self,
     refspecs: Vec<String>,
-    options: Option<PushOptions>,
+    options: Option<OptionsArg<PushOptions>>,
     signal: Option<AbortSignal>,
   ) -> AsyncTask<PushRemoteTask> {
     let task = self.inner.hold().map(|remote| PushRemoteTask {
       repo_path: self.repo_path.clone(),
       remote,
       refspecs,
-      options: options.unwrap_or_default(),
+      options: options.map(|x| x.0).unwrap_or_default(),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
@@ -1930,19 +2204,20 @@ impl Remote {
   /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
   /// `username` for `Username`),
   /// even if the remote does not require authentication. Throws an error if the prune fails.
-  pub fn prune(&self, options: Option<PruneOptions>, signal: Option<AbortSignal>) -> AsyncTask<PruneRemoteTask> {
+  pub fn prune(
+    &self,
+    options: Option<OptionsArg<PruneOptions>>,
+    signal: Option<AbortSignal>,
+  ) -> AsyncTask<PruneRemoteTask> {
     let task = self.inner.hold().map(|remote| PruneRemoteTask {
       repo_path: self.repo_path.clone(),
       remote,
-      options,
+      options: options.map(|x| x.0),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
 
-  #[napi(
-    ts_args_type = "options?: DefaultBranchOptions | undefined | null, signal?: AbortSignal | undefined | null",
-    catch_unwind
-  )]
+  #[napi(catch_unwind)]
   /// Get the remote’s default branch.
   ///
   /// This connects to the remote and asks for the branch. It does not fetch any data.
@@ -1963,8 +2238,8 @@ impl Remote {
   /// @param {AbortSignal} [signal] Abort signal.
   /// @returns Default branch name.
   ///
-  /// @throws Throws an `InvalidArg` error if an `AbortSignal` is passed as `options`, or if `options.credential` is
-  /// missing a field required by its `type`. Throws an error if the connection fails.
+  /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`.
+  /// Throws an error if the connection fails.
   ///
   /// @example
   /// ```ts
@@ -1981,27 +2256,15 @@ impl Remote {
   /// ```
   pub fn default_branch(
     &self,
-    env: Env,
-    options: Option<Object>,
+    options: Option<OptionsArg<DefaultBranchOptions>>,
     signal: Option<AbortSignal>,
-  ) -> Result<AsyncTask<GetRemoteDefaultBranchTask>> {
-    let options = match options {
-      // Every option is optional, so a signal passed here would otherwise be ignored without an error.
-      Some(x) if x.has_named_property("aborted")? => {
-        return Err(Error::new(
-          Status::InvalidArg,
-          "defaultBranch() takes options first; pass the AbortSignal as the second argument",
-        ));
-      }
-      Some(x) => unsafe { DefaultBranchOptions::from_napi_value(env.raw(), x.raw()) }?,
-      None => DefaultBranchOptions::default(),
-    };
+  ) -> AsyncTask<GetRemoteDefaultBranchTask> {
     let task = self.inner.hold().map(|remote| GetRemoteDefaultBranchTask {
       repo_path: self.repo_path.clone(),
       remote,
-      options,
+      options: options.map(|x| x.0).unwrap_or_default(),
     });
-    Ok(AsyncTask::try_with_optional_signal(task, signal))
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 }
 
@@ -2068,6 +2331,7 @@ impl Repository {
   /// ```
   ///
   /// @returns Returns `null` if remote does not exist.
+  /// @throws Throws the same error as `getRemote` for any other failure, such as an invalid name or refspec.
   pub fn find_remote(&self, name: String) -> crate::Result<Option<Remote>> {
     find(self.get_remote(name))
   }

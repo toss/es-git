@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, sync_channel, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 pub type JsCallback<Args = ()> = Arc<ThreadsafeFunction<Args, (), Args, Status, false, true>>;
@@ -213,47 +213,156 @@ impl<Args: Send + 'static, T: AwaitedAnswer> AwaitedCallback<Args, T> {
 /// `cause` is the value; an `Error` passes through unchanged. A value whose chain
 /// of `cause` never ends or changes between reads becomes an `Error` with the
 /// same message and no `cause`.
+///
+/// If the function returns a promise, the worker thread waits for it too, and a
+/// rejection counts as a throw. Any other returned value is ignored.
 pub struct WaitableCallback<Args: 'static + JsValuesTupleIntoVec> {
-  callback: JsCallback<Args>,
+  callback: Arc<ThreadsafeFunction<Args, Unknown<'static>, Args, Status, false, true>>,
+  /// Sets the flag it is called with if JavaScript can no longer run.
+  probe: Arc<ThreadsafeFunction<Arc<AtomicBool>, (), (), Status, false, true>>,
   exiting: Arc<AtomicBool>,
+}
+
+enum CallState {
+  Running,
+  AwaitingPromise,
+  Settled(Option<Error>),
+  /// The worker thread stopped waiting.
+  Abandoned,
+}
+
+/// Where the JavaScript thread leaves the outcome of one call for the worker thread.
+///
+/// An `Error` may only be released on the JavaScript thread, so one that arrives after the worker thread stopped
+/// waiting is dropped by `settle()`, which a channel would leave to the worker thread.
+struct PendingCall {
+  state: Mutex<CallState>,
+  settled: Condvar,
+}
+
+impl PendingCall {
+  fn new() -> Self {
+    Self {
+      state: Mutex::new(CallState::Running),
+      settled: Condvar::new(),
+    }
+  }
+
+  fn lock(&self) -> MutexGuard<'_, CallState> {
+    self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
+  /// Must run on the JavaScript thread.
+  fn settle(&self, thrown: Option<Error>) {
+    let mut state = self.lock();
+    if !matches!(*state, CallState::Abandoned) {
+      *state = CallState::Settled(thrown);
+      self.settled.notify_one();
+    }
+  }
+
+  /// Settles the call with what the function returned or threw, or without an error if its promise rejects while
+  /// `abort` is set. Must run on the JavaScript thread.
+  fn settle_with(self: Arc<Self>, env: &Env, result: napi::Result<Unknown>, abort: Option<AbortFlag>) {
+    let returned = match result {
+      Ok(returned) => returned,
+      Err(thrown) => return self.settle(Some(thrown)),
+    };
+    if !matches!(returned.is_promise(), Ok(true)) {
+      return self.settle(None);
+    }
+    *self.lock() = CallState::AwaitingPromise;
+    let call = self.clone();
+    let chained = when_settled(returned, move |outcome| {
+      let is_aborted = abort.as_ref().is_some_and(AbortFlag::is_set);
+      let rejection = outcome.err().filter(|_| !is_aborted);
+      call.settle(rejection.map(rejection_as_error));
+    });
+    if let Err(e) = chained {
+      self.settle(Some(e));
+    }
+    clear_pending_exception(env.raw());
+  }
+}
+
+/// The error of a function that threw `reason`, for a promise that rejected with it.
+fn rejection_as_error(reason: Unknown) -> Error {
+  let env = reason.value().env;
+  let error = unsafe { Unknown::from_napi_value(env, as_error(env, reason.raw())) };
+  let error = error.map_or_else(|e| e, Error::from);
+  clear_pending_exception(env);
+  error
 }
 
 impl<Args> WaitableCallback<Args>
 where
   Args: 'static + Send + JsValuesTupleIntoVec,
 {
-  /// Calls the function and blocks until it has run. Returns the error it
-  /// threw, if any, or an error if the JavaScript environment is gone, so that
-  /// the operation stops.
+  /// Calls the function and blocks until it has run and the promise it may
+  /// return has settled. Returns the error it threw or rejected with, if any, or
+  /// an error if the JavaScript environment is gone, so that the operation stops.
+  ///
+  /// Once `abort` is set, a promise is no longer waited for, a rejection of it is
+  /// dropped, and the result is `None`: the caller has to check the flag itself.
   ///
   /// Must not be called on the JavaScript thread: it would wait on itself.
-  pub fn invoke_and_wait(&self, args: Args) -> Option<Error> {
-    let (sender, receiver) = sync_channel(1);
-    let status =
-      self
-        .callback
-        .call_with_return_value(args, ThreadsafeFunctionCallMode::NonBlocking, move |result, _env| {
-          #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the receiver is gone only when the caller stopped waiting"
-          )]
-          let _ = sender.send(result.err());
+  pub(crate) fn invoke_and_wait(&self, args: Args, abort: Option<&AbortFlag>) -> Option<Error> {
+    let call = Arc::new(PendingCall::new());
+    let status = self
+      .callback
+      .call_with_return_value(args, ThreadsafeFunctionCallMode::NonBlocking, {
+        let call = call.clone();
+        let abort = abort.cloned();
+        move |result, env| {
+          call.settle_with(&env, result, abort);
           Ok(())
-        });
+        }
+      });
     if status != Status::Ok {
       return Some(Error::from_status(status));
     }
+    let stopped = Arc::new(AtomicBool::new(false));
+    let mut state = call.lock();
     loop {
-      match receiver.recv_timeout(CALLBACK_ABORT_POLL) {
-        Ok(thrown) => return thrown,
-        Err(RecvTimeoutError::Timeout) if !self.callback.aborted() && !self.exiting.load(Ordering::Acquire) => {}
-        Err(_) => {
-          return Some(Error::from_reason(
-            "the JavaScript environment exited before the callback ran",
-          ))
-        }
+      if let CallState::Settled(thrown) = &mut *state {
+        return thrown.take();
+      }
+      let (woken, timeout) = call
+        .settled
+        .wait_timeout(state, CALLBACK_ABORT_POLL)
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+      state = woken;
+      if !timeout.timed_out() || matches!(*state, CallState::Settled(_)) {
+        continue;
+      }
+      let awaits_promise = matches!(*state, CallState::AwaitingPromise);
+      if awaits_promise && abort.is_some_and(AbortFlag::is_set) {
+        *state = CallState::Abandoned;
+        return None;
+      }
+      // Nobody else holds the call once the function could not run or its promise was garbage collected.
+      let is_forgotten = Arc::strong_count(&call) == 1;
+      if is_forgotten || self.is_env_gone() || (awaits_promise && !self.probe(&stopped)) {
+        *state = CallState::Abandoned;
+        return Some(Error::from_reason(match awaits_promise {
+          true => "the promise returned by the callback can no longer settle",
+          false => "the JavaScript environment exited before the callback ran",
+        }));
       }
     }
+  }
+
+  fn is_env_gone(&self) -> bool {
+    self.callback.aborted() || self.exiting.load(Ordering::Acquire)
+  }
+
+  /// Asks the JavaScript thread to set `stopped` if it can no longer run JavaScript. Returns `false` if it already did.
+  fn probe(&self, stopped: &Arc<AtomicBool>) -> bool {
+    !stopped.load(Ordering::Acquire)
+      && self
+        .probe
+        .call(stopped.clone(), ThreadsafeFunctionCallMode::NonBlocking)
+        == Status::Ok
   }
 }
 
@@ -315,26 +424,36 @@ fn reply<T: AwaitedAnswer>(value: Unknown, sender: mpsc::Sender<Answer<T>>) {
     send_answer(&sender, T::from_js(value));
     return;
   }
-  let promise = PromiseRaw::<Unknown>::new(value.value().env, value.raw());
-  let on_fulfilled = sender.clone();
-  let on_rejected = sender.clone();
-  let chained = promise
-    .then(move |ctx| {
-      send_answer(&on_fulfilled, T::from_js(ctx.value));
-      Ok(())
-    })
-    .and_then(|promise| {
-      promise.catch(move |ctx: CallbackContext<Unknown>| {
-        send_answer(
-          &on_rejected,
-          Err(format!("{name} rejected: {}", describe_js_value(ctx.value))),
-        );
-        Ok(())
-      })
-    });
+  let on_settled = sender.clone();
+  let chained = when_settled(value, move |outcome| {
+    let answer = match outcome {
+      Ok(value) => T::from_js(value),
+      Err(reason) => Err(format!("{name} rejected: {}", describe_js_value(reason))),
+    };
+    send_answer(&on_settled, answer);
+  });
   if let Err(e) = chained {
     send_answer(&sender, Err(format!("failed to wait for the {name}: {}", e.reason)));
   }
+}
+
+/// Calls `on_settled` on the JavaScript thread with what `promise` resolves to, or with the reason it rejects with.
+/// Its rejection counts as handled.
+fn when_settled(
+  promise: Unknown,
+  on_settled: impl Fn(std::result::Result<Unknown, Unknown>) + Clone + 'static,
+) -> napi::Result<()> {
+  let on_rejected = on_settled.clone();
+  PromiseRaw::<Unknown>::new(promise.value().env, promise.raw())
+    .then(move |ctx| {
+      on_settled(Ok(ctx.value));
+      Ok(())
+    })?
+    .catch(move |ctx: CallbackContext<Unknown>| {
+      on_rejected(Err(ctx.value));
+      Ok(())
+    })?;
+  Ok(())
 }
 
 fn send_answer<T>(sender: &mpsc::Sender<Answer<T>>, answer: Answer<T>) {
@@ -373,6 +492,7 @@ impl<Args: 'static + JsValuesTupleIntoVec> Clone for WaitableCallback<Args> {
   fn clone(&self) -> Self {
     Self {
       callback: self.callback.clone(),
+      probe: self.probe.clone(),
       exiting: self.exiting.clone(),
     }
   }
@@ -384,9 +504,21 @@ where
 {
   unsafe fn from_napi_value(env: sys::napi_env, napi_val: sys::napi_value) -> napi::Result<Self> {
     let wrapped = unsafe { wrap_rethrowing_as_error(env, napi_val)? };
+    let callback = unsafe { FromNapiValue::from_napi_value(env, wrapped)? };
+    let env = Env::from_raw(env);
+    let probe = env
+      .create_function_from_closure::<(), (), _>("probe", |_| Ok(()))?
+      .build_threadsafe_function::<Arc<AtomicBool>>()
+      .callee_handled::<false>()
+      .weak::<true>()
+      .build_callback(|ctx| {
+        ctx.value.store(!can_run_js(&ctx.env), Ordering::Release);
+        Ok(())
+      })?;
     Ok(Self {
-      callback: unsafe { JsCallback::<Args>::from_napi_value(env, wrapped)? },
-      exiting: exiting_flag(&Env::from_raw(env))?,
+      callback,
+      probe: Arc::new(probe),
+      exiting: exiting_flag(&env)?,
     })
   }
 }

@@ -1,5 +1,5 @@
 use crate::diff::DiffDelta;
-use crate::handle::{find, Shared};
+use crate::handle::{find_through_objects, Shared};
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::sparse_checkout::{find_entry, with_present_files};
@@ -656,12 +656,12 @@ impl Repository {
   ///
   /// This tries to get status for the filename that you give. If no files
   /// match that name (in either the HEAD, index, or working directory), this
-  /// returns NotFound.
+  /// returns `null`.
   ///
   /// If the name matches multiple files (for example, if the path names a
   /// directory or if running on a case- insensitive filesystem and yet the
-  /// HEAD has two entries that both match the path), then this returns
-  /// Ambiguous because it cannot give correct results.
+  /// HEAD has two entries that both match the path), then this throws an
+  /// `Ambiguous` error because it cannot give correct results.
   ///
   /// This does not do any sort of rename detection. Renames require a set of
   /// targets and because of the path filtering, there is not enough
@@ -683,8 +683,10 @@ impl Repository {
   ///
   /// @param {string} path - A single file path.
   /// @returns The `Status` of this single file. If the status file does not exists, returns `null`.
+  /// @throws Throws the same error as `getStatusFile` for any other failure, such as a path that names
+  /// a directory with files in it.
   pub fn find_status_file(&self, path: String) -> crate::Result<Option<Status>> {
-    find(self.get_status_file(path))
+    find_through_objects(self.get_status_file(path))
   }
 
   #[napi(catch_unwind)]

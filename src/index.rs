@@ -61,6 +61,7 @@ pub struct IndexEntry {
   /// not always. For more information on the path storage format, see
   /// [these git docs](https://github.com/git/git/blob/a08a83db2bf27f015bec9a435f6d73e223c21c5e/Documentation/technical/index-format.txt#L107-L124).
   /// Note that libgit2 will take care of handling the prefix compression mentioned there.
+  #[napi(ts_type = "Uint8Array")]
   pub path_bytes: Buffer,
 }
 
@@ -425,6 +426,7 @@ impl Index {
   /// @param {string} path - Path to lookup entry.
   /// @param {IndexStage} [stage] - Git index stage states.
   /// @returns Index entry for the path.
+  /// @throws Throws an `InvalidTime` error if a time of the entry cannot be represented as a `Date`.
   pub fn get_by_path(&self, path: String, stage: Option<IndexStage>) -> crate::Result<Option<IndexEntry>> {
     let index = self.inner.get()?;
     // git2 panics on a path that no index entry can have.
@@ -433,7 +435,7 @@ impl Index {
       return Ok(None);
     }
     let entry = index.get_path(Path::new(&path), stage.unwrap_or_default().into());
-    Ok(entry.and_then(|x| IndexEntry::try_from(x).ok()))
+    entry.map(IndexEntry::try_from).transpose()
   }
 
   #[napi(catch_unwind)]
@@ -804,6 +806,8 @@ impl Index {
   /// ```
   ///
   /// @returns An iterator over the entries in this index.
+  /// @throws The iterator throws an `InvalidTime` error at an entry whose time cannot be represented as a `Date`. To go on
+  /// with the entries after it, loop over the same iterator again.
   pub fn entries(&self) -> crate::Result<IndexEntries> {
     Ok(IndexEntries {
       entries: Positions::new(&self.inner, git2::Index::len)?,
@@ -954,7 +958,8 @@ impl<'env> ScopedGenerator<'env> for IndexEntries {
     next_or_throw(env, || {
       self
         .entries
-        .next(|index, x| index.get(x).and_then(|x| IndexEntry::try_from(x).ok()))
+        .next(|index, x| index.get(x).map(IndexEntry::try_from))?
+        .transpose()
     })
   }
 }

@@ -4,12 +4,22 @@ const http = require('node:http');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { cloneRepository } = require('../index.js');
 
-function cloneWithPendingCredential(url, dest, onCalled) {
-  const credential = () => {
+function cloneWithPending(name, url, dest, onCalled) {
+  const pending = () => {
     onCalled();
     return new Promise(() => {});
   };
-  cloneRepository(url, dest, { fetch: { credential } }).catch(() => {});
+  const fetch = name === 'credential' ? { credential: pending } : { callbacks: { [name]: pending } };
+  cloneRepository(url, dest, { fetch }).catch(() => {});
+}
+
+function terminateWorkerWhilePending(name, url, dest) {
+  process.exitCode = 1;
+  const worker = new Worker(__filename, { workerData: { name, url, dest } });
+  worker.once('message', async () => {
+    await worker.terminate();
+    process.exit(0);
+  });
 }
 
 async function rejectingServer() {
@@ -25,14 +35,13 @@ const cases = {
   async exitWhileCredentialIsPending(_, dest) {
     // Exiting again from a listener skips the listeners after it.
     process.once('exit', () => process.exit(0));
-    cloneWithPendingCredential(await rejectingServer(), dest, () => setImmediate(() => process.exit(0)));
+    cloneWithPending('credential', await rejectingServer(), dest, () => setImmediate(() => process.exit(0)));
   },
   async terminateWorkerWhileCredentialIsPending(_, dest) {
-    const worker = new Worker(__filename, { workerData: { url: await rejectingServer(), dest } });
-    worker.once('message', async () => {
-      await worker.terminate();
-      process.exit(0);
-    });
+    terminateWorkerWhilePending('credential', await rejectingServer(), dest);
+  },
+  async terminateWorkerWhileProgressPromiseIsPending(source, dest) {
+    terminateWorkerWhilePending('updateTips', source, dest);
   },
   async exitInsideProgressCallback(source, dest) {
     await cloneRepository(source, dest, { fetch: { callbacks: { updateTips: () => process.exit(0) } } });
@@ -44,5 +53,6 @@ if (isMainThread) {
   const [name, source, dest] = process.argv.slice(2);
   cases[name](source, dest);
 } else {
-  cloneWithPendingCredential(workerData.url, workerData.dest, () => parentPort.postMessage('called'));
+  const { name, url, dest } = workerData;
+  cloneWithPending(name, url, dest, () => parentPort.postMessage('called'));
 }

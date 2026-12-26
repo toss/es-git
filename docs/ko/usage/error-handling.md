@@ -44,6 +44,21 @@ try {
 | `rawCode`    | `number`        | libgit2의 숫자 에러 코드(`git_error_code`)예요. 예: `-3`                |
 | `rawClass`   | `number`        | libgit2의 숫자 에러 클래스(`git_error_t`)예요. 예: `4`                  |
 
+## `find*`와 `get*`
+
+찾는 대상이 없으면 `find*` 메서드는 `null`을 반환하고, `get*` 메서드는 에러를 던져요. 이 에러의 `code`는 대부분
+`'NotFound'`예요. 올바르지 않은 이름이나 손상된 개체처럼 다른 이유로 실패하면 둘 다 같은 에러를 던져요.
+
+```ts
+repo.findReference('refs/heads/missing'); // null
+repo.getReference('refs/heads/missing'); // 에러, code는 'NotFound'
+repo.findReference('a b..c'); // 에러, code는 'InvalidSpec'
+```
+
+사용자가 입력한 값은 먼저 [`isValidOid()`](../reference/Oid/isValidOid.md)나
+[`isValidReferenceName()`](../reference/Reference/isValidReferenceName.md)으로 확인하세요. `isValidOid()`를 통과한 짧은
+ID도 4자보다 짧거나 여러 개체와 일치하면 `code`가 `'Ambiguous'`인 에러가 발생할 수 있어요.
+
 ## 에러 코드
 
 `GitErrorCode`는 libgit2의 `git_error_code`와 같아요.
@@ -113,6 +128,35 @@ libgit2가 아니라 es-git이 직접 발생시키는 에러는 일반 `Error`�
 
 `AbortSignal`로 비동기 작업을 멈추면 시그널의 `reason`으로 거부돼요. 직접 넘기지 않는 한 `reason`은 `GitError`가 아니에요.
 [AbortSignal로 취소하기](./async.md#abortsignal로-취소하기)를 참고하세요.
+
+## 순회 중에 발생하는 에러
+
+이터레이터는 돌려줄 수 없는 항목을 만나면 에러를 던지고, `for...of`는 거기서 끝나요. 그 뒤의 항목이 사라지는 것은 아니에요. 같은 이터레이터를 다시 순회하면 실패한 항목 다음부터 이어져요.
+
+```ts
+const entries = repo.config().entries();
+let done = false;
+while (!done) {
+  try {
+    for (const { name, value } of entries) {
+      console.log(name, value);
+    }
+    done = true;
+  } catch (e) {
+    if (!(e instanceof Error && 'code' in e && e.code === 'InvalidUtf8')) {
+      throw e;
+    }
+  }
+}
+```
+
+| 이터레이터 | 이어서 순회할 수 있는 에러 |
+| --- | --- |
+| `Config.entries()`, `Config.multivar()` | `'InvalidUtf8'`: 이름이나 값이 올바른 UTF-8이 아니에요. |
+| `Repository.branches()` | `'InvalidUtf8'`: 브랜치 이름이 올바른 UTF-8이 아니에요. |
+| `Index.entries()` | `'InvalidTime'`: 시각을 `Date`로 나타낼 수 없어요. |
+
+`GitError`가 발생하면 config, 브랜치, 노트의 이터레이터는 끝나요.
 
 ## 메시지 파싱에서 옮겨 오기
 

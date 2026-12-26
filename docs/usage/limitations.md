@@ -33,7 +33,7 @@ Pass the hook's own arguments after `--`, for example the message file for `comm
 
 ## Partial Clone
 
-There is no equivalent of `git clone --filter`. es-git does not download missing objects from a repository that `git` cloned that way: `get*` methods throw an `object not found` error for them, and `find*` methods return `null`. If the repository's config has `extensions.partialClone`, `openRepository()` rejects.
+There is no equivalent of `git clone --filter`. es-git does not download missing objects from a repository that `git` cloned that way: `get*` methods throw an `object not found` error for them, and `find*` methods return `null`. `findNote()` and `findStatusFile()` throw it too if they need such an object. If the repository's config has `extensions.partialClone`, `openRepository()` rejects.
 
 Run `git fetch --refetch --no-filter` in such a repository to download everything, or clone it without a filter. This does not remove `extensions.partialClone`, so clone again if that is set.
 

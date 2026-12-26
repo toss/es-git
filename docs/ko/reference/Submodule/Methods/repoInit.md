@@ -9,7 +9,7 @@
 ```ts
 class Submodule {
   repoInit(
-    useGitlink?: boolean | null | undefined,
+    options?: SubmoduleRepoInitOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
   ): Promise<Repository>;
 }
@@ -19,9 +19,16 @@ class Submodule {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">useGitlink</span><span class="param-type">null | boolean</span>
+    <span class="param-name">options</span><span class="param-type">null | SubmoduleRepoInitOptions</span>
     <br>
-    <p class="param-description">workdir에 리포지토리를 직접 두는 대신, <code>.git/modules</code>에 있는 리포지토리를 가리키는 gitlink를 workdir에 포함해야 하는지 여부</p>
+    <p class="param-description">리포지토리 옵션이에요.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">useGitlink</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">작업 디렉터리에 리포지토리를 직접 두는 대신, <code>.git/modules</code>에 있는 리포지토리를 가리키는 gitlink를 둘지 여부예요. 기본값은 <code>false</code>예요.</p>
+      </li>
+    </ul>
   </li>
   <li class="param-li param-li-root">
     <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>

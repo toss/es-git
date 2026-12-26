@@ -7,10 +7,12 @@
 import {
   GitError,
   type GitErrorCode,
+  hashObjectOid,
   isGitError,
   isPullConflictError,
   isPushRejectedError,
   openRepository,
+  Repository,
 } from '../../index.js';
 
 async function main() {
@@ -29,6 +31,24 @@ async function main() {
       e.stack;
     }
   }
+
+  // Only `GitError` can be created or extended by the caller.
+  class CustomGitError extends GitError {}
+  const custom: GitError = new CustomGitError('message');
+  // @ts-expect-error only es-git creates repositories
+  new Repository();
+  const isRepository: boolean = (repo as unknown) instanceof Repository;
+  console.error(custom.message, isRepository);
+
+  // `open()` and `sync()` have no options yet, but keep the place for them.
+  const submodule = repo.getSubmodule('sub');
+  const { signal } = new AbortController();
+  await submodule.sync(null, signal);
+  await submodule.open(undefined, signal);
+  // @ts-expect-error the signal comes second
+  await submodule.sync(signal);
+  // @ts-expect-error there are no options
+  await submodule.open({});
 
   // These are declared from `#[napi(object)]` structs and patched to extend `Error`.
   try {
@@ -74,6 +94,23 @@ async function main() {
   tree.walk('PreOrder', entry => (entry.type() === 'Tree' ? 'skip' : undefined));
   // @ts-expect-error unknown control value
   tree.walk('PreOrder', () => 'continue');
+
+  const remote = repo.getRemote('origin');
+  await remote.push([], {
+    callbacks: {
+      pushNegotiation: async () => {},
+      packProgress: stage => {
+        const isAdding: boolean = stage === 'AddingObjects';
+        console.log(isAdding);
+      },
+      // @ts-expect-error returned values are reserved
+      updateTips: () => true,
+    },
+  });
+
+  const bytes = new Uint8Array();
+  hashObjectOid('Blob', bytes);
+  repo.blameFile('file').buffer(bytes);
 
   const index = repo.index();
   index.addAll(['*'], { onMatch: legacyVisit });

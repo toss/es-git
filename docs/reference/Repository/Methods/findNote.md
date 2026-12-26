@@ -45,3 +45,13 @@ class Repository {
     <p class="param-description">Instance of the note. If does not exists, returns  <code>null</code> .</p>
   </li>
 </ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getNote</code>  for any other failure, such as an invalid ID or  <code>notesRef</code> ,<br>or an object of the note that is missing.</p>
+  </li>
+</ul>

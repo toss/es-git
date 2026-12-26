@@ -1,6 +1,6 @@
 use crate::commit::resolve_signature;
-use crate::handle::{find, Shared};
-use crate::iterable::next_or_throw;
+use crate::handle::{find_through_objects, Shared};
+use crate::iterable::{next_or_throw, Fallible};
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
 use git2::Oid;
@@ -139,7 +139,7 @@ pub struct DeleteNoteOptions {
 #[napi(iterator)]
 /// An iterator over all of the notes within a repository.
 pub struct Notes {
-  pub(crate) inner: Shared<git2::Notes<'static>>,
+  pub(crate) inner: Fallible<git2::Notes<'static>>,
 }
 
 #[napi(object)]
@@ -156,13 +156,12 @@ impl<'env> ScopedGenerator<'env> for Notes {
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
     next_or_throw(env, || {
-      self.inner.get_mut().map(|mut x| {
-        x.next().and_then(|x| {
-          x.ok().map(|(note_id, annotated_id)| NoteIterItem {
-            note_id: note_id.to_string(),
-            annotated_id: annotated_id.to_string(),
-          })
-        })
+      self.inner.next(|x| {
+        let item = x.next()?.map(|(note_id, annotated_id)| NoteIterItem {
+          note_id: note_id.to_string(),
+          annotated_id: annotated_id.to_string(),
+        });
+        Some(item.map(Ok))
       })
     })
   }
@@ -233,22 +232,25 @@ impl Repository {
   /// ```
   ///
   /// @param {string} [notesRef] - The canonical name of the reference to use.
-  /// @returns Iterator of all notes. The iterator returned yields pairs of `[string, string]`
-  /// where first element is the id of the note and the second id is the id the note is annotating.
+  /// @returns Iterator of all notes. Each item has the `noteId` of the note and the `annotatedId` of the object that the
+  /// note is on. `getNote()` takes the `annotatedId`.
+  /// @throws The iterator throws an error and ends if a part of the notes tree cannot be read.
   ///
   /// @example
   /// ```ts
   /// import { openRepository } from 'es-git';
   ///
   /// const repo = await openRepository('.');
-  /// for (const { noteId, annotatedId } of repo.notes()) {
-  ///   const note = repo.getNote(noteId);
-  ///   const commit = repo.getCommit(annotatedId);
+  /// for (const { annotatedId } of repo.notes()) {
+  ///   const note = repo.getNote(annotatedId);
+  ///   console.log(annotatedId, note.message());
   /// }
   /// ```
   pub fn notes(&self, notes_ref: Option<String>) -> crate::Result<Notes> {
     let inner = self.inner.derive(|repo| repo.notes(notes_ref.as_deref()))?;
-    Ok(Notes { inner })
+    Ok(Notes {
+      inner: Fallible::new(inner),
+    })
   }
 
   #[napi(catch_unwind)]
@@ -298,8 +300,10 @@ impl Repository {
   /// @param {string} id - OID of the git object to read the note from.
   /// @param {FindNoteOptions} [options] - Options for finding note.
   /// @returns Instance of the note. If does not exists, returns `null`.
+  /// @throws Throws the same error as `getNote` for any other failure, such as an invalid ID or `notesRef`,
+  /// or an object of the note that is missing.
   pub fn find_note(&self, id: String, options: Option<FindNoteOptions>) -> crate::Result<Option<Note>> {
-    find(self.get_note(id, options))
+    find_through_objects(self.get_note(id, options))
   }
 
   #[napi(catch_unwind)]

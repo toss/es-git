@@ -242,7 +242,7 @@ describe('pull', () => {
     const localHead = headOf(ctx.local);
     ctx.local.index();
 
-    const result = await ctx.local.pull({ strategy, signature: sig });
+    const result = await ctx.local.pull({ strategy, committer: sig });
 
     const full = { ...ctx, localHead, fetched };
     const expectedHead = head(full);
@@ -296,7 +296,7 @@ describe('pull', () => {
     index.write();
     const before = headOf(local);
 
-    const failure = await local.pull({ ...options, signature: sig }).catch((e: unknown) => e);
+    const failure = await local.pull({ ...options, committer: sig }).catch((e: unknown) => e);
 
     expect(failure).toMatchObject({
       message: expect.stringMatching(error),
@@ -309,13 +309,13 @@ describe('pull', () => {
     expect(await readFile(local, 'base.txt')).toBe('uncommitted\n');
   });
 
-  it('rejects an invalid signature even when no commit is needed', async () => {
+  it('rejects an invalid committer even when no commit is needed', async () => {
     const { local, publish } = await setup();
     await publish({ 'base.txt': 'remote\n' }, 'remote');
     const before = headOf(local);
-    const signature = { ...sig, offset: 900 };
+    const committer = { ...sig, offset: 900 };
 
-    await expect(local.pull({ signature })).rejects.toThrow(/offset must be an integer/);
+    await expect(local.pull({ committer })).rejects.toThrow(/offset must be an integer/);
 
     expect(headOf(local)).toBe(before);
   });
@@ -423,7 +423,7 @@ describe('pull', () => {
       local.index().write();
       const before = contents(local);
 
-      await expect(local.pull({ strategy, signature: sig })).rejects.toThrow(
+      await expect(local.pull({ strategy, committer: sig })).rejects.toThrow(
         strategy === 'Rebase' ? /index has uncommitted changes/ : new RegExp(`staged .*: ${staged.join(', ')}$`)
       );
 
@@ -483,11 +483,11 @@ describe('pull', () => {
     const lock = path.join(localPath, '.git', 'index.lock');
     await fs.writeFile(lock, '');
 
-    await expect(local.pull({ strategy, signature: sig })).rejects.toThrow(/the index is locked/);
+    await expect(local.pull({ strategy, committer: sig })).rejects.toThrow(/the index is locked/);
 
     expect(contents(local)).toEqual(before);
     await fs.rm(lock);
-    await local.pull({ strategy, signature: sig });
+    await local.pull({ strategy, committer: sig });
     expect(await readFile(local, 'base.txt')).toBe('remote\n');
   });
 
@@ -699,7 +699,7 @@ describe('pull', () => {
       await change(name => path.join(local.workdir()!, name));
       const before = contents(local);
 
-      await expect(local.pull({ strategy, signature: sig })).rejects.toThrow(
+      await expect(local.pull({ strategy, committer: sig })).rejects.toThrow(
         new RegExp(`local files would be overwritten.*: ${kept}$`)
       );
 
@@ -721,7 +721,7 @@ describe('pull', () => {
     await publish({ 'config/local.json': 'remote\n' }, 'remote');
     const before = contents(local);
 
-    await expect(local.pull({ strategy, signature: sig })).rejects.toThrow(
+    await expect(local.pull({ strategy, committer: sig })).rejects.toThrow(
       /local files would be overwritten.*: config\/local\.json$/
     );
 
@@ -744,7 +744,7 @@ describe('pull', () => {
     await fs.mkdir(path.join(localPath, 'config'));
     await fs.writeFile(path.join(localPath, 'config/local.json'), 'local\n');
 
-    await local.pull({ strategy, signature: sig });
+    await local.pull({ strategy, committer: sig });
 
     expect(await readFile(local, 'config/local.json')).toBe('remote\n');
   });
@@ -846,7 +846,7 @@ describe('pull', () => {
       }
       const before = contents(local);
 
-      const pulled = local.pull({ strategy, signature: sig });
+      const pulled = local.pull({ strategy, committer: sig });
 
       if (refused) {
         await expect(pulled).rejects.toThrow(/cannot write the conflicts in these files: Gemfile;.*: Gemfile\.lock;/);
@@ -876,7 +876,7 @@ describe('pull', () => {
       await fs.chmod(path.join(localPath, 'base.txt'), 0o444);
       const before = contents(local);
 
-      await expect(local.pull({ strategy, signature: sig })).rejects.toThrow(/read-only.*: base\.txt$/);
+      await expect(local.pull({ strategy, committer: sig })).rejects.toThrow(/read-only.*: base\.txt$/);
 
       expect(contents(local)).toEqual(before);
     });
@@ -896,7 +896,7 @@ describe('pull', () => {
       await publish({ 'base.txt': 'remote\n' }, 'remote');
       await fs.chmod(path.join(localPath, 'base.txt'), 0o444);
 
-      await local.pull({ strategy, signature: sig });
+      await local.pull({ strategy, committer: sig });
 
       expect(await readFile(local, 'base.txt')).toBe('remote\n');
     });
@@ -917,7 +917,7 @@ describe('pull', () => {
       const dir = path.join(localPath, 'dir');
       await fs.chmod(dir, 0o555);
 
-      const pulled = local.pull({ strategy, signature: sig });
+      const pulled = local.pull({ strategy, committer: sig });
 
       await expect(pulled.finally(() => fs.chmod(dir, 0o755))).rejects.toThrow(
         /HEAD was not moved, but the index and these files may have been changed: base\.txt/
@@ -979,7 +979,7 @@ describe('pull', () => {
       await publish(add, 'remote');
       const before = contents(local);
 
-      await expect(local.pull({ strategy, signature: sig })).rejects.toThrow(
+      await expect(local.pull({ strategy, committer: sig })).rejects.toThrow(
         /local files would be overwritten.*: sub$/
       );
 
@@ -1089,7 +1089,7 @@ describe('pull', () => {
         changed = contents(other);
       });
 
-      await expect(local.pull({ strategy, signature: sig, fetch: { callbacks: { updateTips } } })).rejects.toThrow(
+      await expect(local.pull({ strategy, committer: sig, fetch: { callbacks: { updateTips } } })).rejects.toThrow(
         error
       );
 
@@ -1135,7 +1135,7 @@ describe('pull', () => {
     const local = await prepare();
     const before = contents(local);
 
-    await expect(local.pull({ strategy: 'Merge', signature: sig })).rejects.toThrow(error);
+    await expect(local.pull({ strategy: 'Merge', committer: sig })).rejects.toThrow(error);
 
     expect(local.state()).toBe('Clean');
     expect(contents(local)).toEqual(before);
@@ -1248,7 +1248,7 @@ describe('pull', () => {
     const { local, publish } = await setup();
     await publish({ 'base.txt': 'remote\n', 'new.txt': 'remote\n' }, 'remote');
     await commitOnHead(local, { 'base.txt': 'local\n', 'new.txt': 'local\n' }, 'local');
-    await local.pull({ strategy, signature: sig });
+    await local.pull({ strategy, committer: sig });
 
     await expect(local.pull()).rejects.toSatisfy(
       e => isPullConflictError(e) && e.code === 'IndexConflict' && e.conflicts.join() === 'base.txt,new.txt'
@@ -1291,7 +1291,7 @@ describe('pull', () => {
       cfg.setString(key, value);
     }
 
-    const pulling = local.pull({ strategy, signature: sig });
+    const pulling = local.pull({ strategy, committer: sig });
 
     if (expected instanceof Error) {
       await expect(pulling).rejects.toThrow(expected.message);
@@ -1308,7 +1308,7 @@ describe('pull', () => {
     await publish({ 'a.txt': 'a\n' }, 'remote');
     await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
 
-    const { status, head } = await local.pull({ strategy: 'Merge', signature: sig });
+    const { status, head } = await local.pull({ strategy: 'Merge', committer: sig });
 
     expect(status).toBe('Merge');
     expect(local.getCommit(head).message()).toBe(`Merge branch 'main' of ${url}\n`);
@@ -1320,7 +1320,7 @@ describe('pull', () => {
     const before = headOf(local);
     local.config().setString('pull.ff', 'false');
 
-    const result = await local.pull({ signature: sig });
+    const result = await local.pull({ committer: sig });
 
     expect(result).toMatchObject({ status: 'Merge', strategy: 'Merge', previousHead: before, fetchHead: fetched });
     expect(local.revparseSingle(`${result.head}^1`)).toBe(before);
@@ -1376,7 +1376,7 @@ describe('pull', () => {
     await commitOnHead(ctx.local, { 'l.txt': 'l\n' }, 'local');
     const newUpstream = await rewrite(ctx);
 
-    const result = await ctx.local.pull({ strategy: 'Rebase', signature: sig });
+    const result = await ctx.local.pull({ strategy: 'Rebase', committer: sig });
 
     expect(result).toMatchObject({ status: 'Rebase', fetchHead: newUpstream });
     expect(ctx.local.revparseSingle(`${result.head}^`)).toBe(newUpstream);
@@ -1396,7 +1396,7 @@ describe('pull', () => {
     await author.getRemote('origin').push(['refs/heads/main:refs/heads/main']);
     await commitOnHead(local, { 'l.txt': 'l\n' }, 'local');
 
-    const result = await local.pull({ strategy: 'Rebase', signature: sig });
+    const result = await local.pull({ strategy: 'Rebase', committer: sig });
 
     expect(result).toMatchObject({ status: 'Rebase', fetchHead: fetched });
     expect(local.revparseSingle(`${result.head}^`)).toBe(fetched);

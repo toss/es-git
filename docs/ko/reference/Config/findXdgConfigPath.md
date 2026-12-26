@@ -16,6 +16,6 @@ function findXdgConfigPath(): string | null;
   <li class="param-li param-li-root">
     <span class="param-type">string | null</span>
     <br>
-    <p class="param-description">XDG 호환 구성 파일의 경로.</p>
+    <p class="param-description">XDG 호환 구성 파일의 경로. 파일이 없으면 <code>null</code>을 반환해요.</p>
   </li>
 </ul>

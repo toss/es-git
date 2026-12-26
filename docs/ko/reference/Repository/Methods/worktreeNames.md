@@ -1,12 +1,12 @@
-# worktrees
+# worktreeNames
 
-리포지토리의 모든 worktree를 나열해요.
+리포지토리의 모든 worktree의 이름을 나열해요.
 
 ## 시그니처
 
 ```ts
 class Repository {
-  worktrees(): string[];
+  worktreeNames(): string[];
 }
 ```
 

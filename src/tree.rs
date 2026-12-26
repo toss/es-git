@@ -374,8 +374,11 @@ impl Repository {
   /// @returns Git tree.
   /// @throws Throws error if tree does not exist.
   pub fn get_tree(&self, oid: String) -> crate::Result<Tree> {
-    let oid = git2::Oid::from_str(&oid)?;
-    let inner = self.inner.derive(|repo| repo.find_tree(oid))?;
+    let inner = self.inner.derive(|repo| {
+      repo
+        .find_object_by_prefix(&oid, Some(git2::ObjectType::Tree))
+        .and_then(|x| x.peel_to_tree())
+    })?;
     Ok(Tree { inner })
   }
 
@@ -392,6 +395,7 @@ impl Repository {
   ///
   /// @param {string} oid - ID(SHA1) to lookup.
   /// @returns If it does not exist, returns `null`.
+  /// @throws Throws the same error as `getTree` for any other failure, such as an invalid ID or a corrupt object.
   pub fn find_tree(&self, oid: String) -> crate::Result<Option<Tree>> {
     find(self.get_tree(oid))
   }

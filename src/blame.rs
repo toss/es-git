@@ -1,4 +1,4 @@
-use crate::handle::{find, Shared};
+use crate::handle::Shared;
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::signature::Signature;
@@ -188,16 +188,22 @@ impl BlameHunks {
     if self.current_index >= self.inner.get_hunk_count()? {
       return Ok(None);
     }
-    let hunk = find(self.inner.get_hunk_by_index(self.current_index))?;
+    let hunk = self.inner.get_hunk_by_index(self.current_index)?;
     self.current_index += 1;
-    Ok(hunk)
+    Ok(Some(hunk))
   }
 }
 
 impl BlameHunksByLine {
   fn next_hunk(&mut self) -> crate::Result<Option<BlameHunk>> {
     while self.processed_hunks.len() < self.inner.get_hunk_count()? as usize {
-      if let Some(hunk) = find(self.inner.get_hunk_by_line(self.current_line))? {
+      let hunk = self
+        .inner
+        .inner
+        .get()?
+        .get_line(self.current_line as usize)
+        .map(|x| BlameHunk::from(&x));
+      if let Some(hunk) = hunk {
         let hunk_key = (hunk.final_start_line_number, hunk.lines_in_hunk);
         if self.processed_hunks.insert(hunk_key) {
           self.current_line = hunk.final_start_line_number + hunk.lines_in_hunk;
@@ -388,7 +394,7 @@ impl Blame {
   /// @signature
   /// ```ts
   /// class Blame {
-  ///   buffer(buffer: Buffer): Blame;
+  ///   buffer(buffer: Uint8Array): Blame;
   /// }
   /// ```
   ///
@@ -398,9 +404,9 @@ impl Blame {
   /// const bufferBlame = blame.buffer(buffer);
   /// ```
   ///
-  /// @param {Buffer} buffer - Buffer containing file content to blame
+  /// @param {Uint8Array} buffer - File content to blame
   /// @returns A new Blame object for the buffer content
-  pub fn buffer(&self, buffer: Buffer) -> crate::Result<Blame> {
+  pub fn buffer(&self, buffer: Uint8Array) -> crate::Result<Blame> {
     Ok(Blame {
       inner: self.inner.derive(|blame| blame.blame_buffer(buffer.as_ref()))?,
     })

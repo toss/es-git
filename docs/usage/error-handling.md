@@ -44,6 +44,22 @@ try {
 | `rawCode`    | `number`        | libgit2's numeric error code (`git_error_code`), e.g. `-3`.                       |
 | `rawClass`   | `number`        | libgit2's numeric error class (`git_error_t`), e.g. `4`.                          |
 
+## `find*` and `get*`
+
+A `find*` method returns `null` if what you look for does not exist, where the `get*` method throws an error, usually
+with the code `'NotFound'`. Any other failure, such as an invalid name or a corrupt object, throws the same error from
+both.
+
+```ts
+repo.findReference('refs/heads/missing'); // null
+repo.getReference('refs/heads/missing'); // throws, code 'NotFound'
+repo.findReference('a b..c'); // throws, code 'InvalidSpec'
+```
+
+Check input from users with [`isValidOid()`](../reference/Oid/isValidOid.md) or
+[`isValidReferenceName()`](../reference/Reference/isValidReferenceName.md) first. A short ID that passes `isValidOid()`
+can still throw an error with the code `'Ambiguous'` if it has fewer than 4 characters or matches several objects.
+
 ## Error Codes
 
 `GitErrorCode` mirrors libgit2's `git_error_code`.
@@ -114,6 +130,35 @@ their type.
 
 An asynchronous operation stopped with an `AbortSignal` rejects with the signal's `reason`, which is not a `GitError`
 unless you pass one. See [Cancelling with an AbortSignal](./async.md#cancelling-with-an-abortsignal).
+
+## Errors While Iterating
+
+An iterator throws when it reaches an item that it cannot return, which ends the `for...of`. The items after it are not lost: loop over the same iterator again to go on behind the item that failed.
+
+```ts
+const entries = repo.config().entries();
+let done = false;
+while (!done) {
+  try {
+    for (const { name, value } of entries) {
+      console.log(name, value);
+    }
+    done = true;
+  } catch (e) {
+    if (!(e instanceof Error && 'code' in e && e.code === 'InvalidUtf8')) {
+      throw e;
+    }
+  }
+}
+```
+
+| Iterator | Goes on after |
+| --- | --- |
+| `Config.entries()`, `Config.multivar()` | `'InvalidUtf8'`: the name or value is not valid UTF-8. |
+| `Repository.branches()` | `'InvalidUtf8'`: the branch name is not valid UTF-8. |
+| `Index.entries()` | `'InvalidTime'`: a time cannot be represented as a `Date`. |
+
+After a `GitError`, the iterators of configs, branches and notes end.
 
 ## Migrating From Message Parsing
 

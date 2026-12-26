@@ -98,6 +98,7 @@ describe('blame', () => {
     const hunk = lineBlame.getHunkByIndex(0);
     expect(hunk.finalStartLineNumber).toBe(2);
     expect(hunk.finalSignature?.name).toBe('Seokju Me');
+    expect([...lineBlame.iterByLine()].map(x => x.finalStartLineNumber)).toEqual([2]);
   });
 
   it('should support range-specific blame options', async () => {

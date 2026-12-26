@@ -1,11 +1,11 @@
-import { pbkdf2, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type Credential,
@@ -18,12 +18,6 @@ import {
 import { useFixture } from './fixtures';
 import { hasGit, serveGitRepositories } from './git-server';
 import { makeTmpDir } from './tmp';
-
-/** Keep every libuv thread busy, so that a task started next stays queued until this settles. */
-function occupyThreadPool() {
-  const size = Number(process.env.UV_THREADPOOL_SIZE ?? 4);
-  return Promise.all(Array.from({ length: size }, () => promisify(pbkdf2)('es-git', 'salt', 300_000, 64, 'sha512')));
-}
 
 const pkt = (data: string) => `${(Buffer.byteLength(data) + 4).toString(16).padStart(4, '0')}${data}`;
 
@@ -58,6 +52,27 @@ async function useEndlessServer() {
   };
 }
 
+/** Keep every libuv thread busy with a clone that does not end, so that a task started next stays queued until `release`. */
+async function occupyThreadPool() {
+  const size = Number(process.env.UV_THREADPOOL_SIZE ?? 4);
+  const tmp = await makeTmpDir('occupied');
+  const controller = new AbortController();
+  const servers = await Promise.all(Array.from({ length: size }, useEndlessServer));
+  const clones = servers.map(({ url }, i) => cloneRepository(url, path.join(tmp, `${i}`), null, controller.signal));
+  const settled = Promise.allSettled(clones);
+  // A clone settles here only if it failed before it reached its server.
+  await Promise.race([Promise.all(servers.map(x => x.requested)), Promise.all(clones)]);
+  return {
+    release: async () => {
+      controller.abort();
+      await settled;
+      for (const server of servers) {
+        server.close();
+      }
+    },
+  };
+}
+
 describe('AbortSignal', () => {
   it('rejects every async function with the reason of an already aborted signal', async () => {
     const source = await useFixture('commits');
@@ -70,19 +85,19 @@ describe('AbortSignal', () => {
     const calls = {
       initRepository: () => initRepository(path.join(tmp, 'init'), null, signal),
       openRepository: () => openRepository(source, null, signal),
-      discoverRepository: () => discoverRepository(source, signal),
+      discoverRepository: () => discoverRepository(source, null, signal),
       cloneRepository: () => cloneRepository(source, path.join(tmp, 'clone'), null, signal),
       pull: () => repo.pull({ remote: 'origin', branch: 'main' }, signal),
       fetch: () => remote.fetch([], null, signal),
       push: () => remote.push(['refs/heads/main'], null, signal),
       prune: () => remote.prune(null, signal),
       defaultBranch: () => remote.defaultBranch(null, signal),
-      submoduleInit: () => submodule.init(false, signal),
-      submoduleRepoInit: () => submodule.repoInit(true, signal),
-      submoduleOpen: () => submodule.open(signal),
-      submoduleReload: () => submodule.reload(false, signal),
-      submoduleSync: () => submodule.sync(signal),
-      submoduleUpdate: () => submodule.update(true, null, signal),
+      submoduleInit: () => submodule.init(null, signal),
+      submoduleRepoInit: () => submodule.repoInit({ useGitlink: true }, signal),
+      submoduleOpen: () => submodule.open(null, signal),
+      submoduleReload: () => submodule.reload(null, signal),
+      submoduleSync: () => submodule.sync(null, signal),
+      submoduleUpdate: () => submodule.update({ init: true }, signal),
       submoduleClone: () => submodule.clone(null, signal),
     };
 
@@ -105,14 +120,14 @@ describe('AbortSignal', () => {
     const tmp = await makeTmpDir('abort');
     await initRepository(path.join(tmp, 'finished'), null, signal);
 
-    const occupied = occupyThreadPool();
-    const queued = ['a', 'b'].map(name => initRepository(path.join(tmp, name), null, signal));
+    const threadPool = await occupyThreadPool();
+    const queued = Promise.allSettled(['a', 'b'].map(name => initRepository(path.join(tmp, name), null, signal)));
     controller.abort();
+    await threadPool.release();
 
-    for (const result of await Promise.allSettled(queued)) {
+    for (const result of await queued) {
       expect(result).toMatchObject({ status: 'rejected', reason: { name: 'AbortError' } });
     }
-    await occupied;
     expect(onabort).toHaveBeenCalledTimes(1);
     await expect(fs.readdir(tmp)).resolves.toEqual(['finished']);
   });
@@ -211,7 +226,7 @@ describe('AbortSignal', () => {
       await fs.rm(path.join(parent, 'sub'), { recursive: true });
       await fs.rm(path.join(parent, '.git/modules'), { recursive: true });
       const updated = (await openRepository(parent)).getSubmodule('sub');
-      await interrupt((options, signal) => updated.update(true, options, signal));
+      await interrupt((options, signal) => updated.update({ ...options, init: true }, signal));
       await expect(fs.readdir(path.join(parent, 'sub'))).resolves.toEqual(['.git']);
       await updated.update();
       await expect(fs.readdir(path.join(parent, 'sub'))).resolves.toEqual(files);
@@ -250,7 +265,7 @@ describe('AbortSignal', () => {
       const reason = new Error('no longer needed');
       const callbacks = { updateTips: () => controller.abort(reason) };
       const moved = clone.getSubmodule('sub');
-      await expect(moved.update(false, { fetch: { callbacks } }, controller.signal)).rejects.toBe(reason);
+      await expect(moved.update({ fetch: { callbacks } }, controller.signal)).rejects.toBe(reason);
       await expect(fs.readdir(path.join(root, 'clone/sub'))).resolves.toContain('first');
 
       await moved.update();
@@ -273,6 +288,47 @@ describe('AbortSignal', () => {
       expect(target.findReference('refs/heads/main')).not.toBeNull();
     });
 
+    it.each([
+      'transferProgress',
+      'packProgress',
+      'pushNegotiation',
+    ])('stops waiting for the promise of %s', async name => {
+      const url = pathToFileURL(await useFixture('commits')).href;
+      const parent = await makeTmpDir('abort');
+      const controller = new AbortController();
+      const reason = new Error('no longer needed');
+      const callbacks = {
+        [name]: () => {
+          setTimeout(() => controller.abort(reason), 20);
+          return new Promise<void>(() => {});
+        },
+      };
+      const call = async () => {
+        if (name === 'transferProgress') {
+          return cloneRepository(url, path.join(parent, 'clone'), { fetch: { callbacks } }, controller.signal);
+        }
+        await initRepository(parent, { bare: true });
+        const repo = await openRepository(await useFixture('commits'));
+        return repo.createRemote('origin', parent).push(['refs/heads/main'], { callbacks }, controller.signal);
+      };
+      await expect(call()).rejects.toBe(reason);
+    });
+
+    it('rejects with the reason when a callback awaits work with the same signal', async () => {
+      const url = pathToFileURL(await useFixture('commits')).href;
+      const controller = new AbortController();
+      const { signal } = controller;
+      const callbacks = {
+        transferProgress: () => {
+          const work = sleep(60_000, undefined, { signal });
+          controller.abort('changed my mind');
+          return work;
+        },
+      };
+      const clone = cloneRepository(url, await makeTmpDir('abort'), { fetch: { callbacks } }, signal);
+      await expect(clone).rejects.toBe('changed my mind');
+    });
+
     it('lets a push finish once all objects are sent', { skip: !hasGit }, async () => {
       const root = await makeTmpDir('abort');
       const target = await initRepository(path.join(root, 'repo.git'), { bare: true });
@@ -283,10 +339,13 @@ describe('AbortSignal', () => {
         `${server.url}/repo.git`
       );
       const controller = new AbortController();
+      let hasWaited = false;
       const callbacks = {
-        pushTransferProgress: (current: number, total: number) => {
+        pushTransferProgress: async (current: number, total: number) => {
           if (current === total) {
             controller.abort();
+            await sleep(300);
+            hasWaited = true;
           }
         },
       };
@@ -294,6 +353,7 @@ describe('AbortSignal', () => {
       const { references } = await remote.push(['refs/heads/main'], { callbacks }, controller.signal);
 
       expect(controller.signal.aborted).toBe(true);
+      expect(hasWaited).toBe(true);
       expect(references).toEqual([{ refname: 'refs/heads/main', status: null }]);
       expect(target.findReference('refs/heads/main')).not.toBeNull();
       await server.close();

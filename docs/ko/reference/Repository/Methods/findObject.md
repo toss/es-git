@@ -26,6 +26,16 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">null | GitObject</span>
     <br>
-    <p class="param-description">Git object. Returns  <code>null</code>  if the object does not exist.</p>
+    <p class="param-description">조회한 Git 개체예요. 개체가 존재하지 않으면 <code>null</code>을 반환해요.</p>
+  </li>
+</ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">그 밖의 이유로 실패하면 <code>getObject</code>와 같은 에러를 던져요. 예: 올바르지 않은 ID, 손상된 개체</p>
   </li>
 </ul>

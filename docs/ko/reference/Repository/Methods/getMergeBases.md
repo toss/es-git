@@ -31,6 +31,6 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">string[]</span>
     <br>
-    <p class="param-description">결과 OID를 저장할 배열</p>
+    <p class="param-description">병합 베이스의 OID 목록이에요. 커밋들에 공통 조상이 없으면 빈 배열이에요.</p>
   </li>
 </ul>

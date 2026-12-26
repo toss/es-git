@@ -8,6 +8,7 @@
  * operation.
  */
 export declare class AnnotatedCommit {
+  private constructor();
   /**
    * Gets the commit ID that the given Annotated Commit refers to.
    *
@@ -42,6 +43,7 @@ export declare class AnnotatedCommit {
 
 /** A wrapper around git2::Blame providing Node.js bindings */
 export declare class Blame {
+  private constructor();
   /**
    * Gets the number of hunks in the blame result
    *
@@ -157,7 +159,7 @@ export declare class Blame {
    * @signature
    * ```ts
    * class Blame {
-   *   buffer(buffer: Buffer): Blame;
+   *   buffer(buffer: Uint8Array): Blame;
    * }
    * ```
    *
@@ -167,10 +169,10 @@ export declare class Blame {
    * const bufferBlame = blame.buffer(buffer);
    * ```
    *
-   * @param {Buffer} buffer - Buffer containing file content to blame
+   * @param {Uint8Array} buffer - File content to blame
    * @returns A new Blame object for the buffer content
    */
-  buffer(buffer: Buffer): Blame
+  buffer(buffer: Uint8Array): Blame
   [Symbol.iterator](): BlameHunks
 }
 
@@ -183,6 +185,7 @@ export declare class Blame {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class BlameHunks {
+  private constructor();
  next(value?: void): IteratorResult<BlameHunk, void>
  [Symbol.iterator](): BlameHunks;
 }
@@ -198,6 +201,7 @@ export interface BlameHunks extends IteratorObject<BlameHunk, void, void> {}
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class BlameHunksByLine {
+  private constructor();
  next(value?: void): IteratorResult<BlameHunk, void>
  [Symbol.iterator](): BlameHunksByLine;
 }
@@ -209,6 +213,7 @@ export interface BlameHunksByLine extends IteratorObject<BlameHunk, void, void> 
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
  */
 export declare class Blob {
+  private constructor();
   /**
    * Get the id (SHA1) of a repository blob.
    *
@@ -280,6 +285,7 @@ export declare class Blob {
  * [1]: http://git-scm.com/book/en/Git-Branching-What-a-Branch-Is
  */
 export declare class Branch {
+  private constructor();
   /**
    * Get the OID pointed to by a reference which is this branch.
    *
@@ -363,7 +369,10 @@ export declare class Branch {
    * }
    * ```
    *
-   * @returns The reference supporting the remote tacking branch.
+   * @returns The reference supporting the remote tracking branch. Returns `null` if there is none:
+   * no upstream is configured, the upstream does not exist in this repository, the remote is
+   * configured as a URL, or this branch is itself a remote tracking branch.
+   * @throws Throws the same error as `getUpstream` for any other failure, such as an invalid upstream name.
    */
   findUpstream(): Branch | null
   /**
@@ -419,6 +428,7 @@ export declare class Branch {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class Branches {
+  private constructor();
  next(value?: void): IteratorResult<BranchesItem, void>
  [Symbol.iterator](): Branches;
 }
@@ -427,6 +437,7 @@ export interface Branches extends IteratorObject<BranchesItem, void, void> {}
 
 /** A class to represent a git commit. */
 export declare class Commit {
+  private constructor();
   /**
    * Get the id (SHA1) of a repository commit
    *
@@ -663,13 +674,14 @@ export declare class Commit {
  * the highest level; for `Repository.config()` that is usually the repository's own file.
  *
  * `get*` methods throw when the variable is missing or cannot be parsed. `find*` methods
- * return `null` in both cases.
+ * return `null` when it is missing, and throw when it cannot be parsed.
  *
  * Integers are JavaScript numbers, so `getI64`, `findI64` and `parseConfigI64` round
  * values beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1). Use `getString` to read such a
  * value exactly and `setString` to write it.
  */
 export declare class Config {
+  private constructor();
   /**
    * Delete a config variable from the config file with the highest level
    * (usually the local one).
@@ -736,7 +748,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of a boolean config variable.
+   * @returns The value of a boolean config variable. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getBool` for any other failure, such as a value that is not a boolean.
    */
   findBool(name: string): boolean | null
   /**
@@ -774,7 +787,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of an integer config variable.
+   * @returns The value of an integer config variable. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getI32` for any other failure, such as a value that is not a 32-bit integer.
    */
   findI32(name: string): number | null
   /**
@@ -814,7 +828,8 @@ export declare class Config {
    *
    * @param {string} name - The name of config entry.
    * @returns The value of an integer config variable. Rounded when beyond
-   * `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value.
+   * `Number.MAX_SAFE_INTEGER`; use `getString` for the exact value. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getI64` for any other failure, such as a value that is not an integer.
    */
   findI64(name: string): number | null
   /**
@@ -844,7 +859,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of a string config variable as a byte slice.
+   * @returns The value of a string config variable as a byte slice. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getBytes` for any other failure, such as an invalid name.
    */
   findBytes(name: string): Uint8Array | null
   /**
@@ -883,7 +899,8 @@ export declare class Config {
    * ```
    *
    * @param {string} name - The name of config entry.
-   * @returns The value of a string config variable.
+   * @returns The value of a string config variable. Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getString` for any other failure, such as a value that is not valid utf-8.
    */
   findString(name: string): string | null
   /**
@@ -939,6 +956,8 @@ export declare class Config {
    *
    * @param {string} name - The name of config entry.
    * @returns `ConfigEntry` object representing a certain entry owned by a `Config` instance.
+   * Returns `null` if the variable is not set.
+   * @throws Throws the same error as `getEntry` for any other failure, such as a value that is not valid utf-8.
    */
   findEntry(name: string): ConfigEntry | null
   /**
@@ -959,6 +978,9 @@ export declare class Config {
    * subsection is left unchanged.
    *
    * @returns An iterator over the `ConfigEntry` values of a config.
+   * @throws The iterator throws an `InvalidUtf8` error at an entry whose name or value is not valid UTF-8. To go on with
+   * the entries after it, loop over the same iterator again. `getBytes()` reads such a value.
+   *
    * @example
    *
    * ```ts
@@ -988,6 +1010,8 @@ export declare class Config {
    * The regular expression is applied case-sensitively on the value.
    *
    * @returns An iterator over the `ConfigEntry` values of a config.
+   * @throws The iterator throws an `InvalidUtf8` error at a value that is not valid UTF-8. To go on with the values after
+   * it, loop over the same iterator again.
    */
   multivar(name: string, regexp?: string | undefined | null): ConfigEntries
   /**
@@ -1086,6 +1110,7 @@ export declare class Config {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class ConfigEntries {
+  private constructor();
  next(value?: void): IteratorResult<ConfigEntry, void>
  [Symbol.iterator](): ConfigEntries;
 }
@@ -1101,6 +1126,7 @@ export interface ConfigEntries extends IteratorObject<ConfigEntry, void, void> {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class Deltas {
+  private constructor();
  next(value?: void): IteratorResult<DiffDelta, void>
  [Symbol.iterator](): Deltas;
 }
@@ -1112,6 +1138,7 @@ export interface Deltas extends IteratorObject<DiffDelta, void, void> {}
  * `Repository`.
  */
 export declare class Describe {
+  private constructor();
   /**
    * Prints this describe result, returning the result as a string.
    *
@@ -1138,6 +1165,7 @@ export declare class Describe {
  * or other `diff*` functions).
  */
 export declare class Diff {
+  private constructor();
   /**
    * Merge one diff into another.
    *
@@ -1262,6 +1290,7 @@ export declare class Diff {
 
 /** Description of changes to one entry. */
 export declare class DiffDelta {
+  private constructor();
   /**
    * Returns the flags on the delta.
    *
@@ -1356,6 +1385,7 @@ export declare class DiffDelta {
  * you are tracking type changes or ignored/untracked directories).
  */
 export declare class DiffFile {
+  private constructor();
   /**
    * Returns the Oid of this item.
    *
@@ -1462,6 +1492,7 @@ export declare class DiffFile {
 
 /** A class describing a hunk of a diff. */
 export declare class DiffStats {
+  private constructor();
   /**
    * Get the total number of files changed in a diff.
    *
@@ -1550,6 +1581,7 @@ export declare class GitError extends Error {
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
  */
 export declare class GitObject {
+  private constructor();
   /**
    * Describes a commit
    *
@@ -1663,6 +1695,7 @@ export declare class GitObject {
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
  */
 export declare class Index {
+  private constructor();
   /**
    * Get index on-disk version.
    *
@@ -1711,6 +1744,7 @@ export declare class Index {
    * @param {string} path - Path to lookup entry.
    * @param {IndexStage} [stage] - Git index stage states.
    * @returns Index entry for the path.
+   * @throws Throws an `InvalidTime` error if a time of the entry cannot be represented as a `Date`.
    */
   getByPath(path: string, stage?: IndexStage | undefined | null): IndexEntry | null
   /**
@@ -2010,6 +2044,8 @@ export declare class Index {
    * ```
    *
    * @returns An iterator over the entries in this index.
+   * @throws The iterator throws an `InvalidTime` error at an entry whose time cannot be represented as a `Date`. To go on
+   * with the entries after it, loop over the same iterator again.
    */
   entries(): IndexEntries
   [Symbol.iterator](): IndexEntries
@@ -2024,6 +2060,7 @@ export declare class Index {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class IndexEntries {
+  private constructor();
  next(value?: void): IteratorResult<IndexEntry, void>
  [Symbol.iterator](): IndexEntries;
 }
@@ -2032,6 +2069,7 @@ export interface IndexEntries extends IteratorObject<IndexEntry, void, void> {}
 
 /** A wrapper around git2::Mailmap providing Node.js bindings */
 export declare class Mailmap {
+  private constructor();
   /**
    * Add a new Mailmap entry.
    *
@@ -2086,6 +2124,7 @@ export declare class Mailmap {
  * [1]: http://alblue.bandlem.com/2011/11/git-tip-of-week-git-notes.html
  */
 export declare class Note {
+  private constructor();
   /**
    * Get the note object's id
    *
@@ -2154,6 +2193,7 @@ export declare class Note {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class Notes {
+  private constructor();
  next(value?: void): IteratorResult<NoteIterItem, void>
  [Symbol.iterator](): Notes;
 }
@@ -2166,6 +2206,7 @@ export interface Notes extends IteratorObject<NoteIterItem, void, void> {}
  * (e.g., `for (const op of rebase) { ... }` or calling `next()`).
  */
 export declare class Rebase {
+  private constructor();
   /**
    * Gets the count of rebase operations that are to be applied.
    *
@@ -2315,6 +2356,7 @@ export declare class Rebase {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class RebaseIter {
+  private constructor();
  next(value?: void): IteratorResult<RebaseOperation, void>
  [Symbol.iterator](): RebaseIter;
 }
@@ -2327,6 +2369,7 @@ export interface RebaseIter extends IteratorObject<RebaseOperation, void, void> 
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-References
  */
 export declare class Reference {
+  private constructor();
   /**
    * Delete an existing reference.
    *
@@ -2557,6 +2600,7 @@ export declare class Reference {
 
 /** A class to represent a git reflog. */
 export declare class Reflog {
+  private constructor();
   /**
    * Append a new entry to the reflog.
    *
@@ -2674,6 +2718,7 @@ export declare class Reflog {
 
 /** A class to represent a git reflog entry. */
 export declare class ReflogEntry {
+  private constructor();
   /**
    * Get the committer of this reflog entry.
    *
@@ -2746,6 +2791,7 @@ export declare class ReflogEntry {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class ReflogIter {
+  private constructor();
  next(value?: void): IteratorResult<ReflogEntry, void>
  [Symbol.iterator](): ReflogIter;
 }
@@ -2758,6 +2804,7 @@ export interface ReflogIter extends IteratorObject<ReflogEntry, void, void> {}
  * [1]: https://git-scm.com/book/en/Git-Basics-Working-with-Remotes
  */
 export declare class Remote {
+  private constructor();
   /**
    * Get the remote's name.
    *
@@ -2853,7 +2900,7 @@ export declare class Remote {
    *     refspecs: string[],
    *     options?: FetchRemoteOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
-   *   ): Promise<void>;
+   *   ): Promise<FetchResult>;
    * }
    * ```
    *
@@ -2861,10 +2908,15 @@ export declare class Remote {
    * @param {FetchRemoteOptions} [options] - Options for fetch remote.
    * @param {AbortSignal} [signal] Abort signal.
    *
+   * @returns The local references the fetch created, moved or deleted, including tags. `references` is empty if
+   * nothing changed, or if the fetch only wrote `FETCH_HEAD`. References whose name is not valid UTF-8 are left out.
+   *
    * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
    * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
    * `username` for `Username`),
-   * even if the remote does not require authentication. Throws an error if the fetch fails.
+   * even if the remote does not require authentication. Throws an error if the fetch fails. With an
+   * `updateTips` callback, that includes a change of a reference whose name is not valid UTF-8. References updated before
+   * the error stay updated.
    *
    * @example
    * ```ts
@@ -2878,6 +2930,14 @@ export declare class Remote {
    *
    * // Providing an empty array fetches data using the default Refspec configured for the remote
    * await remote.fetch([]);
+   * ```
+   *
+   * Find out what the fetch changed.
+   *
+   * ```ts
+   * const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+   * const created = references.filter(({ oldId }) => oldId == null);
+   * const deleted = references.filter(({ newId }) => newId == null);
    * ```
    *
    * Pick a credential when the remote asks for one.
@@ -2896,7 +2956,7 @@ export declare class Remote {
    * });
    * ```
    */
-  fetch(refspecs: Array<string>, options?: FetchRemoteOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  fetch(refspecs: Array<string>, options?: FetchRemoteOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<FetchResult>
   /**
    * Perform a push.
    *
@@ -3003,8 +3063,8 @@ export declare class Remote {
    * @param {AbortSignal} [signal] Abort signal.
    * @returns Default branch name.
    *
-   * @throws Throws an `InvalidArg` error if an `AbortSignal` is passed as `options`, or if `options.credential` is
-   * missing a field required by its `type`. Throws an error if the connection fails.
+   * @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`.
+   * Throws an error if the connection fails.
    *
    * @example
    * ```ts
@@ -3030,6 +3090,7 @@ export declare class Remote {
  * This class corresponds to a git repository in libgit2.
  */
 export declare class Repository {
+  private constructor();
   /**
    * Creates an Annotated Commit from the given commit.
    *
@@ -3132,7 +3193,7 @@ export declare class Repository {
    *     path: string,
    *     name: string,
    *     options?: AttrOptions | null | undefined
-   *   ): boolean | string | Buffer | null;
+   *   ): boolean | string | Uint8Array | null;
    * ```
    *
    * @param {string} path - The path to check for attributes. Relative paths are interpreted relative to the repo root.
@@ -3141,7 +3202,7 @@ export declare class Repository {
    *
    * @returns Output of the value of the attribute.
    */
-  getAttr(path: string, name: string, options?: AttrOptions | undefined | null): boolean | string | Buffer | null
+  getAttr(path: string, name: string, options?: AttrOptions | undefined | null): boolean | string | Uint8Array | null
   /**
    * Creates a blame object for the file at the given path
    *
@@ -3207,7 +3268,8 @@ export declare class Repository {
    *
    * @param {string} name - A branch name.
    * @param {BranchType} branchType - Branch type to lookup.
-   * @returns A found branch.
+   * @returns A found branch. Returns `null` if the branch does not exist.
+   * @throws Throws the same error as `getBranch` for any other failure, such as an invalid name.
    */
   findBranch(name: string, branchType: BranchType): Branch | null
   /**
@@ -3240,6 +3302,9 @@ export declare class Repository {
    *
    * @param {BranchesFilter} [filter] - Filter for the branches iterator.
    * @returns An iterator which loops over the requested branches.
+   * @throws The iterator throws an `InvalidUtf8` error at a branch whose name is not valid UTF-8. To go on with the
+   * branches after it, loop over the same iterator again.
+   *
    * @example
    * ```ts
    * import { openRepository } from 'es-git';
@@ -3371,19 +3436,17 @@ export declare class Repository {
    *   cherrypickCommit(
    *     cherrypickCommit: Commit,
    *     ourCommit: Commit,
-   *     mainline: number,
-   *     mergeOptions?: MergeOptions | undefined | null,
+   *     options?: CherrypickCommitOptions | undefined | null,
    *   ): Index;
    * }
    * ```
    *
    * @param {Commit} cherrypickCommit - The commit to cherrypick.
    * @param {Commit} ourCommit - The commit to cherrypick against (usually HEAD).
-   * @param {number} mainline - The parent of the cherrypick commit, if it is a merge (1-based).
-   * @param {MergeOptions} [mergeOptions] - Options for merge conflict resolution.
+   * @param {CherrypickCommitOptions} [options] - Options for the cherrypick.
    * @returns The index result.
-   * @throws {Error} If the cherrypick commit is a merge and mainline is 0.
-   * @throws {Error} If there are conflicts and failOnConflict is true (default).
+   * @throws {Error} If the cherrypick commit is a merge and `mainline` is not set.
+   * @throws {Error} If there are conflicts and `mergeOptions.failOnConflict` is `true`. Otherwise the returned index has the conflicts.
    *
    * @example
    * ```ts
@@ -3396,15 +3459,16 @@ export declare class Repository {
    *
    * // Returns the Index resulting from the cherrypick in memory,
    * // without affecting HEAD or the working tree.
-   * // The mainline parameter indicates which parent to use as the baseline,
-   * // For merge commits, mainline specifies which parent to use as baseline (1 or 2).
-   * // For normal (non-merge) commits, use mainline 0.
-   * const idx = repo.cherrypickCommit(cherry, target, 0);
+   * const idx = repo.cherrypickCommit(cherry, target);
+   *
+   * // For a merge commit, `mainline` says which parent to use as the baseline (1 or 2).
+   * const merge = repo.getCommit("merge-commit");
+   * const mergeIdx = repo.cherrypickCommit(merge, target, { mainline: 1 });
    *
    * // You can check for conflicts with idx.hasConflicts()
    * ```
    */
-  cherrypickCommit(cherrypickCommit: Commit, ourCommit: Commit, mainline: number, mergeOptions?: MergeOptions | undefined | null): Index
+  cherrypickCommit(cherrypickCommit: Commit, ourCommit: Commit, options?: CherrypickCommitOptions | undefined | null): Index
   /**
    * Lookup a reference to one of the commits in a repository.
    *
@@ -3420,6 +3484,7 @@ export declare class Repository {
    * ```
    * @param {string} oid - Commit ID(SHA1) to lookup.
    * @returns Commit instance found by oid. Returns `null` if the commit does not exist.
+   * @throws Throws the same error as `getCommit` for any other failure, such as an invalid ID or a corrupt object.
    */
   findCommit(oid: string): Commit | null
   /**
@@ -3861,6 +3926,7 @@ export declare class Repository {
    * @param {string} one - One of the commits OID.
    * @param {string} two - The other commit OID.
    * @returns The OID of a merge base between 'one' and 'two'.
+   * @throws Throws a `NotFound` error if the commits have no common ancestor.
    */
   getMergeBase(one: string, two: string): string
   /**
@@ -3907,7 +3973,8 @@ export declare class Repository {
    * ```
    *
    * @param {string[]} oids - Oids of the commits.
-   * @returns The OID of a merge base considering all the commits.
+   * @returns The OID of a merge base between the first commit and a hypothetical merge of the others.
+   * @throws Throws a `NotFound` error if the first commit has no common ancestor with any of the others.
    */
   getMergeBaseMany(oids: Array<string>): string
   /**
@@ -3923,6 +3990,7 @@ export declare class Repository {
    *
    * @param {string[]} oids - Oids of the commits.
    * @returns The OID of a merge base considering all the commits.
+   * @throws Throws a `NotFound` error if the commits have no ancestor common to all of them.
    */
   getMergeBaseOctopus(oids: Array<string>): string
   /**
@@ -3938,11 +4006,14 @@ export declare class Repository {
    *
    * @param {string} one - One of the commits OID.
    * @param {string} two - The other commit OID.
-   * @returns Array in which to store the resulting OIDs.
+   * @returns OIDs of the merge bases. Empty if the commits have no common ancestor.
    */
   getMergeBases(one: string, two: string): Array<string>
   /**
    * Find all merge bases given a list of commits
+   *
+   * Given three or more commits, this compares the first one with a hypothetical merge of all the
+   * others, as `getMergeBaseMany` does. A merge base is then not always an ancestor of every commit.
    *
    * @category Repository/Methods
    * @signature
@@ -3953,7 +4024,7 @@ export declare class Repository {
    * ```
    *
    * @param {string[]} oids - Oids of the commits.
-   * @returns Array in which to store the resulting OIDs.
+   * @returns OIDs of the merge bases. Empty if the first commit has no common ancestor with any of the others.
    */
   getMergeBasesMany(oids: Array<string>): Array<string>
   /**
@@ -4124,17 +4195,18 @@ export declare class Repository {
    * ```
    *
    * @param {string} [notesRef] - The canonical name of the reference to use.
-   * @returns Iterator of all notes. The iterator returned yields pairs of `[string, string]`
-   * where first element is the id of the note and the second id is the id the note is annotating.
+   * @returns Iterator of all notes. Each item has the `noteId` of the note and the `annotatedId` of the object that the
+   * note is on. `getNote()` takes the `annotatedId`.
+   * @throws The iterator throws an error and ends if a part of the notes tree cannot be read.
    *
    * @example
    * ```ts
    * import { openRepository } from 'es-git';
    *
    * const repo = await openRepository('.');
-   * for (const { noteId, annotatedId } of repo.notes()) {
-   *   const note = repo.getNote(noteId);
-   *   const commit = repo.getCommit(annotatedId);
+   * for (const { annotatedId } of repo.notes()) {
+   *   const note = repo.getNote(annotatedId);
+   *   console.log(annotatedId, note.message());
    * }
    * ```
    */
@@ -4180,6 +4252,8 @@ export declare class Repository {
    * @param {string} id - OID of the git object to read the note from.
    * @param {FindNoteOptions} [options] - Options for finding note.
    * @returns Instance of the note. If does not exists, returns `null`.
+   * @throws Throws the same error as `getNote` for any other failure, such as an invalid ID or `notesRef`,
+   * or an object of the note that is missing.
    */
   findNote(id: string, options?: FindNoteOptions | undefined | null): Note | null
   /**
@@ -4215,6 +4289,7 @@ export declare class Repository {
    *
    * @param {string} oid - Git object ID(SHA1) to lookup.
    * @returns Git object. Returns `null` if the object does not exist.
+   * @throws Throws the same error as `getObject` for any other failure, such as an invalid ID or a corrupt object.
    */
   findObject(oid: string): GitObject | null
   /**
@@ -4397,6 +4472,7 @@ export declare class Repository {
    *
    * @param {string} name - Reference name to lookup.
    * @returns Returns `null` if the reference does not exist.
+   * @throws Throws the same error as `getReference` for any other failure, such as an invalid name.
    *
    * @example
    *
@@ -4536,6 +4612,7 @@ export declare class Repository {
    * ```
    *
    * @returns Returns `null` if remote does not exist.
+   * @throws Throws the same error as `getRemote` for any other failure, such as an invalid name or refspec.
    */
   findRemote(name: string): Remote | null
   /**
@@ -4913,17 +4990,16 @@ export declare class Repository {
    *   revertCommit(
    *     revertCommit: Commit,
    *     ourCommit: Commit,
-   *     mainline: number,
-   *     mergeOptions?: MergeOptions | undefined | null,
+   *     options?: RevertCommitOptions | undefined | null,
    *   ): Index;
    * }
    * ```
    *
    * @param {Commit} revertCommit - The commit to revert.
    * @param {Commit} ourCommit - The commit to revert against (usually HEAD).
-   * @param {number} mainline - The parent of the revert commit, if it is a merge (1-based).
-   * @param {MergeOptions} [mergeOptions] - Options for merge conflict resolution.
+   * @param {RevertCommitOptions} [options] - Options for the revert.
    * @returns The index result.
+   * @throws {Error} If the revert commit is a merge and `mainline` is not set.
    *
    * @example
    * ```ts
@@ -4935,11 +5011,11 @@ export declare class Repository {
    * const target = repo.getCommit(head);
    *
    * // Compute a revert index and apply to working tree
-   * const idx = repo.revertCommit(target, our, 0);
+   * const idx = repo.revertCommit(target, our);
    * repo.checkoutIndex(idx);
    * ```
    */
-  revertCommit(revertCommit: Commit, ourCommit: Commit, mainline: number, mergeOptions?: MergeOptions | undefined | null): Index
+  revertCommit(revertCommit: Commit, ourCommit: Commit, options?: RevertCommitOptions | undefined | null): Index
   /**
    * Execute a rev-parse operation against the `spec` listed.
    *
@@ -5382,12 +5458,12 @@ export declare class Repository {
    *
    * This tries to get status for the filename that you give. If no files
    * match that name (in either the HEAD, index, or working directory), this
-   * returns NotFound.
+   * returns `null`.
    *
    * If the name matches multiple files (for example, if the path names a
    * directory or if running on a case- insensitive filesystem and yet the
-   * HEAD has two entries that both match the path), then this returns
-   * Ambiguous because it cannot give correct results.
+   * HEAD has two entries that both match the path), then this throws an
+   * `Ambiguous` error because it cannot give correct results.
    *
    * This does not do any sort of rename detection. Renames require a set of
    * targets and because of the path filtering, there is not enough
@@ -5409,6 +5485,8 @@ export declare class Repository {
    *
    * @param {string} path - A single file path.
    * @returns The `Status` of this single file. If the status file does not exists, returns `null`.
+   * @throws Throws the same error as `getStatusFile` for any other failure, such as a path that names
+   * a directory with files in it.
    */
   findStatusFile(path: string): Status | null
   /**
@@ -5530,7 +5608,9 @@ export declare class Repository {
    * ```
    *
    * @param {string} name - The name of or path to the submodule; trailing slashes okay.
-   * @returns The submodule. Returns `null` if the submodule is not found.
+   * @returns The submodule. Returns `null` if the submodule is not found, also when there is
+   * a repository at the path that is not a submodule.
+   * @throws Throws the same error as `getSubmodule` for any other failure, such as a `.gitmodules` that cannot be parsed.
    */
   findSubmodule(name: string): Submodule | null
   /**
@@ -5647,6 +5727,7 @@ export declare class Repository {
    *
    * @param {string} oid - Prefix hash.
    * @returns Returns `null` if tag does not exist.
+   * @throws Throws the same error as `getTag` for any other failure, such as an invalid ID or a corrupt object.
    */
   findTag(oid: string): Tag | null
   /**
@@ -5870,6 +5951,7 @@ export declare class Repository {
    *
    * @param {string} oid - ID(SHA1) to lookup.
    * @returns If it does not exist, returns `null`.
+   * @throws Throws the same error as `getTree` for any other failure, such as an invalid ID or a corrupt object.
    */
   findTree(oid: string): Tree | null
   /**
@@ -5892,21 +5974,21 @@ export declare class Repository {
    */
   worktree(name: string, path: string, options?: WorktreeAddOptions | undefined | null): Worktree
   /**
-   * List all worktrees in the repository.
+   * List the names of all worktrees in the repository.
    *
    * @category Repository/Methods
    *
    * @signature
    * ```ts
    * class Repository {
-   *   worktrees(): string[];
+   *   worktreeNames(): string[];
    * }
    * ```
    *
    * @returns Array of worktree names.
    * @throws Throws error if listing worktrees fails (e.g., filesystem errors or repository corruption).
    */
-  worktrees(): Array<string>
+  worktreeNames(): Array<string>
   /**
    * Tests whether this repository is a worktree.
    *
@@ -5946,6 +6028,7 @@ export declare class Repository {
  * more leaves and excluding one or more roots.
  */
 export declare class Revwalk {
+  private constructor();
   next(): string | null
   /**
    * Returns an iterator over the commit IDs of this revwalk.
@@ -6190,6 +6273,7 @@ export declare class Revwalk {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class RevwalkIter {
+  private constructor();
  next(value?: void): IteratorResult<string, void>
  [Symbol.iterator](): RevwalkIter;
 }
@@ -6204,6 +6288,7 @@ export interface RevwalkIter extends IteratorObject<string, void, void> {}
  * and an optional message describing the changes.
  */
 export declare class StashEntry {
+  private constructor();
   /**
    * Get the index of this stash entry.
    *
@@ -6308,6 +6393,7 @@ export declare class StashEntry {
  * ```
  */
 export declare class StashList {
+  private constructor();
   /**
    * Gets a stash entry from this list at the specified index.
    *
@@ -6418,6 +6504,7 @@ export declare class StashList {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class StashListIter {
+  private constructor();
  next(value?: void): IteratorResult<StashEntry, void>
  [Symbol.iterator](): StashListIter;
 }
@@ -6426,6 +6513,7 @@ export interface StashListIter extends IteratorObject<StashEntry, void, void> {}
 
 /** A structure representing an entry in the `Statuses` structure. */
 export declare class StatusEntry {
+  private constructor();
   /**
    * Access this entry's path name as a string.
    *
@@ -6497,6 +6585,7 @@ export declare class StatusEntry {
  * deleted, matching git.
  */
 export declare class Statuses {
+  private constructor();
   /**
    * Gets a status entry from this list at the specified index.
    *
@@ -6552,6 +6641,7 @@ export declare class Statuses {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class StatusesIter {
+  private constructor();
  next(value?: void): IteratorResult<StatusEntry, void>
  [Symbol.iterator](): StatusesIter;
 }
@@ -6559,6 +6649,7 @@ export declare class StatusesIter {
 export interface StatusesIter extends IteratorObject<StatusEntry, void, void> {}
 
 export declare class Submodule {
+  private constructor();
   /**
    * Get the name for the submodule.
    *
@@ -6694,25 +6785,24 @@ export declare class Submodule {
    * to alter the in-memory git_submodule object and control what is written
    * to the config, overriding what is in .gitmodules.
    *
-   * By default, existing entries will not be overwritten, but passing `true`
-   * for `overwrite` forces them to be updated.
+   * By default, existing entries will not be overwritten, but the `overwrite`
+   * option forces them to be updated.
    *
    * @category Submodule/Methods
    * @signature
    * ```ts
    * class Submodule {
    *   init(
-   *     overwrite?: boolean | null | undefined,
+   *     options?: SubmoduleInitOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
    *   ): Promise<void>;
    * }
    * ```
    *
-   * @param {boolean} [overwrite] - By default, existing entries will not be overwritten, but
-   * setting this to true forces them to be updated.
+   * @param {SubmoduleInitOptions} [options] - Options for the initialization.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    */
-  init(overwrite?: boolean | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  init(options?: SubmoduleInitOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
    * Set up the subrepository for a submodule in preparation for clone.
    *
@@ -6724,19 +6814,18 @@ export declare class Submodule {
    * ```ts
    * class Submodule {
    *   repoInit(
-   *     useGitlink?: boolean | null | undefined,
+   *     options?: SubmoduleRepoInitOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
    *   ): Promise<Repository>;
    * }
    * ```
    *
-   * @param {boolean} [useGitlink] - Should the workdir contain a gitlink to the repo in
-   * `.git/modules` vs. repo directly in workdir.
+   * @param {SubmoduleRepoInitOptions} [options] - Options for the repository.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    *
    * @returns The repository.
    */
-  repoInit(useGitlink?: boolean | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
+  repoInit(options?: SubmoduleRepoInitOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
   /**
    * Open the repository for a submodule.
    *
@@ -6747,14 +6836,15 @@ export declare class Submodule {
    * @signature
    * ```ts
    * class Submodule {
-   *   open(signal?: AbortSignal | null | undefined): Promise<Repository>;
+   *   open(options?: null | undefined, signal?: AbortSignal | null | undefined): Promise<Repository>;
    * }
    * ```
    *
+   * @param {null} [options] - Reserved for options. There are none yet, so pass `null` before a signal.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    * @returns The repository.
    */
-  open(signal?: AbortSignal | undefined | null): Promise<Repository>
+  open(options?: undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
   /**
    * Reread submodule info from config, index, and `HEAD`.
    *
@@ -6766,17 +6856,16 @@ export declare class Submodule {
    * ```ts
    * class Submodule {
    *   reload(
-   *     force?: boolean | null | undefined,
+   *     options?: SubmoduleReloadOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
    *   ): Promise<void>;
    * }
    * ```
    *
-   * @param {boolean} [force] - If this is `true`, then data will be reloaded even if it
-   * doesn't seem out of date.
+   * @param {SubmoduleReloadOptions} [options] - Options for the reload.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    */
-  reload(force?: boolean | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  reload(options?: SubmoduleReloadOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
    * Copy submodule remote info into submodule repo.
    *
@@ -6789,13 +6878,14 @@ export declare class Submodule {
    * @signature
    * ```ts
    * class Submodule {
-   *   sync(signal?: AbortSignal | null | undefined): Promise<void>;
+   *   sync(options?: null | undefined, signal?: AbortSignal | null | undefined): Promise<void>;
    * }
    * ```
    *
+   * @param {null} [options] - Reserved for options. There are none yet, so pass `null` before a signal.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    */
-  sync(signal?: AbortSignal | undefined | null): Promise<void>
+  sync(options?: undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
    * Add current submodule HEAD commit to index of superproject.
    *
@@ -6841,15 +6931,12 @@ export declare class Submodule {
    * ```ts
    * class Submodule {
    *   update(
-   *     init?: boolean | null | undefined,
    *     options?: SubmoduleUpdateOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
    *   ): Promise<void>;
    * }
    * ```
    *
-   * @param {boolean} [init] - Indicates if the submodule should be initialized first if it has
-   * not been initialized yet.
    * @param {SubmoduleUpdateOptions} [options] - Configuration options for the update.
    * @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
    *
@@ -6862,7 +6949,7 @@ export declare class Submodule {
    * The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
    * differs from the one to check out. `options.checkout.force` overwrites such files.
    */
-  update(init?: boolean | undefined | null, options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  update(options?: SubmoduleUpdateOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
   /**
    * Perform the clone step for a newly created submodule.
    *
@@ -6899,6 +6986,7 @@ export declare class Submodule {
  * [1]: https://git-scm.com/book/en/Git-Basics-Tagging
  */
 export declare class Tag {
+  private constructor();
   /**
    * Get the id (SHA1) of a repository tag.
    *
@@ -7023,6 +7111,7 @@ export declare class Tag {
  * [1]: https://git-scm.com/book/en/Git-Internals-Git-Objects
  */
 export declare class Tree {
+  private constructor();
   /**
    * Get the id (SHA1) of a repository object.
    *
@@ -7185,6 +7274,7 @@ export declare class Tree {
  * from a tree.
  */
 export declare class TreeEntry {
+  private constructor();
   /**
    * Get the id of the object pointed by the entry.
    *
@@ -7268,6 +7358,7 @@ export declare class TreeEntry {
  * @see https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#iterator-helper-methods
  */
 export declare class TreeIter {
+  private constructor();
  next(value?: void): IteratorResult<TreeEntry, void>
  [Symbol.iterator](): TreeIter;
 }
@@ -7276,6 +7367,7 @@ export interface TreeIter extends IteratorObject<TreeEntry, void, void> {}
 
 /** A class to represent a git worktree. */
 export declare class Worktree {
+  private constructor();
   /**
    * Get the name of this worktree.
    *
@@ -7742,13 +7834,26 @@ export interface CheckoutOptions {
   theirLabel?: string
 }
 
+/** Options for `Repository.cherrypickCommit()`. */
+export interface CherrypickCommitOptions {
+  /**
+   * Parent number for merge commits (1-based).
+   *
+   * The changes to apply are the ones the merge made relative to this parent. For a
+   * branch merged into main, `1` is main, so `1` applies the changes of the branch.
+   */
+  mainline?: number
+  /** Options for merge conflict resolution. */
+  mergeOptions?: MergeOptions
+}
+
 /** Options for cherrypick behavior. */
 export interface CherrypickOptions {
   /**
    * Parent number for merge commits (1-based).
    *
-   * When cherrypicking a merge commit, the mainline parent is the one you want to
-   * cherrypick from. The mainline is the branch from which the merge was made.
+   * The changes to apply are the ones the merge made relative to this parent. For a
+   * branch merged into main, `1` is main, so `1` applies the changes of the branch.
    */
   mainline?: number
   /** Options for merge resolution when cherrypicking a merge commit. */
@@ -8579,15 +8684,31 @@ export type Direction =  'Fetch'|
  * @category Repository
  * @signature
  * ```ts
- * function discoverRepository(path: string, signal?: AbortSignal | null | undefined): Promise<Repository>;
+ * function discoverRepository(
+ *   path: string,
+ *   options?: DiscoverRepositoryOptions | null | undefined,
+ *   signal?: AbortSignal | null | undefined,
+ * ): Promise<Repository>;
  * ```
  *
  * @param {string} path - Directory path to discover repository.
+ * @param {DiscoverRepositoryOptions} [options] - Options that limit the search.
  * @param {AbortSignal} [signal] - Abort signal.
  *
  * @returns Git repository.
  */
-export declare function discoverRepository(path: string, signal?: AbortSignal | undefined | null): Promise<Repository>
+export declare function discoverRepository(path: string, options?: DiscoverRepositoryOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<Repository>
+
+/** Options for `discoverRepository()`. */
+export interface DiscoverRepositoryOptions {
+  /** Absolute paths that the search through parent directories will stop before entering. Relative paths are ignored. */
+  ceilingDirs?: Array<string>
+  /**
+   * Whether the search through parent directories continues across filesystem boundaries (detected when the stat st_dev
+   * field changes). Unlike for `openRepository()`, the default is `true`.
+   */
+  crossFs?: boolean
+}
 
 export interface ExtractedSignature {
   /** GPG signature of the commit, or null if the commit is not signed. */
@@ -8611,6 +8732,11 @@ export interface FetchOptions {
    * threadpool work (such as `fs.promises`) when the pool may be exhausted by waiting operations.
    */
   credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
+  /**
+   * Functions called while the operation runs. It waits for a promise they return. If one throws or
+   * rejects, the operation stops and rejects with the same error, except for `certificateCheck`, whose
+   * error becomes the message of a `GitError`.
+   */
   callbacks?: RemoteCallbacks
   /** Set the proxy options to use for the fetch operation. */
   proxy?: ProxyOptions
@@ -8668,10 +8794,29 @@ export type FetchPrune =  'Unspecified'|
 'On'|
 'Off';
 
+/** How a fetch changed one local reference. */
+export interface FetchReferenceResult {
+  /** Name of the local reference, such as `refs/remotes/origin/main` or `refs/tags/v1.0.0`. */
+  refname: string
+  /** Id the reference pointed to before the fetch, or `null` if the fetch created it. */
+  oldId: string | null
+  /** Id the reference points to after the fetch, or `null` if the fetch deleted it (see `FetchOptions.prune`). */
+  newId: string | null
+}
+
 export interface FetchRemoteOptions {
   /** Options which can be specified to various fetch operations. */
   fetch?: FetchOptions
   reflogMsg?: string
+}
+
+/** Result of `Remote.fetch()`. */
+export interface FetchResult {
+  /**
+   * One entry for each local reference the fetch created, moved or deleted. Empty if it changed none. References whose
+   * name is not valid UTF-8 are left out.
+   */
+  references: Array<FetchReferenceResult>
 }
 
 export type FileFavor = /**
@@ -8727,7 +8872,7 @@ export type FileMode =  'Unreadable'|
  * function findGlobalConfigPath(): string | null;
  * ```
  *
- * @returns The path to the global configuration file.
+ * @returns The path to the global configuration file. Returns `null` if the file does not exist.
  */
 export declare function findGlobalConfigPath(): string | null
 
@@ -8746,7 +8891,7 @@ export interface FindNoteOptions {
  * function findSystemConfigPath(): string | null;
  * ```
  *
- * @returns The path to the system configuration file.
+ * @returns The path to the system configuration file. Returns `null` if the file does not exist.
  */
 export declare function findSystemConfigPath(): string | null
 
@@ -8762,7 +8907,7 @@ export declare function findSystemConfigPath(): string | null
  * function findXdgConfigPath(): string | null;
  * ```
  *
- * @returns The path to the XDG compatible configuration file.
+ * @returns The path to the XDG compatible configuration file. Returns `null` if the file does not exist.
  */
 export declare function findXdgConfigPath(): string | null
 
@@ -8931,14 +9076,14 @@ export declare function hashFileOid(objType: ObjectType, path: string): string
  * @category Oid
  * @signature
  * ```ts
- * function hashObjectOid(objType: ObjectType, bytes: Buffer): string;
+ * function hashObjectOid(objType: ObjectType, bytes: Uint8Array): string;
  * ```
  *
  * @param {ObjectType} objType - Git object type.
- * @param {Buffer} bytes - Data to hashed.
+ * @param {Uint8Array} bytes - Data to hash.
  * @returns Hashed string.
  */
-export declare function hashObjectOid(objType: ObjectType, bytes: Buffer): string
+export declare function hashObjectOid(objType: ObjectType, bytes: Uint8Array): string
 
 export interface IndexAddAllOptions {
   /**
@@ -9032,7 +9177,7 @@ export interface IndexEntry {
    * [these git docs](https://github.com/git/git/blob/a08a83db2bf27f015bec9a435f6d73e223c21c5e/Documentation/technical/index-format.txt#L107-L124).
    * Note that libgit2 will take care of handling the prefix compression mentioned there.
    */
-  pathBytes: Buffer
+  pathBytes: Uint8Array
 }
 
 export interface IndexOnMatchCallbackArgs {
@@ -9626,8 +9771,8 @@ export declare function openRepositoryFromWorktree(worktree: Worktree): Reposito
  */
 export declare function openWorktreeFromRepository(repo: Repository): Worktree
 
-export type PackBuilderStage =  'adding_objects'|
-'deltafication';
+export type PackBuilderStage =  'AddingObjects'|
+'Deltafication';
 
 /**
  * Parse a string as a bool.
@@ -9743,11 +9888,11 @@ export interface PullOptions {
   /** Options for the fetch (credentials, proxy, depth, callbacks, ...). */
   fetch?: FetchOptions
   /**
-   * Signature used for the merge commit or as the committer of rebased commits.
+   * Author and committer of the merge commit, or committer of the rebased commits.
    *
    * Defaults to the repository's default signature (`user.name` / `user.email`).
    */
-  signature?: SignaturePayload
+  committer?: SignaturePayload
   /**
    * Options for the merge, or for each step of the rebase.
    *
@@ -9812,6 +9957,11 @@ export interface PushOptions {
    * threadpool work (such as `fs.promises`) when the pool may be exhausted by waiting operations.
    */
   credential?: Credential | ((args: CredentialCallbackArgs) => Credential | null | undefined | Promise<Credential | null | undefined>)
+  /**
+   * Functions called while the operation runs. It waits for a promise they return. If one throws or
+   * rejects, the operation stops and rejects with the same error, except for `certificateCheck`, whose
+   * error becomes the message of a `GitError`.
+   */
   callbacks?: RemoteCallbacks
   /** Set the proxy options to use for the push operation. */
   proxy?: ProxyOptions
@@ -10027,27 +10177,43 @@ export interface Refspec {
  * Callbacks invoked during a fetch, push or clone. Each runs before the
  * operation's promise settles.
  *
- * If a callback throws, no further callback is called, the operation stops
- * and its promise rejects with the thrown error. A thrown value that is not an
+ * If a callback returns a promise, the operation waits for it. Other returned
+ * values are ignored, except from `certificateCheck`. They are reserved, so
+ * return nothing.
+ *
+ * If a callback other than `certificateCheck` throws or rejects, no further callback is called,
+ * the operation stops and its promise rejects with the same error. A value that is not an
  * `Error` is wrapped in one, with the value as its `cause`. libgit2 cannot be stopped
- * from `pushTransferProgress` or `packProgress`, so after a throw there the
+ * from `pushTransferProgress` or `packProgress`, so after an error there the
  * push may still complete before the promise rejects.
+ *
+ * Do not wait in a callback for the promise of its own operation: each then waits for the other.
+ * Other calls on the same `Remote` are fine. A waiting callback occupies a
+ * libuv threadpool thread, so do not make it wait for other threadpool work (such as
+ * `fs.promises`) when the pool may be exhausted by waiting operations.
+ *
+ * Aborting the signal ends the wait, and a promise that rejects after the abort does not replace the
+ * signal's `reason`. An error thrown without a promise still does. An abort does not apply where the
+ * operation can no longer be stopped: in
+ * `updateTips`, `pushUpdateReference`, and, during a push, `sidebandProgress` and every
+ * `pushTransferProgress` whose `current` equals `total`. A promise that never settles there can keep
+ * the operation waiting.
  */
 export interface RemoteCallbacks {
   /** Called with transfer progress during fetch. */
-  transferProgress?: (data: RemoteTransferProgress) => void
+  transferProgress?: (data: RemoteTransferProgress) => void | Promise<void>
   /**
    * Textual progress from the remote.
    *
    * Text sent over the progress side-band will be passed to this function
    * (this is the 'counting objects' output).
    */
-  sidebandProgress?: (data: Uint8Array) => void
+  sidebandProgress?: (data: Uint8Array) => void | Promise<void>
   /**
    * Each time a reference is updated locally, the callback will be called
    * with information about it.
    */
-  updateTips?: (refname: string, oldId: string, newId: string) => void
+  updateTips?: (refname: string, oldId: string, newId: string) => void | Promise<void>
   /**
    * Decide whether to trust the certificate (HTTPS) or host key (SSH) the remote presents.
    *
@@ -10071,23 +10237,23 @@ export interface RemoteCallbacks {
    * second is a status message sent by the server. If the status is not `null`
    * then the push was rejected.
    */
-  pushUpdateReference?: (refname: string, status: string | null) => void
+  pushUpdateReference?: (refname: string, status: string | null) => void | Promise<void>
   /** The callback through which progress of push transfer is monitored */
-  pushTransferProgress?: (current: number, total: number, bytes: number) => void
+  pushTransferProgress?: (current: number, total: number, bytes: number) => void | Promise<void>
   /**
    * Function to call with progress information during pack building.
    *
    * Be aware that this is called inline with pack building operations,
    * so performance may be affected.
    */
-  packProgress?: (stage: PackBuilderStage, current: number, total: number) => void
+  packProgress?: (stage: PackBuilderStage, current: number, total: number) => void | Promise<void>
   /**
-   * The callback is called once between the negotiation step and the upload.
+   * Called once after connecting, before any reference or object is sent. Throw or reject to prevent the push.
    *
    * The argument to the callback is a slice containing the updates which
    * will be sent as commands to the destination.
    */
-  pushNegotiation?: (update: PushUpdate[]) => void
+  pushNegotiation?: (update: PushUpdate[]) => void | Promise<void>
 }
 
 /**
@@ -10259,8 +10425,8 @@ export interface RepositoryOpenOptions {
    */
   noSearch?: boolean
   /**
-   * If this option is `true`, the search through parent directories will not cross
-   * a filesystem boundary (detected when the stat st_dev field changes).
+   * If this option is `true`, the search through parent directories continues across
+   * filesystem boundaries (detected when the stat st_dev field changes). Default: `false`.
    */
   crossFs?: boolean
   /**
@@ -10276,10 +10442,7 @@ export interface RepositoryOpenOptions {
    * Note, however, that `path` overrides `$GIT_DIR`.
    */
   fromEnv?: boolean
-  /**
-   * ceiling_dirs specifies a list of paths that the search through parent
-   * directories will stop before entering.
-   */
+  /** Absolute paths that the search through parent directories will stop before entering. Relative paths are ignored. */
   ceilingDirs?: Array<string>
 }
 
@@ -10300,6 +10463,19 @@ export type RepositoryState =  'Clean'|
 'RebaseMerge'|
 'ApplyMailbox'|
 'ApplyMailboxOrRebase';
+
+/** Options for `Repository.revertCommit()`. */
+export interface RevertCommitOptions {
+  /**
+   * Parent number for merge commits (1-based).
+   *
+   * The changes to undo are the ones the merge made relative to this parent. For a
+   * branch merged into main, `1` is main, so `1` undoes the changes of the branch.
+   */
+  mainline?: number
+  /** Options for merge conflict resolution. */
+  mergeOptions?: MergeOptions
+}
 
 /**
  * Options for revert behavior.
@@ -10331,8 +10507,8 @@ export interface RevertOptions {
   /**
    * Parent number for merge commits (1-based).
    *
-   * When reverting a merge commit, the mainline parent is the one you want to
-   * revert to. The mainline is the branch into which the merge was made.
+   * The changes to undo are the ones the merge made relative to this parent. For a
+   * branch merged into main, `1` is main, so `1` undoes the changes of the branch.
    */
   mainline?: number
   /** Options for merge conflict resolution. */
@@ -10750,6 +10926,34 @@ export type SubmoduleIgnore = /** Use the submodule's configuration */
 /** Never dirty */
 'All';
 
+/** Options for `Submodule.init()`. */
+export interface SubmoduleInitOptions {
+  /**
+   * Overwrite entries that `.git/config` already has.
+   * Default: `false`.
+   */
+  overwrite?: boolean
+}
+
+/** Options for `Submodule.reload()`. */
+export interface SubmoduleReloadOptions {
+  /**
+   * Reload the data even if it doesn't seem out of date.
+   * Default: `false`.
+   */
+  force?: boolean
+}
+
+/** Options for `Submodule.repoInit()`. */
+export interface SubmoduleRepoInitOptions {
+  /**
+   * Whether the working directory contains a gitlink to a repository in `.git/modules`, instead of the repository
+   * itself.
+   * Default: `false`.
+   */
+  useGitlink?: boolean
+}
+
 /**
  * Return codes for submodule status.
  *
@@ -10869,6 +11073,11 @@ export interface SubmoduleUpdateOptions {
    * Default: `true`.
    */
   allowFetch?: boolean
+  /**
+   * Initialize the submodule first if it has not been initialized yet, as `init()` does. `clone()` ignores it.
+   * Default: `false`.
+   */
+  init?: boolean
 }
 
 /**

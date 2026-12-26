@@ -1,13 +1,14 @@
 use crate::annotated_commit::AnnotatedCommit;
 use crate::checkout::CheckoutOptions;
 use crate::commit::Commit;
-use crate::handle::Shared;
+use crate::handle::{find, Shared};
 use crate::index::Index;
 use crate::reference::Reference;
 use crate::repository::Repository;
 use crate::sparse_checkout::ensure_not_sparse;
 use crate::tree::Tree;
 use crate::util::RenamedFilFavor;
+use git2::oid_array::OidArray;
 use git2::Oid;
 use napi_derive::napi;
 
@@ -224,6 +225,12 @@ impl IntoOids for Vec<String> {
   }
 }
 
+/// Without a common ancestor, libgit2 reports `NotFound` instead of an empty list.
+fn to_oid_strings(merge_bases: Result<OidArray, git2::Error>) -> crate::Result<Vec<String>> {
+  let oids = find(merge_bases.map_err(Into::into))?;
+  Ok(oids.iter().flat_map(|x| x.iter()).map(|x| x.to_string()).collect())
+}
+
 #[napi(object)]
 pub struct MergeAnalysisResult {
   pub analysis: MergeAnalysis,
@@ -246,6 +253,7 @@ impl Repository {
   /// @param {string} one - One of the commits OID.
   /// @param {string} two - The other commit OID.
   /// @returns The OID of a merge base between 'one' and 'two'.
+  /// @throws Throws a `NotFound` error if the commits have no common ancestor.
   pub fn get_merge_base(&self, one: String, two: String) -> crate::Result<String> {
     let merge_oid = self
       .inner
@@ -298,7 +306,8 @@ impl Repository {
   /// ```
   ///
   /// @param {string[]} oids - Oids of the commits.
-  /// @returns The OID of a merge base considering all the commits.
+  /// @returns The OID of a merge base between the first commit and a hypothetical merge of the others.
+  /// @throws Throws a `NotFound` error if the first commit has no common ancestor with any of the others.
   pub fn get_merge_base_many(&self, oids: Vec<String>) -> crate::Result<String> {
     let merge_oid = self.inner.get()?.merge_base_many(&oids.into_oids()?)?;
     Ok(merge_oid.to_string())
@@ -317,6 +326,7 @@ impl Repository {
   ///
   /// @param {string[]} oids - Oids of the commits.
   /// @returns The OID of a merge base considering all the commits.
+  /// @throws Throws a `NotFound` error if the commits have no ancestor common to all of them.
   pub fn get_merge_base_octopus(&self, oids: Vec<String>) -> crate::Result<String> {
     let merge_oid = self.inner.get()?.merge_base_octopus(&oids.into_oids()?)?;
     Ok(merge_oid.to_string())
@@ -335,20 +345,17 @@ impl Repository {
   ///
   /// @param {string} one - One of the commits OID.
   /// @param {string} two - The other commit OID.
-  /// @returns Array in which to store the resulting OIDs.
+  /// @returns OIDs of the merge bases. Empty if the commits have no common ancestor.
   pub fn get_merge_bases(&self, one: String, two: String) -> crate::Result<Vec<String>> {
-    let oids = self
-      .inner
-      .get()?
-      .merge_bases(Oid::from_str(&one)?, Oid::from_str(&two)?)?
-      .iter()
-      .map(|x| x.to_string())
-      .collect::<Vec<_>>();
-    Ok(oids)
+    let repo = self.inner.get()?;
+    to_oid_strings(repo.merge_bases(Oid::from_str(&one)?, Oid::from_str(&two)?))
   }
 
   #[napi(catch_unwind)]
   /// Find all merge bases given a list of commits
+  ///
+  /// Given three or more commits, this compares the first one with a hypothetical merge of all the
+  /// others, as `getMergeBaseMany` does. A merge base is then not always an ancestor of every commit.
   ///
   /// @category Repository/Methods
   /// @signature
@@ -359,16 +366,10 @@ impl Repository {
   /// ```
   ///
   /// @param {string[]} oids - Oids of the commits.
-  /// @returns Array in which to store the resulting OIDs.
+  /// @returns OIDs of the merge bases. Empty if the first commit has no common ancestor with any of the others.
   pub fn get_merge_bases_many(&self, oids: Vec<String>) -> crate::Result<Vec<String>> {
-    let oids = self
-      .inner
-      .get()?
-      .merge_bases_many(&oids.into_oids()?)?
-      .iter()
-      .map(|x| x.to_string())
-      .collect::<Vec<_>>();
-    Ok(oids)
+    let repo = self.inner.get()?;
+    to_oid_strings(repo.merge_bases_many(&oids.into_oids()?))
   }
 
   #[napi(catch_unwind)]

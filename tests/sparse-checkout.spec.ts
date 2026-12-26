@@ -689,6 +689,7 @@ describe('sparse checkout', () => {
     ],
     ['statuses()', repo => repo.statuses()],
     ['getStatusFile()', repo => repo.getStatusFile('README.md')],
+    ['findStatusFile()', repo => repo.findStatusFile('README.md')],
     ['diffIndexToWorkdir()', repo => repo.diffIndexToWorkdir()],
     ['diffTreeToWorkdirWithIndex()', repo => repo.diffTreeToWorkdirWithIndex()],
   ])('%s refuses to drop unsaved index changes if the index file has no checksum', async (_, run) => {
@@ -1105,7 +1106,7 @@ describe.skipIf(!hasConeModeGit())('sparse checkout interoperability with git', 
     git(parent, 'update-index', '--cacheinfo', `160000,${target},sub`);
 
     const submodule = (await openRepository(parent)).getSubmodule('sub');
-    const outcome = await submodule.update(false, { checkout }).then(
+    const outcome = await submodule.update({ checkout }).then(
       () => null,
       e => e.code
     );

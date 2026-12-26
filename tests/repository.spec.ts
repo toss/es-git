@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { cloneRepository, initRepository, openRepository } from '../index';
+import { cloneRepository, discoverRepository, initRepository, openRepository } from '../index';
 import { isTarget } from './env';
 import { useFixture } from './fixtures';
 import { hasGit, serveGitRepositories } from './git-server';
@@ -37,6 +37,17 @@ describe('Repository', () => {
     await openRepository(subdir);
     await expect(() => openRepository(subdir, { noSearch: true })).rejects.toThrowError(
       expect.objectContaining({ code: 'NotFound', errorClass: 'Repository' })
+    );
+  });
+
+  it('discover git repository above a directory, but not above a ceiling directory', async () => {
+    const p = await fs.realpath(await useFixture('empty'));
+    const nested = path.join(p, 'a', 'b');
+    await fs.mkdir(nested, { recursive: true });
+    const above = await discoverRepository(nested, { ceilingDirs: [path.dirname(p)] });
+    expect(above.path()).toBe((await openRepository(p)).path());
+    await expect(discoverRepository(nested, { ceilingDirs: [path.join(p, 'a')] })).rejects.toThrow(
+      expect.objectContaining({ code: 'NotFound' })
     );
   });
 

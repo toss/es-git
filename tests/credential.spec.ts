@@ -250,7 +250,7 @@ describe('credential callback', () => {
     const submodule = repo.getSubmodule('sub');
     await submodule.sync();
     const credential = vi.fn((_args: CredentialCallbackArgs) => null);
-    await expect(submodule.update(true, { fetch: { credential } })).rejects.toThrow(/returned no credential/);
+    await expect(submodule.update({ init: true, fetch: { credential } })).rejects.toThrow(/returned no credential/);
     expect(credential).toHaveBeenCalledTimes(1);
     expect(credential.mock.calls[0]![0].url).toEqual(url);
   });

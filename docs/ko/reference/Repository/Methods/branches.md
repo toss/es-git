@@ -38,6 +38,16 @@ class Repository {
   </li>
 </ul>
 
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">이름이 올바른 UTF-8이 아닌 브랜치에서 이터레이터가 <code>InvalidUtf8</code> 오류를 던져요. 같은 이터레이터를 다시 순회하면 그다음 브랜치부터 이어져요.</p>
+  </li>
+</ul>
+
 ## 예제
 
 ```ts

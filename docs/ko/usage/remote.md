@@ -55,6 +55,16 @@ const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
 
+`fetch()`는 변경한 로컬 레퍼런스 목록을 반환해요. 태그도 포함돼요. 새로 만든 레퍼런스는 `oldId`가 `null`이고, 삭제한 레퍼런스는
+`newId`가 `null`이에요. 삭제는 prune할 때만 일어나요. 바뀐 것이 없으면 `references`는 빈 배열이에요.
+
+```ts
+const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+for (const { refname, oldId, newId } of references) {
+  console.log(refname, oldId ?? '(생성)', newId ?? '(삭제)'); // refs/remotes/origin/main 9bb9b8a… 5f4c1d2…
+}
+```
+
 ::: warning
 리모트에서 `fetch()`, `push()`, `prune()`, `defaultBranch()`가 실행되는 동안에는 그 리포지토리의 설정을 바꾸지 마세요. 반환된
 Promise가 끝난 뒤에 바꾸세요. 이 메서드들은 다른 스레드에서 설정을 읽기 때문에, 동시에 설정을 바꾸면 프로세스가 비정상 종료될 수
@@ -88,12 +98,12 @@ await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
 ```
 
 머지 커밋과 리베이스된 커밋의 커미터에는 리포지토리의 기본 서명(`user.name`, `user.email`)을 사용해요.
-다른 서명을 쓰려면 `signature`를 넘겨요. 인증 정보 같은 fetch 옵션은 `fetch`에 넣어요.
+다른 서명을 쓰려면 `committer`를 넘겨요. 인증 정보 같은 fetch 옵션은 `fetch`에 넣어요.
 
 ```ts
 await repo.pull({
   strategy: 'Merge',
-  signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
+  committer: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
   fetch: {
     credential: {
       type: 'Plain',
@@ -201,6 +211,49 @@ for (const { refname, status } of references) {
   console.log(refname, status ?? 'updated');
 }
 ```
+
+## 진행 상황 확인하기
+
+`callbacks`를 전달하면 fetch, push, pull, clone의 진행 상황을 확인하거나 작업을 멈출 수 있어요. 콜백이 프로미스를 반환하면
+작업은 그 프로미스를 기다려요. 콜백이 에러를 던지거나 reject하면 작업이 멈추고 같은 에러로 거부돼요. 다만
+[`certificateCheck`](#인증서-검증하기)의 에러는 `GitError`의 메시지로 바뀌어요. 예를 들어 `pushNegotiation`은 리모트에
+연결한 뒤, 레퍼런스나 객체를 보내기 전에 호출되므로 여기서 푸시를 막을 수 있어요.
+
+```ts
+await remote.push(['refs/heads/main'], {
+  callbacks: {
+    pushNegotiation: async updates => {
+      if (!(await confirm(updates))) {
+        throw new Error('push cancelled');
+      }
+    },
+    pushTransferProgress: (current, total) => {
+      console.log(`${current}/${total}`);
+    },
+  },
+});
+```
+
+- 콜백이 반환하거나 프로미스가 끝날 때까지 전송도 멈춰 있어요. 진행 상황 콜백은 수천 번 호출될 수 있으니 짧게 끝내세요.
+- 아무것도 반환하지 마세요. 다른 반환값은 지금은 무시하지만, 이후 버전에서 쓰려고 남겨 뒀어요. 반환값으로 답하는 콜백은
+  `certificateCheck`뿐이에요.
+- 에러는 `Error`로 던지거나 reject하세요. 다른 값은 `Error`로 감싸고, 원래 값은 `cause`에 담겨요.
+- `packProgress`나 `pushTransferProgress`에서 에러가 나도 libgit2를 바로 멈출 수는 없어요. 그래서 프로미스가 거부되기 전에
+  리모트가 업데이트될 수 있어요. 푸시를 막으려면 `pushNegotiation`을 사용하세요.
+
+::: warning
+콜백 안에서 그 콜백을 호출한 작업을 기다리지 마세요. `const done = remote.fetch([], { fetch: { callbacks } })`에서 콜백이
+`done`을 기다리면 콜백과 작업이 서로를 기다리게 돼요. 같은 `Remote`의 `defaultBranch()` 같은 다른 호출은 기다려도 괜찮아요.
+
+기다리는 콜백은 Node.js 스레드 풀의 스레드도 하나 차지해요. 기다리는 콜백이 스레드(기본 4개)를 모두 차지한 채로
+`fs.promises`나 또 다른 `fetch()`처럼 스레드가 더 필요한 작업을 기다리면 어느 것도 진행되지 않아요.
+:::
+
+시그널을 중단하면 프로미스를 더 기다리지 않고, 작업은 시그널의 `reason`으로 거부돼요. 중단 때문에 프로미스가 거부돼도
+마찬가지라서, 콜백이 기다리는 작업에 같은 시그널을 넘겨도 돼요. 다만 작업을 더는 멈출 수 없는 곳에서는
+계속 기다려요. `updateTips`, `pushUpdateReference`, 그리고 푸시 중의 `sidebandProgress`와 `current`가 `total`과 같은
+`pushTransferProgress`가 그래요. 이런 `pushTransferProgress`는 여러 번 호출될 수 있어요. 여기서 끝나지 않는 프로미스를 반환하면
+중단한 뒤에도 작업이 계속 기다릴 수 있어요.
 
 ## Credential Helper
 

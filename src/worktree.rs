@@ -344,20 +344,20 @@ impl Repository {
   }
 
   #[napi(catch_unwind)]
-  /// List all worktrees in the repository.
+  /// List the names of all worktrees in the repository.
   ///
   /// @category Repository/Methods
   ///
   /// @signature
   /// ```ts
   /// class Repository {
-  ///   worktrees(): string[];
+  ///   worktreeNames(): string[];
   /// }
   /// ```
   ///
   /// @returns Array of worktree names.
   /// @throws Throws error if listing worktrees fails (e.g., filesystem errors or repository corruption).
-  pub fn worktrees(&self) -> crate::Result<Vec<String>> {
+  pub fn worktree_names(&self) -> crate::Result<Vec<String>> {
     let git2_worktrees = self.inner.get()?.worktrees()?;
     let worktree_names: Vec<String> = git2_worktrees
       .iter()

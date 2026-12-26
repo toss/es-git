@@ -55,6 +55,16 @@ const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
 
+`fetch()` resolves to the local references it changed, including tags. `oldId` is `null` for a reference it created, and
+`newId` is `null` for one it deleted, which only happens when you prune. If nothing changed, `references` is empty.
+
+```ts
+const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+for (const { refname, oldId, newId } of references) {
+  console.log(refname, oldId ?? '(new)', newId ?? '(deleted)'); // refs/remotes/origin/main 9bb9b8a… 5f4c1d2…
+}
+```
+
 ::: warning
 Do not change the config of a repository while `fetch()`, `push()`, `prune()` or `defaultBranch()` runs on one of its
 remotes. Wait until the returned promise settles. These methods read the config on another thread, and a change at the
@@ -89,12 +99,12 @@ await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
 ```
 
 A merge commit, and the committer of rebased commits, use the repository's default signature (`user.name` and
-`user.email`). Pass `signature` to use another one. Fetch options such as credentials go in `fetch`.
+`user.email`). Pass `committer` to use another one. Fetch options such as credentials go in `fetch`.
 
 ```ts
 await repo.pull({
   strategy: 'Merge',
-  signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
+  committer: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
   fetch: {
     credential: {
       type: 'Plain',
@@ -201,6 +211,52 @@ for (const { refname, status } of references) {
   console.log(refname, status ?? 'updated');
 }
 ```
+
+## Following the Progress
+
+Pass `callbacks` to follow a fetch, push, pull or clone, or to stop it. If a callback returns a promise, the operation
+waits for it. If a callback throws or rejects, the operation stops and rejects with the same error. An error of
+[`certificateCheck`](#verifying-certificates) instead becomes the message of a `GitError`. For example, `pushNegotiation`
+runs after connecting, before any reference or object is sent, and can prevent the push:
+
+```ts
+await remote.push(['refs/heads/main'], {
+  callbacks: {
+    pushNegotiation: async updates => {
+      if (!(await confirm(updates))) {
+        throw new Error('push cancelled');
+      }
+    },
+    pushTransferProgress: (current, total) => {
+      console.log(`${current}/${total}`);
+    },
+  },
+});
+```
+
+- Every call to a callback holds up the transfer until it returns or its promise settles. Progress callbacks can run
+  thousands of times, so keep them short.
+- Return nothing. Other returned values are ignored, but they are reserved for later versions. Only `certificateCheck`
+  answers with its return value.
+- Throw or reject with an `Error`. Any other value is wrapped in an `Error` that has it as its `cause`.
+- An error in `packProgress` or `pushTransferProgress` cannot stop libgit2 at once, so the remote may still be updated
+  before the promise rejects. Use `pushNegotiation` to prevent a push.
+
+::: warning
+Do not wait in a callback for the operation that called it. In `const done = remote.fetch([], { fetch: { callbacks } })`,
+a callback that awaits `done` waits for an operation that waits for the callback. Other calls on the same `Remote`, such as
+`defaultBranch()`, do work.
+
+A waiting callback also occupies a thread of Node.js's thread pool. If waiting callbacks occupy all of them (4 by
+default) and wait for work that needs another one, such as `fs.promises` or a second `fetch()`, none of them
+can go on.
+:::
+
+Aborting the signal ends the wait for a promise, and the operation rejects with the signal's `reason`, also if the
+promise rejects because of the abort. So you can pass the same signal to the work that a callback waits for. This does not
+apply where the operation can no longer be stopped: in `updateTips`, `pushUpdateReference`, and, during a push,
+`sidebandProgress` and every `pushTransferProgress` whose `current` equals `total`, which can be several. There, a
+promise that never settles can keep the operation waiting even after an abort.
 
 ## Credential Helper
 

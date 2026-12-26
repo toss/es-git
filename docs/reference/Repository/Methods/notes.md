@@ -9,7 +9,7 @@ defaulting to "refs/notes/commits".
 
 ```ts
 class Repository {
-  notes(noteRef?: string | null | undefined): Notes;
+  notes(notesRef?: string | null | undefined): Notes;
 }
 ```
 
@@ -17,8 +17,9 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-name">notesRef</span><span class="param-type">null | string</span>
+    <span class="param-name">notesRef</span><span class="param-type">string | null</span>
     <br>
+    <p class="param-description">The canonical name of the reference to use.</p>
   </li>
 </ul>
 
@@ -28,7 +29,17 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">Notes</span>
     <br>
-    <p class="param-description">Iterator of all notes. The iterator returned yields pairs of  <code>[string, string]</code> <br>where first element is the id of the note and the second id is the id the note is annotating.</p>
+    <p class="param-description">Iterator of all notes. Each item has the  <code>noteId</code>  of the note and the  <code>annotatedId</code>  of the object that the<br>note is on.  <code>getNote()</code>  takes the  <code>annotatedId</code> .</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">The iterator throws an error and ends if a part of the notes tree cannot be read.</p>
   </li>
 </ul>
 
@@ -38,9 +49,8 @@ class Repository {
 import { openRepository } from 'es-git';
 
 const repo = await openRepository('.');
-for (const value of repo.notes()) {
-  const [noteId, annotatedId] = value;
-  const note = repo.getNote(noteId);
-  const commit = repo.getCommit(annotatedId);
+for (const { annotatedId } of repo.notes()) {
+  const note = repo.getNote(annotatedId);
+  console.log(annotatedId, note.message());
 }
 ```
