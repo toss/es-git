@@ -4,8 +4,7 @@ use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::sparse_checkout::{guard_index, IndexUse};
 use crate::tree::Tree;
-use crate::util::panic_message;
-use crate::util::{bitflags_contain, reject_nul};
+use crate::util::{panic_message, reject_nul};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -45,10 +44,7 @@ pub enum DiffFlags {
 /// console.assert(diffFlagsContains(delta.flags(), DiffFlags.Binary | DiffFlags.ValidId));
 /// ```
 pub fn diff_flags_contains(source: u32, target: u32) -> bool {
-  bitflags_contain(
-    git2::DiffFlags::from_bits_retain(source),
-    git2::DiffFlags::from_bits_retain(target),
-  )
+  git2::DiffFlags::from_bits_retain(source).contains(git2::DiffFlags::from_bits_retain(target))
 }
 
 #[napi(string_enum)]
@@ -91,24 +87,6 @@ impl From<git2::Delta> for DeltaType {
       git2::Delta::Typechange => DeltaType::Typechange,
       git2::Delta::Unreadable => DeltaType::Unreadable,
       git2::Delta::Conflicted => DeltaType::Conflicted,
-    }
-  }
-}
-
-impl From<DeltaType> for git2::Delta {
-  fn from(value: DeltaType) -> Self {
-    match value {
-      DeltaType::Unmodified => git2::Delta::Unmodified,
-      DeltaType::Added => git2::Delta::Added,
-      DeltaType::Deleted => git2::Delta::Deleted,
-      DeltaType::Modified => git2::Delta::Modified,
-      DeltaType::Renamed => git2::Delta::Renamed,
-      DeltaType::Copied => git2::Delta::Copied,
-      DeltaType::Ignored => git2::Delta::Ignored,
-      DeltaType::Untracked => git2::Delta::Untracked,
-      DeltaType::Typechange => git2::Delta::Typechange,
-      DeltaType::Unreadable => git2::Delta::Unreadable,
-      DeltaType::Conflicted => git2::Delta::Conflicted,
     }
   }
 }
@@ -668,20 +646,6 @@ impl From<git2::FileMode> for FileMode {
   }
 }
 
-impl From<FileMode> for git2::FileMode {
-  fn from(value: FileMode) -> Self {
-    match value {
-      FileMode::Unreadable => git2::FileMode::Unreadable,
-      FileMode::Tree => git2::FileMode::Tree,
-      FileMode::Blob => git2::FileMode::Blob,
-      FileMode::BlobGroupWritable => git2::FileMode::BlobGroupWritable,
-      FileMode::BlobExecutable => git2::FileMode::BlobExecutable,
-      FileMode::Link => git2::FileMode::Link,
-      FileMode::Commit => git2::FileMode::Commit,
-    }
-  }
-}
-
 #[napi]
 /// Description of one side of a delta.
 ///
@@ -1072,6 +1036,11 @@ impl TryFrom<DiffOptions> for git2::DiffOptions {
   }
 }
 
+fn git_options(options: Option<DiffOptions>) -> crate::Result<git2::DiffOptions> {
+  let options = options.map(git2::DiffOptions::try_from).transpose()?;
+  Ok(options.unwrap_or_default())
+}
+
 #[napi]
 impl Repository {
   #[napi(catch_unwind)]
@@ -1105,10 +1074,7 @@ impl Repository {
     new_tree: Option<&Tree>,
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
-    let mut opts = options
-      .map(git2::DiffOptions::try_from)
-      .transpose()?
-      .unwrap_or_default();
+    let mut opts = git_options(options)?;
     let old_tree = old_tree.map(|x| x.inner.get()).transpose()?;
     let new_tree = new_tree.map(|x| x.inner.get()).transpose()?;
     let inner = self
@@ -1143,10 +1109,7 @@ impl Repository {
     new_index: &Index,
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
-    let mut opts = options
-      .map(git2::DiffOptions::try_from)
-      .transpose()?
-      .unwrap_or_default();
+    let mut opts = git_options(options)?;
     let old_index = old_index.inner.get()?;
     let new_index = new_index.inner.get()?;
     let inner = self
@@ -1182,10 +1145,7 @@ impl Repository {
   /// @returns {Diff} Diff between the repository index and the workdir directory.
   pub fn diff_index_to_workdir(&self, index: Option<&Index>, options: Option<DiffOptions>) -> crate::Result<Diff> {
     let updates_index = options.as_ref().is_some_and(|x| x.update_index == Some(true));
-    let mut opts = options
-      .map(git2::DiffOptions::try_from)
-      .transpose()?
-      .unwrap_or_default();
+    let mut opts = git_options(options)?;
     let mut diff = |index: Option<&git2::Index>| {
       self
         .inner
@@ -1242,10 +1202,7 @@ impl Repository {
   ///
   /// @returns {Diff} Diff between a tree and the working directory.
   pub fn diff_tree_to_workdir(&self, old_tree: Option<&Tree>, options: Option<DiffOptions>) -> crate::Result<Diff> {
-    let mut opts = options
-      .map(git2::DiffOptions::try_from)
-      .transpose()?
-      .unwrap_or_default();
+    let mut opts = git_options(options)?;
     let old_tree = old_tree.map(|x| x.inner.get()).transpose()?;
     let inner = self
       .inner
@@ -1282,10 +1239,7 @@ impl Repository {
     options: Option<DiffOptions>,
   ) -> crate::Result<Diff> {
     let updates_index = options.as_ref().is_some_and(|x| x.update_index == Some(true));
-    let mut opts = options
-      .map(git2::DiffOptions::try_from)
-      .transpose()?
-      .unwrap_or_default();
+    let mut opts = git_options(options)?;
     let old_tree = old_tree.map(|x| x.inner.get()).transpose()?;
     let _index = updates_index.then(|| self.inner.change_index()).transpose()?;
     guard_index(&self.inner, IndexUse::Reloaded)?;

@@ -23,7 +23,6 @@ pub struct CherrypickOptions {
   pub checkout_options: Option<CheckoutOptions>,
 }
 
-//Convert napi object to git2::CherrypickOptions
 impl TryFrom<CherrypickOptions> for git2::CherrypickOptions<'static> {
   type Error = crate::Error;
 
@@ -107,9 +106,7 @@ impl Repository {
     ensure_not_sparse(&repo, "cherrypick")?;
     let mut git2_cherrypick_options = options.map(git2::CherrypickOptions::try_from).transpose()?;
     let _index = self.inner.change_index()?;
-    repo
-      .cherrypick(&*commit.inner.get()?, git2_cherrypick_options.as_mut())
-      .map_err(crate::Error::from)?;
+    repo.cherrypick(&*commit.inner.get()?, git2_cherrypick_options.as_mut())?;
     Ok(())
   }
 
@@ -166,16 +163,12 @@ impl Repository {
   ) -> crate::Result<Index> {
     let options = options_with_mainline::<CherrypickCommitOptions>(env, "cherrypickCommit", options)?;
     let git2_merge_options = options.merge_options.map(Into::into);
-    let git2_index = self
-      .inner
-      .get()?
-      .cherrypick_commit(
-        &*cherrypick_commit.inner.get()?,
-        &*our_commit.inner.get()?,
-        options.mainline.unwrap_or(0),
-        git2_merge_options.as_ref(),
-      )
-      .map_err(crate::Error::from)?;
+    let git2_index = self.inner.get()?.cherrypick_commit(
+      &*cherrypick_commit.inner.get()?,
+      &*our_commit.inner.get()?,
+      options.mainline.unwrap_or(0),
+      git2_merge_options.as_ref(),
+    )?;
     Ok(Index {
       inner: Shared::standalone(git2_index),
     })

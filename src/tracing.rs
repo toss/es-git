@@ -1,5 +1,6 @@
-use crate::js::{JsCallback, JsCallbackExt};
 use napi::bindgen_prelude::FnArgs;
+use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
+use napi::Status;
 use napi_derive::napi;
 use std::sync::{Mutex, OnceLock};
 
@@ -44,9 +45,9 @@ impl From<git2::TraceLevel> for TraceLevel {
   }
 }
 
-pub type TracingCallback = JsCallback<FnArgs<(TraceLevel, String)>>;
+type TraceArgs = FnArgs<(TraceLevel, String)>;
+pub type TracingCallback = ThreadsafeFunction<TraceArgs, (), TraceArgs, Status, false, true>;
 
-#[allow(clippy::type_complexity)]
 static TRACING_CALLBACK: OnceLock<Mutex<Option<TracingCallback>>> = OnceLock::new();
 
 fn tracing_callback(level: git2::TraceLevel, msg: &[u8]) {
@@ -54,7 +55,10 @@ fn tracing_callback(level: git2::TraceLevel, msg: &[u8]) {
   let Ok(guard) = lock.lock() else { return };
   let Some(callback) = guard.as_ref() else { return };
   if let Ok(message) = std::str::from_utf8(msg) {
-    let _ = callback.invoke((level.into(), message.to_string()).into());
+    callback.call(
+      (level.into(), message.to_string()).into(),
+      ThreadsafeFunctionCallMode::NonBlocking,
+    );
   }
 }
 

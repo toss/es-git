@@ -34,13 +34,8 @@ impl From<ApplyLocation> for git2::ApplyLocation {
 pub struct ApplyOptions {
   /// Don't actually make changes, just test that the patch applies.
   pub check: Option<bool>,
-  // TODO(@seokju-na): Consider node.js is single-thread so the calling callback from Rust side
-  // will make dead-lock. May be we should make `apply` function as async?
-  //
-  // #[napi(ts_type = "(data: DiffHunkData | null | undefined) => boolean")]
-  // pub hunk_callback: Option<HunkCallback>,
-  // #[napi(ts_type = "(data: DeltaData | null | undefined) => boolean")]
-  // pub delta_callback: Option<DeltaCallback>,
+  // TODO(@seokju-na): Expose `hunk_callback` and `delta_callback` of `git2::ApplyOptions`. `apply` runs on the
+  // JavaScript thread, so waiting there for a threadsafe function deadlocks; call them through `SyncCallback`.
 }
 
 impl From<ApplyOptions> for git2::ApplyOptions<'_> {

@@ -1,7 +1,6 @@
 use crate::repository::Repository;
 use crate::util::path_to_string;
 use napi_derive::napi;
-use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 #[napi(object)]
@@ -103,24 +102,10 @@ fn read_lock_status(gitdir: &Path) -> crate::Result<WorktreeLockStatus> {
   }
 }
 
-pub(crate) enum WorktreeInner {
-  Owned(git2::Worktree),
-}
-
-impl Deref for WorktreeInner {
-  type Target = git2::Worktree;
-
-  fn deref(&self) -> &Self::Target {
-    match self {
-      Self::Owned(inner) => inner,
-    }
-  }
-}
-
 #[napi]
 /// A class to represent a git worktree.
 pub struct Worktree {
-  pub(crate) inner: WorktreeInner,
+  pub(crate) inner: git2::Worktree,
   gitdir: PathBuf,
 }
 
@@ -317,17 +302,15 @@ impl Repository {
   pub fn worktree(&self, name: String, path: String, options: Option<WorktreeAddOptions>) -> crate::Result<Worktree> {
     let repo = self.inner.get()?;
     let mut git2_opts = git2::WorktreeAddOptions::new();
-    // add non reference options
-    if let Some(ref _options) = options {
-      if let Some(lock) = _options.lock {
+    if let Some(options) = &options {
+      if let Some(lock) = options.lock {
         git2_opts.lock(lock);
       }
-      if let Some(checkout_existing) = _options.checkout_existing {
+      if let Some(checkout_existing) = options.checkout_existing {
         git2_opts.checkout_existing(checkout_existing);
       }
     }
 
-    // add reference option
     let git2_reference = options
       .as_ref()
       .and_then(|opts| opts.ref_name.as_ref())
@@ -335,10 +318,9 @@ impl Repository {
       .transpose()?;
     git2_opts.reference(git2_reference.as_ref());
 
-    // add worktree
     let git2_worktree = repo.worktree(&name, Path::new(&path), Some(&git2_opts))?;
     Ok(Worktree {
-      inner: WorktreeInner::Owned(git2_worktree),
+      inner: git2_worktree,
       gitdir: worktree_gitdir(&repo, &name),
     })
   }
@@ -404,7 +386,7 @@ impl Repository {
     let repo = self.inner.get()?;
     match repo.find_worktree(&name) {
       Ok(git2_worktree) => Ok(Some(Worktree {
-        inner: WorktreeInner::Owned(git2_worktree),
+        inner: git2_worktree,
         gitdir: worktree_gitdir(&repo, &name),
       })),
       Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
@@ -452,7 +434,7 @@ pub fn open_worktree_from_repository(repo: &Repository) -> crate::Result<Worktre
   let repo = repo.inner.get()?;
   let worktree = git2::Worktree::open_from_repository(&repo)?;
   Ok(Worktree {
-    inner: WorktreeInner::Owned(worktree),
+    inner: worktree,
     gitdir: repo.path().to_path_buf(),
   })
 }

@@ -3323,6 +3323,10 @@ export declare class Repository {
    * Updates files in the index and the working tree to match the content of
    * the commit pointed at by HEAD.
    *
+   * If the repository already has an index, files are compared with HEAD. Right after `setHead()` this then does not
+   * write the files that differ between the two commits, unless `force` is set; `recreateMissing` writes only the
+   * missing ones. To switch branches, call `checkoutTree()` with the new commit before `setHead()`.
+   *
    * @category Repository/Methods
    * @signature
    * ```ts
@@ -3910,7 +3914,7 @@ export declare class Repository {
    * }
    * ```
    *
-   * @returns The mailmap object if it exists, null otherwise
+   * @returns The mailmap, without entries if the repository has none. `null` only if libgit2 fails to create it.
    */
   mailmap(): Mailmap | null
   /**

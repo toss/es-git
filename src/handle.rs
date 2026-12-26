@@ -536,10 +536,10 @@ impl<S> Positions<S> {
   }
 }
 
-/// Turns the result of a `get*` method into that of its `find*` twin: `None` if libgit2 reports that there is no
-/// such thing, and the same error for any other failure.
-pub(crate) fn find<T>(result: crate::Result<T>) -> crate::Result<Option<T>> {
-  match result {
+/// The result of a lookup with `None` in place of the error if libgit2 reports that there is no such thing. Any other
+/// failure stays an error.
+pub(crate) fn find<T, E: Into<crate::Error>>(result: Result<T, E>) -> crate::Result<Option<T>> {
+  match result.map_err(Into::into) {
     Ok(value) => Ok(Some(value)),
     Err(crate::Error::Git2(e)) if e.code() == git2::ErrorCode::NotFound => Ok(None),
     Err(e) => Err(e),

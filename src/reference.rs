@@ -1,7 +1,7 @@
 use crate::handle::{find, Shared};
 use crate::repository::Repository;
 use crate::tree::Tree;
-use crate::util::has_nul;
+use crate::util::{has_nul, utf8_string};
 use napi_derive::napi;
 
 #[napi(string_enum)]
@@ -10,15 +10,6 @@ use napi_derive::napi;
 pub enum ReferenceType {
   Direct,
   Symbolic,
-}
-
-impl From<ReferenceType> for git2::ReferenceType {
-  fn from(value: ReferenceType) -> Self {
-    match value {
-      ReferenceType::Direct => git2::ReferenceType::Direct,
-      ReferenceType::Symbolic => git2::ReferenceType::Symbolic,
-    }
-  }
 }
 
 impl From<git2::ReferenceType> for ReferenceType {
@@ -384,10 +375,7 @@ impl Reference {
   ///
   /// @returns Full name of the reference pointed to by a symbolic reference.
   pub fn symbolic_target(&self) -> crate::Result<Option<String>> {
-    match self.inner.get()?.symbolic_target_bytes() {
-      Some(bytes) => Ok(Some(std::str::from_utf8(bytes)?.to_string())),
-      None => Ok(None),
-    }
+    utf8_string(self.inner.get()?.symbolic_target_bytes())
   }
 
   #[napi(catch_unwind)]

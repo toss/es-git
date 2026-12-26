@@ -2,11 +2,11 @@ use crate::handle::Shared;
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
 use crate::signature::Signature;
+use crate::util::to_u32;
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
 use std::collections::HashSet;
-use std::convert::TryFrom;
 use std::path::Path;
 
 /// Represents a hunk of a blame operation, which is a range of lines
@@ -171,11 +171,11 @@ impl<'a> From<&git2::BlameHunk<'a>> for BlameHunk {
 
     BlameHunk {
       final_commit_id,
-      final_start_line_number: hunk.final_start_line() as u32,
-      lines_in_hunk: hunk.lines_in_hunk() as u32,
+      final_start_line_number: to_u32(hunk.final_start_line()),
+      lines_in_hunk: to_u32(hunk.lines_in_hunk()),
       final_signature,
       path,
-      orig_start_line_number: hunk.orig_start_line() as u32,
+      orig_start_line_number: to_u32(hunk.orig_start_line()),
       orig_commit_id,
       orig_signature,
       is_boundary: hunk.is_boundary(),
@@ -253,7 +253,7 @@ impl Blame {
   ///
   /// @returns The number of hunks in the blame result
   pub fn get_hunk_count(&self) -> crate::Result<u32> {
-    Ok(crate::util::to_u32(self.inner.get()?.len()))
+    Ok(to_u32(self.inner.get()?.len()))
   }
 
   #[napi(catch_unwind)]

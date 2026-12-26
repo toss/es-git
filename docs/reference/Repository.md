@@ -1063,6 +1063,10 @@ for (const branch of repo.branches()) {
 Updates files in the index and the working tree to match the content of
 the commit pointed at by HEAD.
 
+If the repository already has an index, files are compared with HEAD. Right after `setHead()` this then does not
+write the files that differ between the two commits, unless `force` is set; `recreateMissing` writes only the
+missing ones. To switch branches, call `checkoutTree()` with the new commit before `setHead()`.
+
 ```ts
 checkoutHead(options?: CheckoutOptions | undefined | null): void;
 ```
@@ -5793,7 +5797,7 @@ mailmap(): Mailmap | null;
   <li class="param-li param-li-root">
     <span class="param-type">Mailmap | null</span>
     <br>
-    <p class="param-description">The mailmap object if it exists, null otherwise</p>
+    <p class="param-description">The mailmap, without entries if the repository has none. <code>null</code> only if libgit2 fails to create it.</p>
   </li>
 </ul>
 

@@ -4,9 +4,10 @@ use crate::handle::{find, Parked, Shared};
 use crate::options::{FormerBooleanArg, FormerSignalArg, NoOptions, OptionsArg};
 use crate::remote::{configured_redirect, default_fetch_options, CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
-use crate::sparse_checkout::{ensure_checkout_stays_sparse, ensure_submodule_not_sparse, guard_index, IndexUse};
+use crate::sparse_checkout::{
+  ensure_checkout_stays_sparse, ensure_submodule_not_sparse, guard_index, parent_paths, IndexUse,
+};
 use crate::util;
-use crate::util::bitflags_contain;
 use git2::build::CheckoutBuilder;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -178,10 +179,7 @@ pub enum SubmoduleStatus {
 /// @param {number} target - Target status.
 /// @returns Returns `true` is source status contains target status.
 pub fn submodule_status_contains(source: u32, target: u32) -> bool {
-  bitflags_contain(
-    git2::SubmoduleStatus::from_bits_retain(source),
-    git2::SubmoduleStatus::from_bits_retain(target),
-  )
+  git2::SubmoduleStatus::from_bits_retain(source).contains(git2::SubmoduleStatus::from_bits_retain(target))
 }
 
 #[napi]
@@ -656,8 +654,7 @@ fn is_free(repo: &git2::Repository, root: &Path, path: &Path, new_file: &git2::D
     Ok(metadata) => metadata.is_dir(),
     Err(e) => e.kind() == ErrorKind::NotFound,
   };
-  let mut parents = path.ancestors().skip(1).filter(|x| !x.as_os_str().is_empty());
-  if !parents.all(is_directory) {
+  if !parent_paths(path).all(is_directory) {
     return false;
   }
   let existing = root.join(path);
@@ -1158,13 +1155,7 @@ impl Submodule {
   /// @returns The branch name of the submodule. Returns `null` if the branch if the branch is
   /// not yet available.
   pub fn branch(&self) -> crate::Result<Option<String>> {
-    match self.inner.get()?.branch_bytes() {
-      Some(bytes) => {
-        let branch = std::str::from_utf8(bytes)?.to_string();
-        Ok(Some(branch))
-      }
-      None => Ok(None),
-    }
+    util::utf8_string(self.inner.get()?.branch_bytes())
   }
 
   #[napi(catch_unwind)]
@@ -1180,13 +1171,7 @@ impl Submodule {
   ///
   /// @returns The URL of the submodule. Returns `null` if the URL isn't present.
   pub fn url(&self) -> crate::Result<Option<String>> {
-    match self.inner.get()?.opt_url_bytes() {
-      Some(bytes) => {
-        let url = std::str::from_utf8(bytes)?.to_string();
-        Ok(Some(url))
-      }
-      None => Ok(None),
-    }
+    util::utf8_string(self.inner.get()?.opt_url_bytes())
   }
 
   #[napi(catch_unwind)]

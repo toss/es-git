@@ -1,7 +1,7 @@
 use crate::abort::{check_aborted, stop_checkout_when_aborted, stoppable, AbortSignal, AsyncTask};
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
-use crate::handle::Shared;
+use crate::handle::{find, Shared};
 use crate::options::OptionsArg;
 use crate::remote::{CallbackError, FetchOptions};
 use crate::sparse_checkout::{ensure_valid_directories, setup_cloned_repository};
@@ -542,15 +542,13 @@ impl Repository {
   /// ```
   pub fn extract_signature(&self, oid: String) -> crate::Result<Option<ExtractedSignature>> {
     let oid_obj = git2::Oid::from_str(&oid)?;
-    match self.inner.get()?.extract_signature(&oid_obj, None) {
-      Ok((sig, data)) => {
-        let signature = std::str::from_utf8(&sig)?.to_string();
-        let signed_data = std::str::from_utf8(&data)?.to_string();
-        Ok(Some(ExtractedSignature { signature, signed_data }))
-      }
-      Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
-      Err(e) => Err(crate::Error::from(e)),
-    }
+    let repo = self.inner.get()?;
+    let Some((sig, data)) = find(repo.extract_signature(&oid_obj, None))? else {
+      return Ok(None);
+    };
+    let signature = std::str::from_utf8(&sig)?.to_string();
+    let signed_data = std::str::from_utf8(&data)?.to_string();
+    Ok(Some(ExtractedSignature { signature, signed_data }))
   }
 
   #[napi(catch_unwind)]
@@ -779,7 +777,7 @@ impl Task for OpenRepositoryTask {
   fn compute(&mut self) -> Result<Self::Output> {
     let options = self.options.to_owned().unwrap_or_default();
     let flags = options.flags();
-    let ceiling_dirs = options.ceiling_dirs.to_owned().unwrap_or_default();
+    let ceiling_dirs = options.ceiling_dirs.unwrap_or_default();
     let inner = git2::Repository::open_ext(&self.path, flags, ceiling_dirs).map_err(crate::Error::from)?;
     Ok(inner)
   }

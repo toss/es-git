@@ -139,7 +139,7 @@ impl Repository {
   /// }
   /// ```
   ///
-  /// @returns The mailmap object if it exists, null otherwise
+  /// @returns The mailmap, without entries if the repository has none. `null` only if libgit2 fails to create it.
   #[napi(catch_unwind)]
   pub fn mailmap(&self) -> crate::Result<Option<Mailmap>> {
     let mailmap = self.inner.get()?.mailmap();
@@ -169,10 +169,8 @@ impl Repository {
 /// ```
 #[napi(catch_unwind)]
 pub fn create_mailmap_from_buffer(content: String) -> crate::Result<Mailmap> {
-  match git2::Mailmap::from_buffer(&content) {
-    Ok(mailmap) => Ok(Mailmap {
-      inner: Shared::standalone(mailmap),
-    }),
-    Err(e) => Err(e.into()),
-  }
+  let mailmap = git2::Mailmap::from_buffer(&content)?;
+  Ok(Mailmap {
+    inner: Shared::standalone(mailmap),
+  })
 }

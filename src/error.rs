@@ -457,10 +457,9 @@ pub fn is_git_error(env: Env, value: Unknown) -> napi::Result<bool> {
   Ok(true)
 }
 
-// Only declares the shape for index.d.ts, like `GitError`.
 #[napi(object, object_from_js = false)]
 /// Error of `Remote.push()` when the remote rejects a reference and `allowRejected` is not `true`.
-#[allow(dead_code)]
+#[expect(dead_code, reason = "it only declares the shape for index.d.ts, like `GitError`")]
 pub struct PushRejectedError {
   #[napi(ts_type = "'PushRejected'")]
   pub code: String,
@@ -499,10 +498,9 @@ pub fn is_push_rejected_error(env: Env, value: Unknown) -> napi::Result<bool> {
   is_error_with_list(&env, &value, &[PUSH_REJECTED_CODE], "references")
 }
 
-// Only declares the shape for index.d.ts, like `GitError`.
 #[napi(object, object_from_js = false)]
 /// Error of `Repository.pull()` when local changes or conflicts already in the index are in the way.
-#[allow(dead_code)]
+#[expect(dead_code, reason = "it only declares the shape for index.d.ts, like `GitError`")]
 pub struct PullConflictError {
   /// - `LocalChangesConflict` : Uncommitted changes are in the way: the pull would overwrite or delete them, or a merge
   ///   has staged changes, or a rebase has any. Commit or stash them first.

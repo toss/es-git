@@ -3,7 +3,7 @@ use crate::handle::{find, Hold, Shared};
 use crate::js::{AwaitedAnswer, AwaitedCallback, WaitableCallback};
 use crate::options::OptionsArg;
 use crate::repository::Repository;
-use crate::util::{panic_message, reject_nul, reject_nul_in};
+use crate::util::{panic_message, reject_nul, reject_nul_in, to_u32, utf8_string};
 use napi::bindgen_prelude::*;
 use napi::{JsValue, ValueType};
 use napi_derive::napi;
@@ -141,18 +141,11 @@ pub struct Credential {
   pub password: Option<String>,
 }
 
-/// The authentication request a credential answers.
 pub(crate) struct CredentialRequest<'a> {
   url: &'a str,
   username_from_url: Option<&'a str>,
   /// Git directory whose config a `CredentialHelper` credential reads; the global config without one.
   repo_path: Option<&'a Path>,
-}
-
-impl CredentialRequest<'_> {
-  fn open_config(&self) -> std::result::Result<git2::Config, git2::Error> {
-    open_config(self.repo_path)
-  }
 }
 
 fn open_config(repo_path: Option<&Path>) -> std::result::Result<git2::Config, git2::Error> {
@@ -200,7 +193,7 @@ impl Credential {
         "Username",
       )?),
       CredentialType::CredentialHelper => {
-        let config = request.open_config()?;
+        let config = open_config(request.repo_path)?;
         let username = self.username.as_deref().or(request.username_from_url);
         git2::Cred::credential_helper(&config, request.url, username).map_err(|_| {
           credential_error(format!(
@@ -302,20 +295,18 @@ impl FromNapiValue for CredentialOption {
 }
 
 impl CredentialOption {
-  /// Rejects a static credential missing a required field. A credential returned by a callback is
-  /// checked when the callback answers.
-  pub(crate) fn validate(&self) -> Result<()> {
-    match self {
-      Self::Static(cred) => cred.validate(),
-      Self::Callback(_) => Ok(()),
-    }
-  }
-
   /// Answer the credential requests of `callbacks`. `repo_path` is the git directory whose config a
   /// `CredentialHelper` credential reads; `None` reads the global config.
-  pub(crate) fn install<'a>(&'a self, callbacks: &mut git2::RemoteCallbacks<'a>, repo_path: Option<&'a Path>) {
+  ///
+  /// Fails if a static credential misses a required field. One returned by a callback is checked when it answers.
+  pub(crate) fn install<'a>(
+    &'a self,
+    callbacks: &mut git2::RemoteCallbacks<'a>,
+    repo_path: Option<&'a Path>,
+  ) -> Result<()> {
     match self {
       Self::Static(cred) => {
+        cred.validate()?;
         callbacks.credentials(move |url, username_from_url, _allowed| {
           check_aborted()?;
           let cred = cred.to_git2_cred(&CredentialRequest {
@@ -347,6 +338,7 @@ impl CredentialOption {
         });
       }
     }
+    Ok(())
   }
 }
 
@@ -484,8 +476,10 @@ impl From<git2::cert::SshHostKeyType> for SshHostKeyType {
 /// - `X509` : TLS certificate of an HTTPS remote. `data` is the DER encoded certificate.
 /// - `HostKey` : Host key of an SSH remote. Each hash and the raw key are present only when the SSH
 ///   transport provides them.
-// One value is built per connection and handed straight to JavaScript, so its size does not matter.
-#[allow(clippy::large_enum_variant)]
+#[allow(
+  clippy::large_enum_variant,
+  reason = "built once per connection, so its size does not matter; `expect` would fail on 32-bit targets"
+)]
 pub enum Certificate {
   X509 {
     data: Uint8Array,
@@ -821,12 +815,12 @@ pub struct RemoteTransferProgress {
 impl From<git2::Progress<'_>> for RemoteTransferProgress {
   fn from(progress: git2::Progress<'_>) -> Self {
     Self {
-      total_objects: progress.total_objects() as u32,
-      indexed_objects: progress.indexed_objects() as u32,
-      received_objects: progress.received_objects() as u32,
-      local_objects: progress.local_objects() as u32,
-      total_deltas: progress.total_deltas() as u32,
-      indexed_deltas: progress.indexed_deltas() as u32,
+      total_objects: to_u32(progress.total_objects()),
+      indexed_objects: to_u32(progress.indexed_objects()),
+      received_objects: to_u32(progress.received_objects()),
+      local_objects: to_u32(progress.local_objects()),
+      total_deltas: to_u32(progress.total_deltas()),
+      indexed_deltas: to_u32(progress.indexed_deltas()),
       received_bytes: progress.received_bytes() as f64,
     }
   }
@@ -1055,7 +1049,6 @@ impl CallbackError {
     }
   }
 
-  /// Whether a callback that threw, or the signal of the current task, stopped the operation.
   fn has_stopped_work(&self) -> bool {
     self.lock().is_some() || AbortFlag::current().is_some_and(|x| x.has_stopped())
   }
@@ -1173,12 +1166,11 @@ impl<'a> ApplyRemoteCallbacks for git2::RemoteCallbacks<'a> {
   }
 }
 
-impl RemoteCallbacks {
-  fn restore_failure(&self, error: git2::Error) -> git2::Error {
-    match &self.certificate_check {
-      Some(check) => check.restore_failure(error),
-      None => error,
-    }
+/// The error a callback failed with, in place of the error libgit2 reported for that failure.
+fn restore_callback_failure(callbacks: Option<&RemoteCallbacks>, error: git2::Error) -> git2::Error {
+  match callbacks.and_then(|x| x.certificate_check.as_ref()) {
+    Some(check) => check.restore_failure(error),
+    None => error,
   }
 }
 
@@ -1192,12 +1184,8 @@ pub(crate) fn default_fetch_options() -> git2::FetchOptions<'static> {
 }
 
 impl<'a> FetchOptions {
-  /// The error a callback failed with, in place of the error libgit2 reported for that failure.
   pub(crate) fn restore_callback_failure(&self, error: git2::Error) -> git2::Error {
-    match &self.callbacks {
-      Some(cbs) => cbs.restore_failure(error),
-      None => error,
-    }
+    restore_callback_failure(self.callbacks.as_ref(), error)
   }
 
   /// `repo_path` is the git directory whose config a `CredentialHelper` credential and the default redirect
@@ -1262,8 +1250,7 @@ impl<'a> FetchOptions {
   ) -> Result<git2::RemoteCallbacks<'a>> {
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
-      cred.validate()?;
-      cred.install(&mut callbacks, repo_path);
+      cred.install(&mut callbacks, repo_path)?;
     }
     callbacks.apply(self.callbacks.as_ref(), errors, git2::Direction::Fetch);
     Ok(callbacks)
@@ -1417,14 +1404,6 @@ pub struct PushOptions {
 }
 
 impl<'a> PushOptions {
-  /// The error a callback failed with, in place of the error libgit2 reported for that failure.
-  pub(crate) fn restore_callback_failure(&self, error: git2::Error) -> git2::Error {
-    match &self.callbacks {
-      Some(cbs) => cbs.restore_failure(error),
-      None => error,
-    }
-  }
-
   /// `repo_path` is the git directory whose config a `CredentialHelper` credential and the default redirect
   /// policy read.
   pub(crate) fn to_git2_push_options(
@@ -1436,8 +1415,7 @@ impl<'a> PushOptions {
     let mut push = git2::PushOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = &self.credential {
-      cred.validate()?;
-      cred.install(&mut callbacks, Some(repo_path));
+      cred.install(&mut callbacks, Some(repo_path))?;
     }
     callbacks.apply(self.callbacks.as_ref(), errors, git2::Direction::Push);
     let on_reference = self.callbacks.as_ref().and_then(|x| x.push_update_reference.clone());
@@ -1694,7 +1672,7 @@ impl Task for PushRemoteTask {
     let result = run(&self.remote, true, &callback_error, |remote| {
       stoppable(|| remote.push(&self.refspecs, Some(&mut push_options)))
     })
-    .map_err(|e| self.options.restore_callback_failure(e));
+    .map_err(|e| restore_callback_failure(self.options.callbacks.as_ref(), e));
     drop(push_options);
     callback_error.check(result)?;
     let references = references.into_inner();
@@ -1767,9 +1745,8 @@ impl Task for PruneRemoteTask {
       Some(PruneOptions {
         credential: Some(cred), ..
       }) => {
-        cred.validate()?;
         let mut callbacks = git2::RemoteCallbacks::new();
-        cred.install(&mut callbacks, Some(&self.repo_path));
+        cred.install(&mut callbacks, Some(&self.repo_path))?;
         Some(callbacks)
       }
       _ => None,
@@ -1825,8 +1802,7 @@ impl Task for GetRemoteDefaultBranchTask {
     let callback_error = CallbackError::default();
     let mut callbacks = git2::RemoteCallbacks::new();
     if let Some(cred) = credential {
-      cred.validate()?;
-      cred.install(&mut callbacks, Some(&self.repo_path));
+      cred.install(&mut callbacks, Some(&self.repo_path))?;
     }
     callbacks.apply(user_callbacks.as_ref(), &callback_error, git2::Direction::Fetch);
     let proxy = proxy.as_ref().map(ProxyOptions::to_git2_proxy_options).transpose()?;
@@ -1835,10 +1811,7 @@ impl Task for GetRemoteDefaultBranchTask {
         .connect_auth(git2::Direction::Fetch, Some(callbacks), proxy)?
         .default_branch()
     })
-    .map_err(|e| match user_callbacks {
-      Some(cbs) => cbs.restore_failure(e),
-      None => e,
-    });
+    .map_err(|e| restore_callback_failure(user_callbacks.as_ref(), e));
     let buf = callback_error.check(result)?;
     let branch = std::str::from_utf8(&buf).map_err(crate::Error::from)?.to_string();
     Ok(branch)
@@ -1849,7 +1822,7 @@ impl Task for GetRemoteDefaultBranchTask {
   }
 
   fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
-    Ok(output.to_owned())
+    Ok(output)
   }
 }
 
@@ -1935,11 +1908,7 @@ impl Remote {
   /// @returns Returns `null` if this remote has not yet been named.
   /// @throws Throws error if the name is not valid utf-8.
   pub fn name(&self) -> crate::Result<Option<String>> {
-    let name = match lock(&*self.inner.get()?).inner.name_bytes() {
-      Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
-      None => None,
-    };
-    Ok(name)
+    utf8_string(lock(&*self.inner.get()?).inner.name_bytes())
   }
 
   #[napi(catch_unwind)]
@@ -1973,11 +1942,7 @@ impl Remote {
   /// @returns Returns `null` if push url not exists.
   /// @throws Throws error if the URL is not valid utf-8.
   pub fn push_url(&self) -> crate::Result<Option<String>> {
-    let push_url = match lock(&*self.inner.get()?).inner.pushurl_bytes() {
-      Some(bytes) => Some(std::str::from_utf8(bytes)?.to_string()),
-      None => None,
-    };
-    Ok(push_url)
+    utf8_string(lock(&*self.inner.get()?).inner.pushurl_bytes())
   }
 
   #[napi(catch_unwind)]

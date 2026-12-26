@@ -1,5 +1,4 @@
 use crate::repository::Repository;
-use crate::util::bitflags_contain;
 use napi_derive::napi;
 
 #[napi]
@@ -37,10 +36,7 @@ pub enum RevparseMode {
 /// console.assert(revparseModeContains(spec.mode, RevparseMode.Range));
 /// ```
 pub fn revparse_mode_contains(source: u32, target: u32) -> bool {
-  bitflags_contain(
-    git2::RevparseMode::from_bits_retain(source),
-    git2::RevparseMode::from_bits_retain(target),
-  )
+  git2::RevparseMode::from_bits_retain(source).contains(git2::RevparseMode::from_bits_retain(target))
 }
 
 #[napi(object)]

@@ -1,5 +1,6 @@
 use crate::handle::{Positions, Shared};
 use crate::iterable::next_or_throw;
+use crate::util::utf8_string;
 use git2::Oid;
 use napi::iterator::ScopedGenerator;
 use napi::Env;
@@ -99,13 +100,7 @@ impl ReflogEntry {
   /// @returns Message of this reflog entry. Returns `null` if no message is present.
   /// @throws Throws error if the message is not valid utf-8.
   pub fn message(&self) -> crate::Result<Option<String>> {
-    match self.message.as_deref() {
-      None => Ok(None),
-      Some(bytes) => {
-        let message = std::str::from_utf8(bytes)?;
-        Ok(Some(message.to_string()))
-      }
-    }
+    utf8_string(self.message.as_deref())
   }
 }
 

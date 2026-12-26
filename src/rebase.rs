@@ -319,19 +319,6 @@ pub enum RebaseOperationType {
   Exec,
 }
 
-impl From<RebaseOperationType> for git2::RebaseOperationType {
-  fn from(value: RebaseOperationType) -> Self {
-    match value {
-      RebaseOperationType::Pick => git2::RebaseOperationType::Pick,
-      RebaseOperationType::Reword => git2::RebaseOperationType::Reword,
-      RebaseOperationType::Edit => git2::RebaseOperationType::Edit,
-      RebaseOperationType::Squash => git2::RebaseOperationType::Squash,
-      RebaseOperationType::Fixup => git2::RebaseOperationType::Fixup,
-      RebaseOperationType::Exec => git2::RebaseOperationType::Exec,
-    }
-  }
-}
-
 impl From<git2::RebaseOperationType> for RebaseOperationType {
   fn from(value: git2::RebaseOperationType) -> Self {
     match value {

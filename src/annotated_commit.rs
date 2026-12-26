@@ -47,9 +47,7 @@ impl AnnotatedCommit {
   /// the return value is `null`.
   /// @throws Throws error if the refname is not valid utf-8.
   pub fn refname(&self) -> crate::Result<Option<String>> {
-    // If you created an Annotated Commit from a commit, there is no refname.
-    // Since the `.refname()` method will cause a panic in `.unwrap()`, so we have to check
-    // that this annotated commit is created from a reference explicitly.
+    // `refname_bytes()` panics on an annotated commit that was not created from a reference.
     let commit = self.inner.get()?;
     if self.from_ref {
       let refname = std::str::from_utf8(commit.refname_bytes())?;

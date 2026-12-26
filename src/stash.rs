@@ -445,16 +445,7 @@ impl Repository {
     let _index = self.inner.change_index()?;
     // Without a sparse checkout, the index may still have the skip-worktree bits of one that another process disabled.
     ensure_skip_bits_current(&repo, &repo.index()?)?;
-    let idx = index as usize;
-    match options {
-      Some(o) => {
-        let mut opts = o.into();
-        repo.stash_apply(idx, Some(&mut opts))?;
-      }
-      None => {
-        repo.stash_apply(idx, None)?;
-      }
-    }
+    repo.stash_apply(index as usize, options.map(|x| x.into()).as_mut())?;
     Ok(())
   }
 
@@ -532,16 +523,7 @@ impl Repository {
     let _index = self.inner.change_index()?;
     // Without a sparse checkout, the index may still have the skip-worktree bits of one that another process disabled.
     ensure_skip_bits_current(&repo, &repo.index()?)?;
-    let idx = index as usize;
-    match options {
-      Some(o) => {
-        let mut opts = o.into();
-        repo.stash_pop(idx, Some(&mut opts))?;
-      }
-      None => {
-        repo.stash_pop(idx, None)?;
-      }
-    }
+    repo.stash_pop(index as usize, options.map(|x| x.into()).as_mut())?;
     Ok(())
   }
 

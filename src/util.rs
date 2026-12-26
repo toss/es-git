@@ -1,4 +1,3 @@
-use bitflags::Flags;
 use napi::bindgen_prelude::{Env, FromNapiValue, ToNapiValue, Unknown};
 use napi::{sys, JsValue, ValueType};
 use std::any::Any;
@@ -12,17 +11,13 @@ pub(crate) fn to_u32(value: usize) -> u32 {
 }
 
 pub(crate) fn path_to_string(p: &Path) -> String {
-  #[cfg(unix)]
-  {
-    p.to_string_lossy().to_string()
-  }
-  #[cfg(windows)]
-  {
-    use std::os::windows::ffi::OsStrExt;
-    let path_buf = p.as_os_str().encode_wide().collect::<Vec<u16>>();
-    let str = String::from_utf16_lossy(path_buf.as_slice()).to_string();
-    str
-  }
+  p.to_string_lossy().into_owned()
+}
+
+/// Fails if `bytes` is not valid UTF-8.
+pub(crate) fn utf8_string(bytes: Option<&[u8]>) -> crate::Result<Option<String>> {
+  let text = bytes.map(std::str::from_utf8).transpose()?;
+  Ok(text.map(str::to_string))
 }
 
 /// The name in the index of a path given by the caller, which libgit2 looks up with forward slashes on Windows too.
@@ -51,7 +46,6 @@ pub(crate) fn reject_nul<T: AsRef<str>>(name: &str, value: T) -> napi::Result<T>
   Ok(value)
 }
 
-/// Applies `reject_nul` to each of `values`.
 pub(crate) fn reject_nul_in<'a>(name: &str, values: &'a [String]) -> napi::Result<Vec<&'a str>> {
   values.iter().map(|value| reject_nul(name, value.as_str())).collect()
 }
@@ -70,10 +64,6 @@ pub(crate) fn panic_message(panic: &(dyn Any + Send)) -> String {
     .cloned()
     .or_else(|| panic.downcast_ref::<&str>().map(|message| message.to_string()))
     .unwrap_or_else(|| "panic from Rust code".to_string())
-}
-
-pub(crate) fn bitflags_contain<T: Flags>(source: T, target: T) -> bool {
-  source.contains(target)
 }
 
 /// Defines the type of an option that was renamed. It has no values: passing the old name throws, because ignoring it
@@ -104,8 +94,8 @@ renamed_option!(RenamedInmemory, "inmemory", "inMemory");
 renamed_option!(RenamedFilFavor, "filFavor", "fileFavor");
 renamed_option!(RenamedPullSignature, "signature", "committer");
 
-/// Reads the options of `method`, or returns an `InvalidArg` error if a number is in their place: `mainline` used to be a
-/// positional argument.
+/// Reads the options of `method`, or returns an `InvalidArg` error for a number in their place, so that a positional
+/// `mainline` is not accepted.
 pub(crate) fn options_with_mainline<T: Default + FromNapiValue>(
   env: Env,
   method: &str,

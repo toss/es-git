@@ -126,10 +126,7 @@ impl Repository {
     ensure_not_sparse(&repo, "revert")?;
     let mut git_options = options.map(git2::RevertOptions::try_from).transpose()?;
     let _index = self.inner.change_index()?;
-    repo
-      .revert(&*commit.inner.get()?, git_options.as_mut())
-      .map_err(crate::Error::from)?;
-
+    repo.revert(&*commit.inner.get()?, git_options.as_mut())?;
     Ok(())
   }
 
