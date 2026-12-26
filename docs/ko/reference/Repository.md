@@ -159,7 +159,7 @@ function cloneRepository(
   <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
   <br>
   <p class="param-description">
-    `fetch` 작업에 사용할 프록시(proxy) 설정이에요.
+    `fetch` 작업에 사용할 프록시(proxy) 설정이에요. <code>https://</code> 리모트에 사용해요. <code>http://</code> 리모트에는 Windows에서만 사용하고, 다른 운영체제에서는 프록시를 거치지 않고 리모트에 직접 연결해요.
   </p>
   <ul class="param-ul">
     <li class="param-li">
@@ -205,6 +205,7 @@ function cloneRepository(
         <p class="param-description">
           서브모듈을 재귀적으로 초기화하고 업데이트할지 설정해요.  
           <code>git clone --recursive</code>와 같은 동작을 해요.
+          git처럼 <code>submodule.&lt;name&gt;.update</code>가 <code>none</code>인 서브모듈은 클론하지 않아요. 초기화만 하고 디렉터리는 비워 둬요. 이 서브모듈은 <code>Submodule.update()</code>로 클론할 수 있어요.
         </p>
       </li>
       <li class="param-li">
@@ -7478,7 +7479,7 @@ pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined 
           <li class="param-li">
             <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
             <br>
-            <p class="param-description">fetch 작업에서 사용할 프록시 설정이에요.</p>
+            <p class="param-description">fetch 작업에서 사용할 프록시 설정이에요. <code>https://</code> 리모트에 사용해요. <code>http://</code> 리모트에는 Windows에서만 사용하고, 다른 운영체제에서는 프록시를 거치지 않고 리모트에 직접 연결해요.</p>
             <ul class="param-ul">
               <li class="param-li">
                 <span class="param-name">auto</span><span class="param-type">boolean</span>

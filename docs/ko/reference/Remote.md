@@ -34,7 +34,7 @@ defaultBranch(
       <li class="param-li">
         <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
         <br>
-        <p class="param-description">연결에 사용할 프록시 설정이에요.</p>
+        <p class="param-description">연결에 사용할 프록시 설정이에요. <code>https://</code> 리모트에 사용해요. <code>http://</code> 리모트에는 Windows에서만 사용하고, 다른 운영체제에서는 프록시를 거치지 않고 리모트에 직접 연결해요.</p>
       </li>
     </ul>
   </li>
@@ -205,7 +205,7 @@ fetch(
           <li class="param-li">
             <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
             <br>
-            <p class="param-description">fetch 작업에서 사용할 프록시 설정이에요.</p>
+            <p class="param-description">fetch 작업에서 사용할 프록시 설정이에요. <code>https://</code> 리모트에 사용해요. <code>http://</code> 리모트에는 Windows에서만 사용하고, 다른 운영체제에서는 프록시를 거치지 않고 리모트에 직접 연결해요.</p>
             <ul class="param-ul">
               <li class="param-li">
                 <span class="param-name">auto</span><span class="param-type">boolean</span>
@@ -509,7 +509,7 @@ push(
       <li class="param-li">
         <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
         <br>
-        <p class="param-description">푸시 작업에서 사용할 프록시 설정이에요.</p>
+        <p class="param-description">푸시 작업에서 사용할 프록시 설정이에요. <code>https://</code> 리모트에 사용해요. <code>http://</code> 리모트에는 Windows에서만 사용하고, 다른 운영체제에서는 프록시를 거치지 않고 리모트에 직접 연결해요.</p>
         <ul class="param-ul">
           <li class="param-li">
             <span class="param-name">auto</span><span class="param-type">boolean</span>

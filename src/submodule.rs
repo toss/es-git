@@ -837,6 +837,47 @@ fn configured_url(
   absolute.to_str().map(str::to_string).ok_or_else(error)
 }
 
+/// Registers a submodule whose `submodule.<name>.update` is `none` in the config of `repo`, which is all that a
+/// recursive clone does with it. Returns `false`, and changes nothing, for any other submodule.
+pub(crate) fn register_if_excluded(
+  repo: &git2::Repository,
+  submodule: &mut git2::Submodule<'_>,
+) -> crate::Result<bool> {
+  if submodule.index_id().is_none() {
+    return Ok(false);
+  }
+  let name = std::str::from_utf8(submodule.name_bytes())?;
+  let (url_key, update_key) = (format!("submodule.{name}.url"), format!("submodule.{name}.update"));
+  let mut config = repo.config()?;
+  let is_missing = |config: &git2::Config, key: &str| match config.get_entry(key) {
+    Ok(_) => Ok(false),
+    Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(true),
+    Err(e) => Err(e),
+  };
+  // `update_strategy` only knows the value in `.gitmodules`, and the one in the config wins.
+  let is_inherited = is_missing(&config, &update_key)?;
+  let is_excluded = if is_inherited {
+    matches!(submodule.update_strategy(), git2::SubmoduleUpdate::None)
+  } else {
+    config.get_string(&update_key)? == "none"
+  };
+  if !is_excluded {
+    return Ok(false);
+  }
+  if is_missing(&config, &url_key)? {
+    // `git_submodule_init` writes the update rule under a wrong key. `sync` resolves the URL too, but only replaces one.
+    config.set_str(&url_key, "")?;
+    if let Err(e) = submodule.sync() {
+      config.remove(&url_key)?;
+      return Err(e.into());
+    }
+  }
+  if is_inherited {
+    config.set_str(&update_key, "none")?;
+  }
+  Ok(true)
+}
+
 pub(crate) fn update_submodule(
   repo: &git2::Repository,
   submodule: &mut git2::Submodule<'_>,
@@ -1484,6 +1525,10 @@ impl Submodule {
   /// the commit specified in the index of the containing repository. If
   /// the submodule repository doesn't contain the target commit, then the
   /// submodule is fetched using the fetch options supplied in options.
+  ///
+  /// Like `git submodule update --checkout`, this always checks out the commit,
+  /// whatever `updateStrategy()` returns. It also updates a submodule whose
+  /// strategy is `None`.
   ///
   /// @category Submodule/Methods
   /// @signature

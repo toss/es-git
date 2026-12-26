@@ -297,7 +297,7 @@ clone(
           <li class="param-li">
             <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
             <br>
-            <p class="param-description">fetch 작업에 사용할 프록시 옵션 설정</p>
+            <p class="param-description">fetch 작업에 사용할 프록시 옵션 설정이에요. <code>https://</code> 리모트에 사용해요. <code>http://</code> 리모트에는 Windows에서만 사용하고, 다른 운영체제에서는 프록시를 거치지 않고 리모트에 직접 연결해요.</p>
             <ul class="param-ul">
               <li class="param-li">
                 <span class="param-name">auto</span><span class="param-type">boolean</span>
@@ -622,6 +622,8 @@ sync(options?: null | undefined, signal?: AbortSignal | null | undefined): Promi
 
 이 작업은 누락된 서브모듈을 클론하고, 포함하고 있는 리포지토리의 인덱스에 지정된 커밋으로 서브리포지토리를 체크아웃해요. 서브모듈 리포지토리에 대상 커밋이 포함되어 있지 않으면, options에 제공된 fetch 옵션을 사용해 서브모듈을 fetch해요.
 
+`git submodule update --checkout`처럼 `updateStrategy()`가 무엇을 반환하든 항상 커밋을 체크아웃해요. 값이 `None`인 서브모듈도 업데이트해요.
+
 ```ts
 update(
   options?: SubmoduleUpdateOptions | null | undefined,
@@ -852,7 +854,7 @@ update(
           <li class="param-li">
             <span class="param-name">proxy</span><span class="param-type">ProxyOptions</span>
             <br>
-            <p class="param-description">fetch 작업에 사용할 프록시 옵션 설정</p>
+            <p class="param-description">fetch 작업에 사용할 프록시 옵션 설정이에요. <code>https://</code> 리모트에 사용해요. <code>http://</code> 리모트에는 Windows에서만 사용하고, 다른 운영체제에서는 프록시를 거치지 않고 리모트에 직접 연결해요.</p>
             <ul class="param-ul">
               <li class="param-li">
                 <span class="param-name">auto</span><span class="param-type">boolean</span>

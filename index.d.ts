@@ -6891,6 +6891,10 @@ export declare class Submodule {
    * the submodule repository doesn't contain the target commit, then the
    * submodule is fetched using the fetch options supplied in options.
    *
+   * Like `git submodule update --checkout`, this always checks out the commit,
+   * whatever `updateStrategy()` returns. It also updates a submodule whose
+   * strategy is `None`.
+   *
    * @category Submodule/Methods
    * @signature
    * ```ts
@@ -9787,11 +9791,17 @@ export interface ProxyOptions {
   /**
    * Try to auto-detect the proxy from the git configuration.
    *
+   * The proxy is used for `https://` remotes. For an `http://` remote it is
+   * used only on Windows: elsewhere es-git connects to the remote directly.
+   *
    * Note that this will override `url` specified before.
    */
   auto?: boolean
   /**
    * Specify the exact URL of the proxy to use.
+   *
+   * The proxy is used for `https://` remotes. For an `http://` remote it is
+   * used only on Windows: elsewhere es-git connects to the remote directly.
    *
    * Note that this will override `auto` specified before.
    */
@@ -10266,7 +10276,9 @@ export interface RepositoryCloneOptions {
    * Clone a remote repository, initialize and update its submodules
    * recursively.
    *
-   * This is similar to `git clone --recursive`.
+   * This is similar to `git clone --recursive`. Like git, it does not clone
+   * a submodule whose `submodule.<name>.update` is `none`: the submodule is
+   * initialized and its directory stays empty. `Submodule.update()` clones it.
    */
   recursive?: boolean
   /** Options which can be specified to various fetch operations. */
