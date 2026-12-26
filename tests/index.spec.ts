@@ -1,11 +1,13 @@
+import './no-git-config';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { type Index, type IndexEntry, type IndexOnMatchCallbackArgs, openRepository, type Repository } from '../index';
-import { commitFiles, useFixture } from './fixtures';
-import { hasGit } from './http-server';
+import { isTarget } from './env';
+import { commitFiles, switchBranch, useFixture } from './fixtures';
+import { cleanGitEnv, hasGit } from './http-server';
 
 function entryPath(entry: IndexEntry): string {
   return entry.path;
@@ -36,6 +38,7 @@ describe('index', () => {
     const paths = [Buffer.from('dir/\uD55C\uAE00'), Buffer.from('x\xfe', 'latin1'), Buffer.from('x\xff', 'latin1')];
     execFileSync('git', ['update-index', '-z', '--index-info'], {
       cwd: p,
+      env: cleanGitEnv(p),
       input: Buffer.concat(paths.flatMap(name => [Buffer.from(`100644 ${blob}\t`), name, Buffer.from([0])])),
     });
     const entries = [...(await openRepository(p)).index().entries()];
@@ -155,6 +158,147 @@ describe('index', () => {
       const index = await useFiles();
       index.addAll(['x.log'], { ...options, force: true });
       expect([...index.entries()].map(entryPath)).toEqual(['x.log']);
+    });
+  });
+
+  it('add all with checkPathspec throws for the exact path of an ignored file, and adds nothing', async () => {
+    const p = await useFixture('empty');
+    const repo = await openRepository(p);
+    repo.addIgnoreRule('*.log');
+    await fs.writeFile(path.join(p, 'kept'), 'kept');
+    await fs.writeFile(path.join(p, 'ignored.log'), 'ignored');
+    const index = repo.index();
+
+    expect(() => index.addAll(['kept', 'ignored.log'], { checkPathspec: true })).toThrow(
+      expect.objectContaining({ code: 'InvalidSpec' })
+    );
+    expect(index.isEmpty()).toBe(true);
+
+    index.addAll(['*'], { checkPathspec: true });
+    expect([...index.entries()].map(entryPath)).toEqual(['kept']);
+  });
+
+  it('records the stat data of the staged file', { skip: isTarget('win32') }, async () => {
+    const p = await useFixture('empty');
+    const file = path.join(p, 'script');
+    await fs.writeFile(file, 'content');
+    await fs.chmod(file, 0o755);
+    await fs.utimes(file, new Date('2020-01-01T00:00:00Z'), new Date('2021-02-03T04:05:06Z'));
+    const index = (await openRepository(p)).index();
+
+    index.addPath('script');
+
+    const { ctimeNs, ino, uid, gid } = await fs.stat(file, { bigint: true });
+    const entry = index.getByPath('script')!;
+    expect(entry).toMatchObject({
+      mtime: new Date('2021-02-03T04:05:06Z'),
+      ino: Number(ino & 0xffffffffn),
+      uid: Number(uid),
+      gid: Number(gid),
+      mode: 0o100755,
+      fileSize: 'content'.length,
+      id: '6b584e8ece562ebffc15d38808cd6b98fc3d97ea',
+    });
+    expect(entry.ctime.getTime()).toBe(Number(ctimeNs / 1_000_000n));
+  });
+
+  it('marks an entry of `git add --intent-to-add`', { skip: !hasGit }, async () => {
+    const p = await useFixture('empty');
+    await fs.writeFile(path.join(p, 'new'), 'new');
+    execFileSync('git', ['add', '--intent-to-add', 'new'], { cwd: p, env: cleanGitEnv(p) });
+    expect((await openRepository(p)).index().getByPath('new')!.flagsExtended).toBe(0x2000);
+  });
+
+  it('read keeps unsaved changes if the file on disk did not change, unless forced', async () => {
+    const p = await useFixture('commits');
+    const index = (await openRepository(p)).index();
+    index.removePath('first');
+
+    index.read();
+    expect([...index.entries()].map(entryPath)).toEqual(['second']);
+    index.read(true);
+    expect([...index.entries()].map(entryPath)).toEqual(['first', 'second']);
+  });
+
+  it('read discards unsaved changes if another handle changed the file on disk', async () => {
+    const p = await useFixture('commits');
+    const index = (await openRepository(p)).index();
+    index.removePath('first');
+    const other = (await openRepository(p)).index();
+    other.removePath('second');
+    other.write();
+
+    index.read();
+
+    expect([...index.entries()].map(entryPath)).toEqual(['first']);
+  });
+
+  it('a forced read empties the index if there is no file on disk', async () => {
+    const p = await useFixture('commits');
+    const index = (await openRepository(p)).index();
+    expect(index.isEmpty()).toBe(false);
+    await fs.rm(path.join(p, '.git', 'index'));
+    index.read(true);
+    expect(index.isEmpty()).toBe(true);
+  });
+
+  it('writes the index in the version that was set', async () => {
+    const p = await useFixture('commits');
+    const index = (await openRepository(p)).index();
+    expect(index.version()).toBe(2);
+    expect(() => index.setVersion(5)).toThrow(expect.objectContaining({ errorClass: 'Index' }));
+
+    index.setVersion(4);
+    index.write();
+
+    const VERSION_OFFSET = 4;
+    const written = await fs.readFile(path.join(p, '.git', 'index'));
+    expect(written.readUInt32BE(VERSION_OFFSET)).toBe(4);
+    const reopened = (await openRepository(p)).index();
+    expect(reopened.version()).toBe(4);
+    expect([...reopened.entries()].map(entryPath)).toEqual(['first', 'second']);
+  });
+
+  describe('with a conflict', () => {
+    async function createConflict() {
+      const p = await useFixture('empty');
+      const repo = await openRepository(p);
+      const base = await commitFiles(repo, { file: 'base' });
+      const ours = await commitFiles(repo, { file: 'ours' });
+      switchBranch(repo, 'other', base);
+      const theirs = await commitFiles(repo, { file: 'theirs' });
+      return { repo, index: repo.mergeCommits(repo.getCommit(ours), repo.getCommit(theirs)) };
+    }
+
+    const contentOf = (repo: Repository, entry: IndexEntry | null) =>
+      entry && Buffer.from(repo.getObject(entry.id).peelToBlob().content()).toString();
+    const stageOf = (entry: IndexEntry) => (entry.flags & 0x3000) >> 12;
+
+    it('gets the sides of the conflict by their stage', async () => {
+      const { repo, index } = await createConflict();
+      expect(index.path()).toBeNull();
+      expect([...index.entries()].map(entry => [stageOf(entry), contentOf(repo, entry)])).toEqual([
+        [1, 'base'],
+        [2, 'ours'],
+        [3, 'theirs'],
+      ]);
+      expect(contentOf(repo, index.getByPath('file', 'Ancestor'))).toBe('base');
+      expect(contentOf(repo, index.getByPath('file', 'Ours'))).toBe('ours');
+      expect(contentOf(repo, index.getByPath('file', 'Theirs'))).toBe('theirs');
+      expect(index.getByPath('file', 'Normal')).toBeNull();
+      expect(index.getByPath('file')).toBeNull();
+    });
+
+    it.each([
+      { options: { stage: 'Ours' }, left: [1, 3] },
+      { options: { stage: 'Theirs' }, left: [1, 2] },
+      { options: { stage: 'Ancestor' }, left: [2, 3] },
+      { options: undefined, left: [] },
+    ] as const)('removePath with $options leaves the stages $left', async ({ options, left }) => {
+      const { index } = await createConflict();
+      index.removePath('file', options);
+      expect([...index.entries()].map(stageOf)).toEqual(left);
+      expect(index.hasConflicts()).toBe(left.length > 0);
     });
   });
 

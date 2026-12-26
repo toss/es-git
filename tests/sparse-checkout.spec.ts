@@ -1,3 +1,4 @@
+import './no-git-config';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +15,8 @@ import {
   openRepository,
   type Repository,
 } from '../index';
+import { useFixture } from './fixtures';
+import { cleanGitEnv } from './http-server';
 import { makeTmpDir } from './tmp';
 
 const SKIP_WORKTREE = 1 << 14;
@@ -37,8 +40,7 @@ afterAll(() => rmSync(GIT_CONFIG_DIR, { recursive: true, force: true }));
 // libgit2 reads the machine's system config (core.autocrlf=true on GitHub's Windows runners) but the
 // git oracle does not, so every fixture sets core.autocrlf in its own config.
 const GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_NOSYSTEM: '1',
+  ...cleanGitEnv(GIT_CONFIG_DIR),
   GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
   GIT_AUTHOR_NAME: signature.name,
   GIT_AUTHOR_EMAIL: signature.email,
@@ -434,6 +436,15 @@ describe('sparse checkout', () => {
     await expect(
       cloneRepository(source, await makeTmpDir('sparse-clone-bare'), { sparseCheckout: ['pkgs/a'], bare: true })
     ).rejects.toThrow(/cannot be combined with bare or recursive/);
+  });
+
+  it('clones nothing if a directory is invalid', async () => {
+    const { dir: source } = await createRepository();
+    const dest = path.join(await makeTmpDir('sparse-clone'), 'repo');
+    await expect(cloneRepository(source, dest, { sparseCheckout: ['pkgs/a', '../docs'] })).rejects.toThrow(
+      /invalid sparse checkout directory/
+    );
+    await expect(fs.access(dest)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('does not report files outside the sparse checkout as deleted, even with the config off', async () => {
@@ -912,6 +923,7 @@ describe('sparse checkout', () => {
     ['cone mode off', { cone: false }, '/*\n!/*/\n/pkgs/a/\n'],
     ['non-cone patterns', { cone: undefined }, '*.md\n'],
     ['glob in a directory', { cone: true }, '/*\n!/*/\n/pkgs/*/\n'],
+    ['a parent segment in a directory', { cone: true }, '/*\n!/*/\n/pkgs/../docs/\n'],
   ])('rejects a sparse checkout with %s', async (_, { cone }, patterns) => {
     const { repo } = await createRepository();
     const config = repo.config();
@@ -925,6 +937,28 @@ describe('sparse checkout', () => {
     expect(() => repo.sparseCheckoutList()).toThrow('non-cone sparse checkout is not supported');
     expect(() => repo.sparseCheckoutAdd(['docs'])).toThrow('non-cone sparse checkout is not supported');
     expect(() => repo.sparseCheckoutReapply()).toThrow('non-cone sparse checkout is not supported');
+  });
+
+  it('does not refuse a checkout in a repository that never was sparse if another process changed the index', async () => {
+    const dir = await useFixture('commits');
+    const [repo, other] = [await openRepository(dir), await openRepository(dir)];
+    for (const [handle, name] of [
+      [repo, 'unsaved'],
+      [other, 'saved'],
+    ] as const) {
+      await fs.writeFile(path.join(dir, name), name);
+      handle.index().addPath(name);
+    }
+    other.index().write();
+    expect(() => repo.checkoutTree(repo.getObject(repo.head().target()!))).not.toThrow();
+  });
+
+  it('checks out files if sparse checkout is off and stale non-cone patterns are left', async () => {
+    const { dir, repo, next } = await createSparseWithCommit('docs/new.md', false);
+    repo.sparseCheckoutDisable();
+    await fs.writeFile(path.join(repo.path(), 'info', 'sparse-checkout'), '*.md\n');
+    repo.checkoutTree(next.asObject());
+    expect(await listWorkdir(dir)).toEqual([...ALL_FILES, 'docs/new.md'].sort());
   });
 
   it('keeps sparse checkout state per linked worktree only with extensions.worktreeConfig', async () => {
@@ -984,6 +1018,26 @@ describe.skipIf(!hasConeModeGit())('sparse checkout interoperability with git', 
         .filter(line => line.startsWith('S '))
     ).toEqual([]);
     expect(git(esGitDir, 'status', '--porcelain')).toBe('');
+  });
+
+  it('checks out a directory with glob characters in its name like git', async () => {
+    const { dir: source, repo: sourceRepo } = await createRepository();
+    await writeFiles(source, { '[a]/file.txt': 'brackets\n', 'a/file.txt': 'a\n' });
+    commitAll(sourceRepo, 'add directories');
+    const esGitDir = await gitClone(source);
+    const gitDir = await gitClone(source);
+    const repo = await openRepository(esGitDir);
+
+    repo.sparseCheckoutSet(['[a]']);
+    git(gitDir, 'sparse-checkout', 'set', '--cone', '--no-sparse-index', '--skip-checks', '[a]');
+
+    expect(await readPatternFile(path.join(esGitDir, '.git'))).toBe(await readPatternFile(path.join(gitDir, '.git')));
+    expect(await listWorkdir(esGitDir)).toEqual(['README.md', '[a]/file.txt']);
+    expect(repo.sparseCheckoutList()).toEqual(['[a]']);
+
+    repo.sparseCheckoutAdd(['a']);
+    expect(git(esGitDir, 'sparse-checkout', 'list')).toBe('[a]\na\n');
+    expect(await listWorkdir(esGitDir)).toEqual(['README.md', '[a]/file.txt', 'a/file.txt']);
   });
 
   it('clones into the same state as git', async () => {

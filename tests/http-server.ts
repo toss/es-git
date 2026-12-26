@@ -202,7 +202,7 @@ export async function serveGitRepositories(root: string): Promise<string> {
 }
 
 /** The environment without git's variables and without the config and the language of the user. */
-function cleanGitEnv(home: string): NodeJS.ProcessEnv {
+export function cleanGitEnv(home: string): NodeJS.ProcessEnv {
   const inherited = Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_'));
   return {
     ...Object.fromEntries(inherited),
