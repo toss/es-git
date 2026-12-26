@@ -1,5 +1,5 @@
 use crate::commit::Commit;
-use crate::handle::{find, Shared};
+use crate::handle::Shared;
 use crate::repository::Repository;
 use crate::signature::{Signature, SignaturePayload};
 use napi_derive::napi;
@@ -142,8 +142,10 @@ impl Repository {
   /// @returns The mailmap object if it exists, null otherwise
   #[napi(catch_unwind)]
   pub fn mailmap(&self) -> crate::Result<Option<Mailmap>> {
-    let mailmap = self.inner.derive(|repo| repo.mailmap()).map(|inner| Mailmap { inner });
-    find(mailmap)
+    let mailmap = self.inner.get()?.mailmap();
+    Ok(mailmap.ok().map(|x| Mailmap {
+      inner: Shared::standalone(x),
+    }))
   }
 }
 

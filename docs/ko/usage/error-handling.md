@@ -103,6 +103,7 @@ libgit2가 아니라 es-git이 직접 발생시키는 에러는 일반 `Error`�
 | `'PushRejected'`         | `Remote.push()`: 리모트가 레퍼런스를 거부했어요. `references`에 레퍼런스와 이유가 있어요. |
 | `'LocalChangesConflict'` | `Repository.pull()`: 커밋하지 않은 변경사항 때문에 실패했어요. `conflicts`에 경로가 있어요. |
 | `'IndexConflict'`        | `Repository.pull()`: 인덱스에 충돌이 남아 있어요. `conflicts`에 경로가 있어요.            |
+| `'RepositoryClosed'`     | `Repository.close()`로 닫은 리포지토리를 사용했어요.                                      |
 | `'GenericFailure'`       | es-git 내부의 그 밖의 실패예요.                                                           |
 
 필드가 더 있는 에러는 [`isPushRejectedError()`](../reference/Error/isPushRejectedError.md)와

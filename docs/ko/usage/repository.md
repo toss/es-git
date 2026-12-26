@@ -10,6 +10,23 @@ import { openRepository } from 'es-git';
 const repo = await openRepository('/path/to/repo');
 ```
 
+## 리포지토리 닫기
+
+열린 리포지토리는 파일을 열어 둔 채로 있어요. 리포지토리와 거기서 얻은 객체를 아무도 쓰지 않으면 가비지 컬렉터가 해제하지만, 한가한 프로세스에서는 시간이 걸릴 수 있어요. 커밋 하나만 들고 있어도 리포지토리 전체가 해제되지 않아요.
+
+원하는 시점에 해제하려면 [`close()`](../reference/Repository/Methods/close.md)를 호출하거나 `using` 선언을 쓰세요.
+
+```ts
+import { openRepository } from 'es-git';
+
+async function readHead(path: string) {
+  using repo = await openRepository(path);
+  return repo.head().target();
+}
+```
+
+닫은 뒤에 리포지토리나 거기서 얻은 객체를 쓰면 `the repository is closed` 에러가 발생해요.
+
 ## 리포지토리 클론하기
 
 기존 리포지토리를 클론하기 위해 [`cloneRepository()`](../reference/Repository/cloneRepository.md)를 사용할 수 있어요. 리모트에서 클론하기 위해 `https://`, `git://` 혹은 `user@server:path/to/repo.git` 처럼

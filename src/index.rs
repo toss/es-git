@@ -684,10 +684,10 @@ impl Index {
 }
 
 impl Index {
-  /// Runs `git_index_add_all` or `git_index_update_all`, whose callback may use and change the index: libgit2 first
-  /// lists the files that differ and copies their paths, and then no longer needs the entries to stay in place. It
-  /// reads each listed file only just before its callback, so changing a later file may make the call fail halfway.
-  /// This does not hold for `git_index_remove_all`, which goes through the entries.
+  /// Runs `git_index_add_all` or `git_index_update_all`, whose callback may use and change the index or close the
+  /// repository: libgit2 first lists the files that differ and copies their paths, and then no longer needs the entries
+  /// to stay in place. It reads each listed file only just before its callback, so changing a later file may make the
+  /// call fail halfway. This does not hold for `git_index_remove_all`, which goes through the entries.
   fn change_matches(
     &self,
     env: Env,
@@ -720,7 +720,7 @@ impl Index {
 
 /// Removes the entries of `matches` that `callback` accepts. An entry that is gone by its turn is passed over.
 ///
-/// The index is not in use while `callback` runs, so the callback may change it.
+/// The index is not in use while `callback` runs, so the callback may change it, or close the repository.
 fn remove_matches(
   env: Env,
   index: &Parked<git2::Index>,

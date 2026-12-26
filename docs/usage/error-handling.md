@@ -103,6 +103,7 @@ each has a stable string `code`.
 | `'PushRejected'`         | `Remote.push()`: the remote rejected a reference. `references` has each one and the reason. |
 | `'LocalChangesConflict'` | `Repository.pull()`: uncommitted changes are in the way. `conflicts` has the paths.         |
 | `'IndexConflict'`        | `Repository.pull()`: the index still has conflicts. `conflicts` has the paths.              |
+| `'RepositoryClosed'`     | The repository was closed with `Repository.close()`.                                        |
 | `'GenericFailure'`       | Any other failure inside es-git.                                                            |
 
 [`isPushRejectedError()`](../reference/Error/isPushRejectedError.md) and

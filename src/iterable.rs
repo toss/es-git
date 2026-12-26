@@ -16,14 +16,27 @@ const ITERABLE_CLASSES: &[(&str, &str)] = &[
   ("Tree", "iter"),
 ];
 
-pub(crate) fn define_iterable_classes(exports: &Object, env: Env) -> Result<()> {
+/// Classes that a `using` declaration can own, paired with the method `[Symbol.dispose]` aliases. Keep in sync
+/// with `DISPOSABLE_CLASSES` in `transforms/dts.mjs`.
+const DISPOSABLE_CLASSES: &[(&str, &str)] = &[("Repository", "close")];
+
+pub(crate) fn define_symbol_methods(exports: &Object, env: Env) -> Result<()> {
   let symbol: Function<Unknown, Unknown> = env.get_global()?.get_named_property("Symbol")?;
-  let symbol_iterator: Unknown = symbol.get_named_property("iterator")?;
-  for (class_name, method_name) in ITERABLE_CLASSES {
+  let iterator: Unknown = symbol.get_named_property("iterator")?;
+  alias_methods(exports, iterator, ITERABLE_CLASSES)?;
+  // Node.js before 20.4 has no `Symbol.dispose`.
+  if let Some(dispose) = symbol.get_named_property::<Option<Unknown>>("dispose")? {
+    alias_methods(exports, dispose, DISPOSABLE_CLASSES)?;
+  }
+  Ok(())
+}
+
+fn alias_methods(exports: &Object, symbol: Unknown, classes: &[(&str, &str)]) -> Result<()> {
+  for (class_name, method_name) in classes {
     let class: Function<Unknown, Unknown> = exports.get_named_property(class_name)?;
     let mut prototype: Object = class.get_named_property("prototype")?;
     let method: Function<Unknown, Unknown> = prototype.get_named_property(method_name)?;
-    prototype.set_property(symbol_iterator, method)?;
+    prototype.set_property(symbol, method)?;
   }
   Ok(())
 }

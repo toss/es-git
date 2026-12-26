@@ -24,7 +24,8 @@ impl FromNapiValue for AbortSignal {
 
 /// Return value of an async function that takes an optional [`AbortSignal`].
 ///
-/// If the signal is already aborted, the promise rejects with its `reason` and the task never starts.
+/// If the signal is already aborted, the promise rejects with its `reason` and the task never starts. An error that
+/// shows before the task starts, such as a closed repository, comes first.
 pub struct AsyncTask<T: Task> {
   task: Result<T>,
   signal: Option<AbortSignal>,
@@ -48,6 +49,10 @@ impl<T: Task + 'static> ToNapiValue for AsyncTask<T> {
   unsafe fn to_napi_value(raw_env: sys::napi_env, value: Self) -> Result<sys::napi_value> {
     let Self { task, signal } = value;
     let env = Env::from_raw(raw_env);
+    let task = match task {
+      Ok(task) => task,
+      Err(err) => return Ok(PromiseRaw::<()>::reject(&env, err)?.raw()),
+    };
     let signal = signal
       .map(|AbortSignal(signal)| unsafe { Object::from_napi_value(raw_env, signal) })
       .transpose()?;
@@ -57,10 +62,6 @@ impl<T: Task + 'static> ToNapiValue for AsyncTask<T> {
         return Ok(PromiseRaw::<()>::reject(&env, reason)?.raw());
       }
     }
-    let task = match task {
-      Ok(task) => task,
-      Err(err) => return Ok(PromiseRaw::<()>::reject(&env, err)?.raw()),
-    };
     let Some(signal) = signal else {
       let task = AbortableTask { task, relay: None };
       return unsafe { ToNapiValue::to_napi_value(raw_env, NapiAsyncTask::new(task)) };
