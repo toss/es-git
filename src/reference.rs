@@ -457,6 +457,7 @@ impl Repository {
   ///
   /// @param {string} name - Reference name to lookup.
   /// @returns Returns `null` if the reference does not exist.
+  /// @throws Throws the same error as `getReference` for any other failure, such as an invalid name.
   ///
   /// @example
   ///

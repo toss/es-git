@@ -77,6 +77,27 @@ describe('merge', () => {
     expect(merged).toEqual(firstOid);
   });
 
+  it('has no merge base for commits without a common ancestor', async () => {
+    const p = await useFixture('empty');
+    const repo = await openRepository(p);
+    const signature = { name: 'Seokju Na', email: 'seokju.me@toss.im' };
+    const tree = repo.getTree(repo.index().writeTree());
+    const one = repo.head().target()!;
+    const two = repo.commit(tree, 'other root', { author: signature, committer: signature, parents: [] });
+
+    expect(repo.getMergeBases(one, two)).toEqual([]);
+    expect(repo.getMergeBasesMany([one, two])).toEqual([]);
+    const notFound = expect.objectContaining({ code: 'NotFound', errorClass: 'Merge' });
+    expect(() => repo.getMergeBase(one, two)).toThrowError(notFound);
+    expect(() => repo.getMergeBaseMany([one, two])).toThrowError(notFound);
+    expect(() => repo.getMergeBaseOctopus([one, two])).toThrowError(notFound);
+
+    const missing = 'd'.repeat(40);
+    const missingCommit = expect.objectContaining({ code: 'GenericError', errorClass: 'Odb' });
+    expect(() => repo.getMergeBases(one, missing)).toThrowError(missingCommit);
+    expect(() => repo.getMergeBasesMany([one, missing])).toThrowError(missingCommit);
+  });
+
   it('analyze merge fast-forward', async () => {
     const p = await useFixture('empty');
     const repo = await openRepository(p);

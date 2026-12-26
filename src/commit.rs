@@ -351,6 +351,7 @@ impl Repository {
   /// ```
   /// @param {string} oid - Commit ID(SHA1) to lookup.
   /// @returns Commit instance found by oid. Returns `null` if the commit does not exist.
+  /// @throws Throws the same error as `getCommit` for any other failure, such as an invalid ID or a corrupt object.
   pub fn find_commit(&self, oid: String) -> crate::Result<Option<Commit>> {
     find(self.get_commit(oid))
   }

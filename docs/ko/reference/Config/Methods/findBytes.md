@@ -26,6 +26,16 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-type">Uint8Array&lt;ArrayBufferLike&gt; | null</span>
     <br>
-    <p class="param-description">바이트 슬라이스로 나타낸 문자열 구성 변수의 값.</p>
+    <p class="param-description">바이트 슬라이스로 나타낸 문자열 구성 변수의 값. 변수가 설정되어 있지 않으면 <code>null</code>을 반환해요.</p>
+  </li>
+</ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">그 밖의 이유로 실패하면 <code>getBytes</code>와 같은 에러를 던져요. 예: 올바르지 않은 이름</p>
   </li>
 </ul>

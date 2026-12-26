@@ -56,6 +56,16 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">string</span>
     <br>
-    <p class="param-description">모든 커밋을 고려한 병합 베이스의 OID</p>
+    <p class="param-description">첫 번째 커밋과, 나머지 커밋을 모두 병합한 가상의 커밋 사이의 병합 베이스 OID</p>
+  </li>
+</ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">첫 번째 커밋과 나머지 커밋들 사이에 공통 조상이 없으면 <code>NotFound</code> 에러를 던져요.</p>
   </li>
 </ul>

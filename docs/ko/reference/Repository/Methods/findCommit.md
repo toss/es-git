@@ -29,3 +29,13 @@ class Repository {
     <p class="param-description">주어진 OID에 해당하는 커밋을 반환해요. 커밋이 존재하지 않으면 <code>null</code>을 반환해요.</p>
   </li>
 </ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">그 밖의 이유로 실패하면 <code>getCommit</code>과 같은 에러를 던져요. 예: 올바르지 않은 ID, 손상된 개체</p>
+  </li>
+</ul>

@@ -179,6 +179,7 @@ impl Repository {
   ///
   /// @param {string} oid - Git object ID(SHA1) to lookup.
   /// @returns Git object. Returns `null` if the object does not exist.
+  /// @throws Throws the same error as `getObject` for any other failure, such as an invalid ID or a corrupt object.
   pub fn find_object(&self, oid: String) -> crate::Result<Option<GitObject>> {
     find(self.get_object(oid))
   }

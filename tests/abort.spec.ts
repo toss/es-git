@@ -1,11 +1,10 @@
-import { pbkdf2, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { getEventListeners } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type Credential,
@@ -18,12 +17,6 @@ import {
 import { useFixture } from './fixtures';
 import { hasGit, serveGitRepositories } from './git-server';
 import { makeTmpDir } from './tmp';
-
-/** Keep every libuv thread busy, so that a task started next stays queued until this settles. */
-function occupyThreadPool() {
-  const size = Number(process.env.UV_THREADPOOL_SIZE ?? 4);
-  return Promise.all(Array.from({ length: size }, () => promisify(pbkdf2)('es-git', 'salt', 300_000, 64, 'sha512')));
-}
 
 const pkt = (data: string) => `${(Buffer.byteLength(data) + 4).toString(16).padStart(4, '0')}${data}`;
 
@@ -54,6 +47,27 @@ async function useEndlessServer() {
     close: () => {
       server.closeAllConnections();
       server.close();
+    },
+  };
+}
+
+/** Keep every libuv thread busy with a clone that does not end, so that a task started next stays queued until `release`. */
+async function occupyThreadPool() {
+  const size = Number(process.env.UV_THREADPOOL_SIZE ?? 4);
+  const tmp = await makeTmpDir('occupied');
+  const controller = new AbortController();
+  const servers = await Promise.all(Array.from({ length: size }, useEndlessServer));
+  const clones = servers.map(({ url }, i) => cloneRepository(url, path.join(tmp, `${i}`), null, controller.signal));
+  const settled = Promise.allSettled(clones);
+  // A clone settles here only if it failed before it reached its server.
+  await Promise.race([Promise.all(servers.map(x => x.requested)), Promise.all(clones)]);
+  return {
+    release: async () => {
+      controller.abort();
+      await settled;
+      for (const server of servers) {
+        server.close();
+      }
     },
   };
 }
@@ -105,14 +119,14 @@ describe('AbortSignal', () => {
     const tmp = await makeTmpDir('abort');
     await initRepository(path.join(tmp, 'finished'), null, signal);
 
-    const occupied = occupyThreadPool();
-    const queued = ['a', 'b'].map(name => initRepository(path.join(tmp, name), null, signal));
+    const threadPool = await occupyThreadPool();
+    const queued = Promise.allSettled(['a', 'b'].map(name => initRepository(path.join(tmp, name), null, signal)));
     controller.abort();
+    await threadPool.release();
 
-    for (const result of await Promise.allSettled(queued)) {
+    for (const result of await queued) {
       expect(result).toMatchObject({ status: 'rejected', reason: { name: 'AbortError' } });
     }
-    await occupied;
     expect(onabort).toHaveBeenCalledTimes(1);
     await expect(fs.readdir(tmp)).resolves.toEqual(['finished']);
   });

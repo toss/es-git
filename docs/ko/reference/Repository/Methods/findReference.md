@@ -30,6 +30,16 @@ class Repository {
   </li>
 </ul>
 
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">그 밖의 이유로 실패하면 <code>getReference</code>와 같은 에러를 던져요. 예: 올바르지 않은 이름</p>
+  </li>
+</ul>
+
 ## 예제
 
 리포지토리에서 `HEAD` 레퍼런스를 가져와요.

@@ -31,6 +31,6 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">string[]</span>
     <br>
-    <p class="param-description">Array in which to store the resulting OIDs.</p>
+    <p class="param-description">OIDs of the merge bases. Empty if the commits have no common ancestor.</p>
   </li>
 </ul>

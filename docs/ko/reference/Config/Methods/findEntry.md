@@ -26,7 +26,7 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-type">ConfigEntry | null</span>
     <br>
-    <p class="param-description"><code>Config</code> 인스턴스가 소유한 특정 항목을 나타내는 <code>ConfigEntry</code> 개체.</p>
+    <p class="param-description"><code>Config</code> 인스턴스가 소유한 특정 항목을 나타내는 <code>ConfigEntry</code> 개체. 변수가 설정되어 있지 않으면 <code>null</code>을 반환해요.</p>
     <ul class="param-ul">
       <li class="param-li">
         <span class="param-name">includeDepth</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">number</span>
@@ -50,5 +50,15 @@ class Config {
         <p class="param-description">이 항목의 값. 값이 정의되지 않은 경우 값은 <code>null</code>이에요.</p>
       </li>
     </ul>
+  </li>
+</ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">그 밖의 이유로 실패하면 <code>getEntry</code>와 같은 에러를 던져요. 예: UTF-8이 아닌 값</p>
   </li>
 </ul>

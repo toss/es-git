@@ -30,6 +30,16 @@ class Config {
   <li class="param-li param-li-root">
     <span class="param-type">string | null</span>
     <br>
-    <p class="param-description">The value of a string config variable.</p>
+    <p class="param-description">The value of a string config variable. Returns  <code>null</code>  if the variable is not set.</p>
+  </li>
+</ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getString</code>  for any other failure, such as a value that is not valid utf-8.</p>
   </li>
 </ul>

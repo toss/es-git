@@ -44,6 +44,22 @@ try {
 | `rawCode`    | `number`        | libgit2's numeric error code (`git_error_code`), e.g. `-3`.                       |
 | `rawClass`   | `number`        | libgit2's numeric error class (`git_error_t`), e.g. `4`.                          |
 
+## `find*` and `get*`
+
+A `find*` method returns `null` if what you look for does not exist, where the `get*` method throws an error, usually
+with the code `'NotFound'`. Any other failure, such as an invalid name or a corrupt object, throws the same error from
+both.
+
+```ts
+repo.findReference('refs/heads/missing'); // null
+repo.getReference('refs/heads/missing'); // throws, code 'NotFound'
+repo.findReference('a b..c'); // throws, code 'InvalidSpec'
+```
+
+Check input from users with [`isValidOid()`](../reference/Oid/isValidOid.md) or
+[`isValidReferenceName()`](../reference/Reference/isValidReferenceName.md) first. A short ID that passes `isValidOid()`
+can still throw an error with the code `'Ambiguous'` if it has fewer than 4 characters or matches several objects.
+
 ## Error Codes
 
 `GitErrorCode` mirrors libgit2's `git_error_code`.

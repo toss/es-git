@@ -31,3 +31,13 @@ class Repository {
     <p class="param-description">Commit instance found by oid. Returns  <code>null</code>  if the commit does not exist.</p>
   </li>
 </ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws the same error as  <code>getCommit</code>  for any other failure, such as an invalid ID or a corrupt object.</p>
+  </li>
+</ul>
