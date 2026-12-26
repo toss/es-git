@@ -439,7 +439,7 @@ init(
       <li class="param-li">
         <span class="param-name">overwrite</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description"><code>.git/config</code>에 이미 있는 항목을 덮어써요. 기본값은 <code>false</code>예요.</p>
+        <p class="param-description"><code>.git/config</code>에 이미 있는 항목을 덮어쓰고, <code>.gitmodules</code>에 없는 업데이트 규칙은 지워요. 기본값은 <code>false</code>예요.</p>
       </li>
     </ul>
   </li>

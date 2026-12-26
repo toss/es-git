@@ -451,7 +451,7 @@ init(
       <li class="param-li">
         <span class="param-name">overwrite</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">Overwrite entries that <code>.git/config</code> already has. Default: <code>false</code>.</p>
+        <p class="param-description">Overwrite entries that <code>.git/config</code> already has, and remove an update rule that <code>.gitmodules</code> does not have. Default: <code>false</code>.</p>
       </li>
     </ul>
   </li>
