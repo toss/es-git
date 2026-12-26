@@ -4,6 +4,8 @@
 
 상태를 필터링하기 위해 옵션에 pathspec이 주어진 경우, 이름 변경 감지(활성화한 경우)의 결과가 정확하지 않을 수 있다는 점에 주의해요. 이름 변경 감지를 올바르게 수행하려면 모든 파일을 고려할 수 있도록 pathspec 없이 호출해야 해요.
 
+작업 디렉터리에 없는 skip-worktree 비트가 설정된 파일(스파스 체크아웃 밖의 파일 등)은 git처럼 삭제됐다고 보고하지 않아요.
+
 ## 시그니처
 
 ```ts
@@ -113,7 +115,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">updateIndex</span><span class="param-type">boolean</span>
         <br>
-        <p class="param-description">바뀌지 않은 파일의 최신 stat 정보를 인덱스 파일에 다시 써서 이후 호출을 빠르게 해요. <code>noRefresh</code>와 함께 쓸 수 없어요. 기본값: <code>false</code>.</p>
+        <p class="param-description">바뀌지 않은 파일의 최신 stat 정보를 인덱스 파일에 다시 써서 이후 호출을 빠르게 해요. <code>noRefresh</code>와 함께 쓸 수 없어요. 스파스 체크아웃 밖의 파일이 작업 디렉터리에 있으면 효과가 없어요. 기본값: <code>false</code>.</p>
       </li>
     </ul>
   </li>

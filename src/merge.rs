@@ -5,6 +5,7 @@ use crate::handle::{find, Shared};
 use crate::index::Index;
 use crate::reference::Reference;
 use crate::repository::Repository;
+use crate::sparse_checkout::ensure_not_sparse;
 use crate::tree::Tree;
 use crate::util::RenamedFilFavor;
 use git2::oid_array::OidArray;
@@ -396,6 +397,8 @@ impl Repository {
   /// @param {AnnotatedCommit[]} annotatedCommits - Commits to merge.
   /// @param {MergeOptions} [mergeOptions] - Merge options.
   /// @param {CheckoutOptions} [checkoutOptions] - Checkout options.
+  /// @throws Throws if sparse checkout is enabled, because merging does not respect it. Call
+  /// `sparseCheckoutDisable()` first.
   pub fn merge(
     &self,
     annotated_commits: Vec<&AnnotatedCommit>,
@@ -403,6 +406,7 @@ impl Repository {
     checkout_options: Option<CheckoutOptions>,
   ) -> crate::Result<()> {
     let repo = self.inner.get()?;
+    ensure_not_sparse(&repo, "merge")?;
     let annotated_commits = annotated_commits
       .iter()
       .map(|x| x.inner.get())

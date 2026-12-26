@@ -89,6 +89,7 @@ libgit2 gives no chance to stop in these cases, so the promise settles only when
 
 - Resolving the host name, connecting, and waiting for a server that sends nothing.
 - Writing files in a checkout, once the list of changed files is complete.
+- Setting up the sparse checkout of a clone with `sparseCheckout`, which starts once all data is received.
 - Copying objects when you clone from a local path. Use a `file://` URL to be able to stop it.
 
 To stop waiting for a silent server, race the promise against the signal. The call goes on in the background and keeps its thread until the connection ends.

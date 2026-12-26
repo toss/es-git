@@ -140,7 +140,7 @@ impl AsyncOptions for RepositoryOpenOptions {}
 impl AsyncOptions for DiscoverRepositoryOptions {}
 impl AsyncOptions for RepositoryCloneOptions {
   const LEVEL: Level = Level {
-    names: &["bare", "branch", "recursive"],
+    names: &["bare", "branch", "recursive", "sparseCheckout"],
     nested: &[("fetch", &FETCH)],
   };
 }

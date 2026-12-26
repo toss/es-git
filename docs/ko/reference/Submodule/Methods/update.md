@@ -285,6 +285,6 @@ class Submodule {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description"><code>options.fetch.credential</code>에 <code>type</code>별 필수 필드(<code>SSHKeyFromPath</code>의 <code>privateKeyPath</code>, <code>SSHKey</code>의 <code>privateKey</code>, <code>Plain</code>의 <code>password</code>, <code>Username</code>의 <code>username</code>)가 없으면 <code>InvalidArg</code> 오류가 발생해요. 인증이 필요 없는 리모트에도 적용돼요. update 작업이 실패해도 오류가 발생해요.</p>
+    <p class="param-description"><code>options.fetch.credential</code>에 <code>type</code>별 필수 필드(<code>SSHKeyFromPath</code>의 <code>privateKeyPath</code>, <code>SSHKey</code>의 <code>privateKey</code>, <code>Plain</code>의 <code>password</code>, <code>Username</code>의 <code>username</code>)가 없으면 <code>InvalidArg</code> 오류가 발생해요. 인증이 필요 없는 리모트에도 적용돼요. update 작업이 실패해도 오류가 발생해요. 서브모듈에 스파스 체크아웃이 켜져 있고 업데이트가 그 밖의 파일을 쓰게 되면, 파일을 바꾸지 않고 <code>code</code>가 <code>SparseCheckout</code>인 오류가 발생해요. <code>options.checkout.force</code>나 <code>options.checkout.recreateMissing</code>을 켜면 항상 그래요.</p>
   </li>
 </ul>

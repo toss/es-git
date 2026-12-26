@@ -2,6 +2,11 @@
 
 Add or update index entries matching files in the working directory.
 
+Entries with the skip-worktree bit set, such as the files outside a
+sparse checkout, are skipped and `onMatch` is not called for them.
+A file is also skipped if adding it would remove such an entry, for example
+a file `docs` while `docs/a.md` is excluded.
+
 ## Signature
 
 ```ts
@@ -19,7 +24,7 @@ class Index {
     <p class="param-description">A List of file names of shell glob patterns that will matched against files in the repository&#39;s working directory. Each file that matches will be added to the index (either updating an existing entry or adding a new entry).</p>
   </li>
   <li class="param-li param-li-root">
-    <span class="param-name">options</span><span class="param-type">null | IndexAddAllOptions</span>
+    <span class="param-name">options</span><span class="param-type">IndexAddAllOptions | null</span>
     <br>
     <p class="param-description">Options for add or update index entries.</p>
     <ul class="param-ul">
@@ -54,6 +59,11 @@ class Index {
     <span class="param-type">Error</span>
     <br>
     <p class="param-description">This method will fail in bare index instances.</p>
+  </li>
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws if another process changed the sparse checkout after the index was read. Call <code>read(true)</code> first,<br>which discards unsaved changes.</p>
   </li>
 </ul>
 

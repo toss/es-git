@@ -25,6 +25,10 @@ pub enum Error {
   RepositoryClosed,
   #[error("the object is in use by a call that has not returned")]
   InUse,
+  #[error(transparent)]
+  Io(#[from] std::io::Error),
+  #[error("{0}")]
+  SparseCheckout(String),
   #[error("{message}")]
   PushRejected {
     message: String,
@@ -767,6 +771,8 @@ impl From<Error> for napi::Error {
       Error::RepositoryClosed => ErrorData::plain("RepositoryClosed", value.to_string()),
       Error::InUse => ErrorData::plain("GenericFailure", value.to_string()),
       Error::InvalidSignature(_) => ErrorData::plain("InvalidArg", value.to_string()),
+      Error::Io(e) => ErrorData::plain("Io", format!("io error: {e}")),
+      Error::SparseCheckout(message) => ErrorData::plain("SparseCheckout", message),
       Error::PushRejected { message, references } => ErrorData {
         message,
         code: PUSH_REJECTED_CODE.to_string(),

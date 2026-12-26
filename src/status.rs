@@ -1,8 +1,9 @@
 use crate::diff::DiffDelta;
-use crate::handle::{find_through_objects, Positions, Shared};
+use crate::handle::{find_through_objects, Shared};
 use crate::iterable::next_or_throw;
 use crate::repository::Repository;
-use crate::util::reject_nul;
+use crate::sparse_checkout::{find_entry, with_present_files};
+use crate::util::{has_nul, reject_nul, to_repo_path};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
 use napi_derive::napi;
@@ -165,7 +166,8 @@ pub struct StatusOptions {
   /// Default: `false`.
   pub no_refresh: Option<bool>,
   /// Write refreshed stat information for unchanged files back to the index
-  /// file, which speeds up later calls. Cannot be combined with `noRefresh`.
+  /// file, which speeds up later calls. Cannot be combined with `noRefresh`. Has no
+  /// effect while a file outside a sparse checkout is in the working directory.
   /// Default: `false`.
   pub update_index: Option<bool>,
   /// Report files whose information (`stat`) cannot be read, as `wtUnreadable`, instead
@@ -281,13 +283,121 @@ impl TryFrom<StatusOptions> for git2::StatusOptions {
   }
 }
 
+/// What libgit2 lists without options.
+fn default_options() -> git2::StatusOptions {
+  let mut options = git2::StatusOptions::new();
+  options
+    .include_untracked(true)
+    .include_ignored(true)
+    .recurse_untracked_dirs(true);
+  options
+}
+
+/// Like `Repository::status_file()`, but does not read the index again. `None` where that fails.
+fn status_without_refresh(repo: &git2::Repository, path: &str) -> crate::Result<Option<git2::Status>> {
+  if has_nul(path) {
+    return Ok(None);
+  }
+  let mut options = default_options();
+  options
+    .recurse_ignored_dirs(true)
+    .include_unmodified(true)
+    .disable_pathspec_match(true)
+    .no_refresh(true)
+    .pathspec(path);
+  let statuses = repo.statuses(Some(&mut options))?;
+  let entry = statuses.get(0).filter(|_| statuses.len() == 1);
+  Ok(
+    entry
+      .filter(|x| x.path_bytes().eq_ignore_ascii_case(path.as_bytes()))
+      .map(|x| x.status()),
+  )
+}
+
+fn is_skip_worktree(index: &git2::Index, path: &[u8]) -> bool {
+  find_entry(index, path)
+    .is_some_and(|entry| entry.flags_extended & git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits() != 0)
+}
+
+/// Removes the `WT_DELETED` libgit2 reports for skip-worktree entries that are missing from the
+/// working directory (libgit2#5813). git treats them as unmodified.
+fn hide_skip_worktree_deletion(
+  status: git2::Status,
+  is_skip_worktree: impl FnOnce() -> crate::Result<bool>,
+) -> crate::Result<(git2::Status, bool)> {
+  if status.contains(git2::Status::WT_DELETED) && is_skip_worktree()? {
+    Ok((status - git2::Status::WT_DELETED, true))
+  } else {
+    Ok((status, false))
+  }
+}
+
+/// The path of the entry in the index, which differs from `path_bytes()` for staged renames.
+fn index_path<'a>(entry: &'a git2::StatusEntry) -> &'a [u8] {
+  entry
+    .index_to_workdir()
+    .and_then(|delta| delta.old_file().path_bytes())
+    .unwrap_or_else(|| entry.path_bytes())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct VisibleStatus {
+  position: usize,
+  skip_worktree: bool,
+}
+
+impl VisibleStatus {
+  fn entry(self, statuses: &git2::Statuses) -> Option<StatusEntry> {
+    let mut entry = statuses.get(self.position).map(StatusEntry::from)?;
+    if self.skip_worktree {
+      entry.status -= git2::Status::WT_DELETED;
+      entry.index_to_workdir = None;
+    }
+    Some(entry)
+  }
+}
+
+fn visible_statuses(
+  repo: &git2::Repository,
+  statuses: &git2::Statuses,
+  include_unmodified: bool,
+) -> crate::Result<Vec<VisibleStatus>> {
+  let mut index = None;
+  let mut visible = Vec::with_capacity(statuses.len());
+  for (position, entry) in statuses.iter().enumerate() {
+    let (status, skip_worktree) = hide_skip_worktree_deletion(entry.status(), || {
+      if index.is_none() {
+        index = Some(repo.index()?);
+      }
+      Ok(
+        index
+          .as_ref()
+          .is_some_and(|index| is_skip_worktree(index, index_path(&entry))),
+      )
+    })?;
+    if skip_worktree && status.is_empty() && !include_unmodified {
+      continue;
+    }
+    visible.push(VisibleStatus {
+      position,
+      skip_worktree,
+    });
+  }
+  Ok(visible)
+}
+
 #[napi]
 /// A container for a list of status information about a repository.
 ///
 /// Iterate over it, or use `len()` and `get(index)`. It is not an array:
 /// `statuses[0]` is `undefined`.
+///
+/// Files with the skip-worktree bit set that are missing from the working
+/// directory, such as the files outside a sparse checkout, are not reported as
+/// deleted, matching git.
 pub struct Statuses {
   pub(crate) inner: Shared<git2::Statuses<'static>>,
+  pub(crate) visible: Vec<VisibleStatus>,
 }
 
 #[napi]
@@ -307,7 +417,8 @@ impl Statuses {
   /// @returns A status entry from this list at the specified index. Returns `null` if the status
   /// entry does not exist.
   pub fn get(&self, index: u32) -> crate::Result<Option<StatusEntry>> {
-    Ok(self.inner.get()?.get(index as usize).map(StatusEntry::from))
+    let statuses = self.inner.get()?;
+    Ok(self.visible.get(index as usize).and_then(|x| x.entry(&statuses)))
   }
 
   #[napi(catch_unwind)]
@@ -324,7 +435,8 @@ impl Statuses {
   /// @returns If there are no changes in status (according to the options given
   /// when the status list was created), this should return 0.
   pub fn len(&self) -> crate::Result<f64> {
-    Ok(self.inner.get()?.len() as f64)
+    self.inner.get()?;
+    Ok(self.visible.len() as f64)
   }
 
   #[napi(catch_unwind)]
@@ -338,21 +450,25 @@ impl Statuses {
   ///
   /// @returns Return `true` if there is no status entry in this list.
   pub fn is_empty(&self) -> crate::Result<bool> {
-    Ok(self.inner.get()?.is_empty())
+    self.inner.get()?;
+    Ok(self.visible.is_empty())
   }
 
   #[napi(catch_unwind)]
   /// Returns an iterator over the statuses in this list.
   pub fn iter(&self) -> crate::Result<StatusesIter> {
+    self.inner.get()?;
     Ok(StatusesIter {
-      entries: Positions::new(&self.inner, git2::Statuses::len)?,
+      statuses: self.inner.clone(),
+      visible: self.visible.clone().into_iter(),
     })
   }
 }
 
 #[napi(iterator)]
 pub struct StatusesIter {
-  entries: Positions<git2::Statuses<'static>>,
+  statuses: Shared<git2::Statuses<'static>>,
+  visible: std::vec::IntoIter<VisibleStatus>,
 }
 
 #[napi]
@@ -363,7 +479,8 @@ impl<'env> ScopedGenerator<'env> for StatusesIter {
 
   fn next(&mut self, env: &'env Env, _value: Option<Self::Next>) -> Option<Self::Yield> {
     next_or_throw(env, || {
-      self.entries.next(|statuses, x| statuses.get(x).map(StatusEntry::from))
+      let statuses = self.statuses.get()?;
+      Ok(self.visible.next().and_then(|x| x.entry(&statuses)))
     })
   }
 }
@@ -503,6 +620,10 @@ impl Repository {
   /// detection, there is no choice but to do a full `statuses` and scan
   /// through looking for the path that you are interested in.
   ///
+  /// A file with the skip-worktree bit set that is missing from the working
+  /// directory, such as a file outside a sparse checkout, is not reported as
+  /// deleted, matching git.
+  ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
@@ -515,7 +636,19 @@ impl Repository {
   /// @returns The `Status` of this single file.
   /// @throws Throws error if the status file does not exist.
   pub fn get_status_file(&self, path: String) -> crate::Result<Status> {
-    Ok(self.inner.get()?.status_file(Path::new(&path))?.into())
+    let path = to_repo_path(&path);
+    let repo = self.inner.get()?;
+    let status = with_present_files(&self.inner, None, true, |has_cleared_bits| {
+      let status = has_cleared_bits
+        .then(|| status_without_refresh(&repo, &path))
+        .transpose()?;
+      match status.flatten() {
+        Some(status) => Ok(status),
+        None => Ok(repo.status_file(Path::new(&*path))?),
+      }
+    })?;
+    let (status, _) = hide_skip_worktree_deletion(status, || Ok(is_skip_worktree(&repo.index()?, path.as_bytes())))?;
+    Ok(status.into())
   }
 
   #[napi(catch_unwind)]
@@ -535,6 +668,10 @@ impl Repository {
   /// information to check renames correctly. To check file status with rename
   /// detection, there is no choice but to do a full `statuses` and scan
   /// through looking for the path that you are interested in.
+  ///
+  /// A file with the skip-worktree bit set that is missing from the working
+  /// directory, such as a file outside a sparse checkout, is not reported as
+  /// deleted, matching git.
   ///
   /// @category Repository/Methods
   /// @signature
@@ -560,6 +697,10 @@ impl Repository {
   /// not be accurate. To do rename detection properly, this must be called
   /// with no pathspec so that all files can be considered.
   ///
+  /// A file with the skip-worktree bit set that is missing from the working
+  /// directory, such as a file outside a sparse checkout, is not reported as
+  /// deleted, matching git.
+  ///
   /// @category Repository/Methods
   /// @signature
   /// ```ts
@@ -584,10 +725,22 @@ impl Repository {
   /// }
   /// ```
   pub fn statuses(&self, options: Option<StatusOptions>) -> crate::Result<Statuses> {
-    let updates_index = options.as_ref().is_some_and(|x| x.update_index == Some(true));
+    let is_set = |get: fn(&StatusOptions) -> Option<bool>| options.as_ref().and_then(get) == Some(true);
+    let refresh = !is_set(|x| x.no_refresh);
+    let include_unmodified = is_set(|x| x.include_unmodified);
+    let updates_index = is_set(|x| x.update_index);
     let mut options = options.map(git2::StatusOptions::try_from).transpose()?;
-    let _index = updates_index.then(|| self.inner.change_index()).transpose()?;
-    let inner = self.inner.derive(|repo| repo.statuses(options.as_mut()))?;
-    Ok(Statuses { inner })
+    let index = updates_index.then(|| self.inner.change_index()).transpose()?;
+    let inner = with_present_files(&self.inner, index, refresh, |has_cleared_bits| {
+      if has_cleared_bits {
+        options
+          .get_or_insert_with(default_options)
+          .update_index(false)
+          .no_refresh(true);
+      }
+      self.inner.derive(|repo| repo.statuses(options.as_mut()))
+    })?;
+    let visible = visible_statuses(&*self.inner.get()?, &*inner.get()?, include_unmodified)?;
+    Ok(Statuses { inner, visible })
   }
 }

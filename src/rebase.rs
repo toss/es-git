@@ -6,6 +6,7 @@ use crate::iterable::next_or_throw;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
 use crate::signature::{to_git_signature, SignaturePayload};
+use crate::sparse_checkout::ensure_not_sparse;
 use crate::util::{reject_nul, RenamedInmemory};
 use napi::bindgen_prelude::*;
 use napi::iterator::ScopedGenerator;
@@ -405,6 +406,13 @@ impl TryFrom<RebaseOptions> for git2::RebaseOptions<'_> {
   }
 }
 
+fn ensure_rebase_allowed(repo: &git2::Repository, options: Option<&RebaseOptions>) -> crate::Result<()> {
+  if options.is_some_and(RebaseOptions::is_in_memory) {
+    return Ok(());
+  }
+  ensure_not_sparse(repo, "rebase")
+}
+
 #[napi]
 impl Repository {
   #[napi(catch_unwind)]
@@ -436,6 +444,8 @@ impl Repository {
   /// @param {RebaseOptions | undefined | null} [options] - Fine-grained control of the rebase
   /// behavior, such as checkout options, merge options, and in-memory rebase.
   /// @returns The initialized rebase handle to iterate and apply steps.
+  /// @throws Throws if sparse checkout is enabled and `options.inMemory` is not `true`, because
+  /// rebasing in the working directory does not respect it. Call `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -462,6 +472,7 @@ impl Repository {
     onto: Option<&AnnotatedCommit>,
     options: Option<RebaseOptions>,
   ) -> crate::Result<Rebase> {
+    ensure_rebase_allowed(&*self.inner.get()?, options.as_ref())?;
     let mut options = options.map(git2::RebaseOptions::try_from).transpose()?;
     let branch = branch.map(|x| x.inner.get()).transpose()?;
     let upstream = upstream.map(|x| x.inner.get()).transpose()?;
@@ -494,7 +505,11 @@ impl Repository {
   /// behavior, such as checkout options, merge options, and in-memory rebase.
   /// @returns The initialized rebase handle to iterate and apply steps.
   /// @throws Throws if the existing rebase was not found.
+  /// @throws Throws if sparse checkout is enabled, because continuing or aborting a rebase does not respect it.
+  /// Call `sparseCheckoutDisable()` first.
   pub fn open_rebase(&self, options: Option<RebaseOptions>) -> crate::Result<Rebase> {
+    // libgit2 opens the rebase on disk even if `inMemory` is set.
+    ensure_not_sparse(&*self.inner.get()?, "openRebase")?;
     let mut options = options.map(git2::RebaseOptions::try_from).transpose()?;
     let inner = self.inner.derive(|repo| repo.open_rebase(options.as_mut()))?;
     Ok(Rebase::new(inner, options))

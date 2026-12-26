@@ -154,3 +154,13 @@ class Repository {
     </ul>
   </li>
 </ul>
+
+### 에러
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">스파스 체크아웃이 켜져 있을 때 <code>force</code>나 <code>recreateMissing</code>을 설정하면 에러를 던져요. 이 옵션은 스파스 체크아웃과 상관없이 모든 파일을 쓰기 때문이에요. 인덱스에 스파스 체크아웃 밖의 파일이 추가되거나 바뀌어 있거나, 그런 파일이 있는 디렉터리 자리에 파일이 있어도 에러를 던져요. 먼저 <code>sparseCheckoutDisable()</code>을 호출하세요.</p>
+  </li>
+</ul>

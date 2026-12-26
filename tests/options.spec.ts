@@ -129,6 +129,7 @@ const cloneOptions: Record<keyof RepositoryCloneOptions, true | Level> = {
   bare: true,
   branch: true,
   recursive: true,
+  sparseCheckout: true,
   fetch: fetchOptions,
 };
 const pullOptions: Record<keyof PullOptions, true | Level> = {

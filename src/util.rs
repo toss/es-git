@@ -2,6 +2,7 @@ use bitflags::Flags;
 use napi::bindgen_prelude::{Env, FromNapiValue, ToNapiValue, Unknown};
 use napi::{sys, JsValue, ValueType};
 use std::any::Any;
+use std::borrow::Cow;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
@@ -21,6 +22,15 @@ pub(crate) fn path_to_string(p: &Path) -> String {
     let path_buf = p.as_os_str().encode_wide().collect::<Vec<u16>>();
     let str = String::from_utf16_lossy(path_buf.as_slice()).to_string();
     str
+  }
+}
+
+/// The name in the index of a path given by the caller, which libgit2 looks up with forward slashes on Windows too.
+pub(crate) fn to_repo_path(path: &str) -> Cow<'_, str> {
+  if cfg!(windows) {
+    Cow::Owned(path.replace('\\', "/"))
+  } else {
+    Cow::Borrowed(path)
   }
 }
 

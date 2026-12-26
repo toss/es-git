@@ -17,6 +17,10 @@ information to check renames correctly. To check file status with rename
 detection, there is no choice but to do a full `statuses` and scan
 through looking for the path that you are interested in.
 
+A file with the skip-worktree bit set that is missing from the working
+directory, such as a file outside a sparse checkout, is not reported as
+deleted, matching git.
+
 ## Signature
 
 ```ts
@@ -112,6 +116,10 @@ class Repository {
         <span class="param-name">wtUnreadable</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">boolean</span>
         <br>
         <p class="param-description">File information (<code>stat</code>) could not be read. Only set with <code>includeUnreadable</code>. Lacking read permission on the file itself does not set it.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">wtUnreadable</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">boolean</span>
+        <br>
       </li>
     </ul>
   </li>

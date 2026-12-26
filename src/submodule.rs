@@ -4,6 +4,7 @@ use crate::handle::{find, Parked, Shared};
 use crate::options::{FormerBooleanArg, FormerSignalArg, NoOptions, OptionsArg};
 use crate::remote::{configured_redirect, default_fetch_options, CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
+use crate::sparse_checkout::{ensure_checkout_stays_sparse, ensure_submodule_not_sparse, guard_index, IndexUse};
 use crate::util;
 use crate::util::bitflags_contain;
 use git2::build::CheckoutBuilder;
@@ -457,6 +458,8 @@ fn restore_callback_failure(fetch: Option<&FetchOptions>, error: git2::Error) ->
   }
 }
 
+const FIRST_CHECKOUT: &str = "the first checkout of a submodule";
+
 type GitResult<T> = std::result::Result<T, git2::Error>;
 
 fn io_error(error: std::io::Error) -> git2::Error {
@@ -885,9 +888,30 @@ pub(crate) fn update_submodule(
 
   let result = match existing {
     Some(submodule_repo) if !is_first => {
-      update_existing(&submodule_repo, target, &mut fetch_options, checkout, options)
+      let commit = find_or_fetch_commit(&submodule_repo, target, &mut fetch_options, allow_fetch);
+      let commit = callback_error.check(commit.map_err(|e| restore_callback_failure(fetch, e)))?;
+      if is_unborn(&submodule_repo).map_err(crate::Error::from)? {
+        ensure_submodule_not_sparse(&submodule_repo, FIRST_CHECKOUT)?;
+      } else {
+        let checkout = options.and_then(|x| x.checkout.as_ref());
+        let rewrites_all = checkout.is_some_and(|x| x.force == Some(true) || x.recreate_missing == Some(true));
+        if rewrites_all {
+          ensure_submodule_not_sparse(&submodule_repo, "updating a submodule with force or recreateMissing")?;
+        }
+        ensure_checkout_stays_sparse(
+          &submodule_repo,
+          &submodule_repo.index().map_err(crate::Error::from)?,
+          commit.as_object(),
+          checkout,
+          "updating a submodule to a commit",
+        )?;
+      }
+      update_existing(&submodule_repo, &commit, checkout, options)
     }
     existing => {
+      if let Some(submodule_repo) = &existing {
+        ensure_submodule_not_sparse(submodule_repo, FIRST_CHECKOUT)?;
+      }
       let url = configured_url(repo, submodule, &name, init).map_err(crate::Error::from)?;
       fetch_like_clone(&mut fetch_options, options);
       existing
@@ -971,31 +995,37 @@ fn update_first(
   std::fs::remove_file(repo.path().join(UNFINISHED_MARKER)).map_err(io_error)
 }
 
+fn find_or_fetch_commit<'a>(
+  repo: &'a git2::Repository,
+  id: git2::Oid,
+  fetch: &mut git2::FetchOptions<'_>,
+  allow_fetch: bool,
+) -> GitResult<git2::Commit<'a>> {
+  match repo.find_commit(id) {
+    Err(e) if e.code() == git2::ErrorCode::NotFound && allow_fetch => {
+      default_remote(repo)?.fetch::<&str>(&[], Some(fetch), None)?;
+      repo.find_commit(id)
+    }
+    commit => commit,
+  }
+}
+
 fn update_existing(
   repo: &git2::Repository,
-  target: git2::Oid,
-  fetch: &mut git2::FetchOptions<'_>,
+  commit: &git2::Commit<'_>,
   checkout: CheckoutBuilder<'static>,
   options: Option<&SubmoduleUpdateOptions>,
 ) -> GitResult<()> {
-  let allow_fetch = options.and_then(|x| x.allow_fetch).unwrap_or(true);
-  let commit = match repo.find_commit(target) {
-    Err(e) if e.code() == git2::ErrorCode::NotFound && allow_fetch => {
-      default_remote(repo)?.fetch::<&str>(&[], Some(fetch), None)?;
-      repo.find_commit(target)?
-    }
-    commit => commit?,
-  };
   // A lock left by another process must stop the call before the checkout: a retry conflicts with the files it added.
   let mut transaction = repo.transaction()?;
   transaction.lock_ref("HEAD")?;
   if is_unborn(repo)? {
-    checkout_first(repo, &commit, checkout, options)?;
+    checkout_first(repo, commit, checkout, options)?;
   } else {
-    checkout_tree(repo, &commit, checkout)?;
+    checkout_tree(repo, commit, checkout)?;
   }
   drop(transaction);
-  repo.set_head_detached(target)
+  repo.set_head_detached(commit.id())
 }
 
 fn clone_submodule(
@@ -1007,6 +1037,9 @@ fn clone_submodule(
   let mut fetch_options = fetch_options(submodule, fetch, &callback_error)?;
   let checkout = checkout_builder(options)?;
   fetch_like_clone(&mut fetch_options, options);
+  if let Ok(repo) = submodule.open() {
+    ensure_submodule_not_sparse(&repo, FIRST_CHECKOUT)?;
+  }
   let clone = || {
     let repo = submodule.open()?;
     if !is_unborn(&repo)? {
@@ -1422,9 +1455,18 @@ impl Submodule {
   /// Otherwise, you must explicitly call `write()` on an `Index` later on.
   pub fn add_to_index(&self, write_index: Option<bool>) -> crate::Result<()> {
     let mut submodule = self.inner.get_mut()?;
-    let _index = self.inner.change_index()?;
-    submodule.add_to_index(write_index.unwrap_or_default())?;
-    Ok(())
+    let index = self.parent.index()?;
+    if write_index != Some(true) {
+      return index.change_entry(|| {
+        let _index = self.inner.change_index()?;
+        Ok(submodule.add_to_index(false)?)
+      });
+    }
+    index.save_entries(|| {
+      let _index = self.inner.change_index()?;
+      guard_index(&self.parent, IndexUse::InMemory)?;
+      Ok(submodule.add_to_index(true)?)
+    })
   }
 
   #[napi(catch_unwind)]
@@ -1444,9 +1486,11 @@ impl Submodule {
   /// ```
   pub fn add_finalize(&self) -> crate::Result<()> {
     let mut submodule = self.inner.get_mut()?;
-    let _index = self.inner.change_index()?;
-    submodule.add_finalize()?;
-    Ok(())
+    self.parent.index()?.save_entries(|| {
+      let _index = self.inner.change_index()?;
+      guard_index(&self.parent, IndexUse::InMemory)?;
+      Ok(submodule.add_finalize()?)
+    })
   }
 
   #[napi(catch_unwind)]
@@ -1475,6 +1519,8 @@ impl Submodule {
   /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
   /// `username` for `Username`),
   /// even if the remote does not require authentication. Throws an error if the update fails.
+  /// Throws an error with the code `SparseCheckout`, and changes no file, if the submodule has a sparse checkout and the
+  /// update would write files outside it, as `options.checkout.force` and `options.checkout.recreateMissing` always do.
   /// The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that
   /// differs from the one to check out. `options.checkout.force` overwrites such files.
   pub fn update(

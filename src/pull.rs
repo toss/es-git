@@ -1,11 +1,13 @@
 use crate::abort::{check_aborted, may_continue_checkout, stoppable, AbortSignal, AsyncTask};
 use crate::error::PullConflictCode;
 use crate::handle::Parked;
+use crate::index::{has_checksum, same_entries, STAGE_MASK};
 use crate::merge::MergeOptions;
 use crate::options::OptionsArg;
 use crate::remote::{CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
 use crate::signature::{configured_signature, SignaturePayload};
+use crate::sparse_checkout::ensure_not_sparse;
 use crate::util::RenamedPullSignature;
 use git2::{ErrorCode, Oid};
 use napi::bindgen_prelude::*;
@@ -13,7 +15,6 @@ use napi_derive::napi;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 #[napi(string_enum)]
@@ -149,7 +150,7 @@ impl Repository {
       )));
     }
     let _index = self.inner.change_index()?;
-    Ok(ensure_index_saved(&repo))
+    Ok(ensure_index_saved(&repo, self.inner.has_unsaved_index()?))
   }
 }
 
@@ -199,8 +200,8 @@ impl Repository {
   /// `fetchHead` is the fetched commit id, and `strategy` is the strategy used after applying git config.
   ///
   /// @throws Throws without changing the local branch when the repository is bare, another
-  /// operation (merge, rebase, ...) is in progress, the index has conflicts, HEAD is detached and
-  /// `remote` or `branch` is missing, the current branch has no upstream, `branch` is not a valid
+  /// operation (merge, rebase, ...) is in progress, the index has conflicts, sparse checkout is
+  /// enabled, HEAD is detached and `remote` or `branch` is missing, the current branch has no upstream, `branch` is not a valid
   /// branch name, `mergeOptions.failOnConflict` is `true`, `pull.rebase` is `merges` or
   /// `interactive`, the fetch fails, the branches have diverged with the `FfOnly` strategy, a
   /// rebase is requested with uncommitted changes, a merge is needed and something is staged or
@@ -312,8 +313,9 @@ fn edited_files(repo: &git2::Repository, touched: &Touched) -> std::result::Resu
 ///
 /// libgit2 tracks unsaved changes but does not expose them, so this compares the entries with the file. A difference
 /// can also mean that another process wrote the file: `read(false)` then replaces the entries, and keeps them
-/// otherwise. Without a checksum in the file it always replaces them, so the two cases cannot be told apart.
-fn ensure_index_saved(repo: &git2::Repository) -> Result<()> {
+/// otherwise. Without a checksum in the file it always replaces them, so the two cases cannot be told apart. `is_changed`
+/// tells that the difference has unsaved changes in any case.
+fn ensure_index_saved(repo: &git2::Repository, is_changed: bool) -> Result<()> {
   let mut index = repo.index().map_err(git)?;
   let Some(path) = index.path().map(Path::to_path_buf) else {
     return Ok(());
@@ -322,7 +324,7 @@ fn ensure_index_saved(repo: &git2::Repository) -> Result<()> {
   if same_entries(&index, &saved) {
     return Ok(());
   }
-  if has_checksum(&path)? {
+  if !is_changed && has_checksum(&path).map_err(|e| pull_error(format!("could not read the index file: {e}")))? {
     index.read(false).map_err(git)?;
     if same_entries(&index, &saved) {
       return Ok(());
@@ -331,43 +333,6 @@ fn ensure_index_saved(repo: &git2::Repository) -> Result<()> {
   Err(pull_error(
     "the index has unsaved changes; call `write()` on it, or `read(true)` to discard them, first".to_string(),
   ))
-}
-
-/// git writes zeros in place of the checksum at the end of the file when `index.skipHash` is set.
-fn has_checksum(index: &Path) -> Result<bool> {
-  const CHECKSUM_START: SeekFrom = SeekFrom::End(-20);
-  let mut checksum = [0; 20];
-  File::open(index)
-    .and_then(|mut x| {
-      x.seek(CHECKSUM_START)?;
-      x.read_exact(&mut checksum)
-    })
-    .map_err(|e| pull_error(format!("could not read the index file: {e}")))?;
-  Ok(checksum != [0; 20])
-}
-
-/// Whether two indexes hold the same content, ignoring cached file stats.
-///
-/// The index of a repository with `core.ignorecase` is ordered differently from one opened by its path. Version 2 turns
-/// into 3 in the file, but not in memory, when an entry needs extended flags.
-fn same_entries(a: &git2::Index, b: &git2::Index) -> bool {
-  const ASSUME_UNCHANGED: u16 = 0x8000;
-  const INTENT_TO_ADD_AND_SKIP_WORKTREE: u16 = 0x6000;
-  let content = |x: git2::IndexEntry| {
-    (
-      x.path,
-      x.id,
-      x.mode,
-      x.flags & (STAGE_MASK | ASSUME_UNCHANGED),
-      x.flags_extended & INTENT_TO_ADD_AND_SKIP_WORKTREE,
-    )
-  };
-  let sorted = |index: &git2::Index| {
-    let mut entries = index.iter().map(content).collect::<Vec<_>>();
-    entries.sort_unstable();
-    entries
-  };
-  a.version().max(3) == b.version().max(3) && a.len() == b.len() && sorted(a) == sorted(b)
 }
 
 #[derive(PartialEq, Eq)]
@@ -477,6 +442,7 @@ fn pull(repo: &git2::Repository, options: Option<PullOptions>) -> Result<PullRes
     git2::Signature::try_from(payload.clone())?;
   }
   ensure_can_pull(repo)?;
+  ensure_not_sparse(repo, "pull")?;
 
   let head = Head::read(repo)?;
   let config = repo.config().and_then(|mut x| x.snapshot()).map_err(git)?;
@@ -633,6 +599,7 @@ fn ensure_related(repo: &git2::Repository, head: Oid, fetched: Oid) -> Result<()
 /// The fetch can take long enough for another process to switch branches, commit or start a merge.
 fn ensure_unchanged(repo: &git2::Repository, head: &Head) -> Result<()> {
   ensure_can_pull(repo)?;
+  ensure_not_sparse(repo, "pull")?;
   if Head::read(repo)? != *head {
     return Err(pull_error(format!(
       "HEAD or '{}' was changed while fetching; nothing was integrated",
@@ -967,7 +934,6 @@ fn canonical_mode(mode: u32) -> u32 {
 }
 
 const SUBMODULE_MODE: u32 = 0o160_000;
-const STAGE_MASK: u16 = 0x3000;
 
 /// What a checkout leaves at a path it changes.
 #[derive(Clone, Copy, PartialEq, Eq)]

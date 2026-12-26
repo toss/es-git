@@ -37,3 +37,13 @@ class Repository {
     </ul>
   </li>
 </ul>
+
+### Throws
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">Throws if sparse checkout is enabled and the diff touches files outside it, or adds a file in place of a<br>directory with such files. Call <code>sparseCheckoutDisable()</code> first.</p>
+  </li>
+</ul>

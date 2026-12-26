@@ -4,6 +4,7 @@ use crate::handle::Shared;
 use crate::index::Index;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
+use crate::sparse_checkout::ensure_not_sparse;
 use crate::util::options_with_mainline;
 use napi::bindgen_prelude::{Env, Unknown};
 use napi_derive::napi;
@@ -101,6 +102,8 @@ impl Repository {
   /// @param {RevertOptions} [options] - Options for the revert operation.
   /// @throws {Error} If the commit is a merge commit and no mainline is specified.
   /// @throws {Error} If there are conflicts during the revert operation.
+  /// @throws {Error} If sparse checkout is enabled, because reverting does not respect it. Call
+  /// `sparseCheckoutDisable()` first.
   ///
   /// @example
   /// ```ts
@@ -120,6 +123,7 @@ impl Repository {
   /// ```
   pub fn revert(&self, commit: &Commit, options: Option<RevertOptions>) -> crate::Result<()> {
     let repo = self.inner.get()?;
+    ensure_not_sparse(&repo, "revert")?;
     let mut git_options = options.map(git2::RevertOptions::try_from).transpose()?;
     let _index = self.inner.change_index()?;
     repo
