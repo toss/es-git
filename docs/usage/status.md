@@ -1,6 +1,6 @@
 # Status
 
-To see which files changed, like `git status`, use [`statuses()`](../reference/Repository/Methods/statuses.md). It compares `HEAD` with the index and the index with the working directory, and returns an entry for every path that differs.
+To see which files changed, like `git status`, use [`statuses()`](../reference/Repository.md#statuses). It compares `HEAD` with the index and the index with the working directory, and returns an entry for every path that differs.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -26,7 +26,7 @@ Without options, untracked files (including the files inside untracked directori
 
 ## Choosing What to Report
 
-Pass [`StatusOptions`](../reference/Repository/Methods/statuses.md) to change that. The example below looks only under `src/` and leaves out ignored files.
+Pass [`StatusOptions`](../reference/Repository.md#statuses) to change that. The example below looks only under `src/` and leaves out ignored files.
 
 ```ts
 const statuses = repo.statuses({ pathspecs: ['src/*'], includeIgnored: false });

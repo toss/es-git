@@ -22,7 +22,7 @@ es-git은 git의 콘(cone) 모드를 지원해요. `git sparse-checkout set --co
 
 ## 스파스 체크아웃으로 클론하기
 
-[`cloneRepository()`](../reference/Repository/cloneRepository.md)에 `sparseCheckout`을 넘기면 주어진 디렉터리만
+[`cloneRepository()`](../reference/Repository.md#cloneRepository)에 `sparseCheckout`을 넘기면 주어진 디렉터리만
 체크아웃해요. 히스토리는 전부 가져오고, 작업 디렉터리만 스파스해요.
 
 ```ts
@@ -37,10 +37,10 @@ const repo = await cloneRepository('https://github.com/toss/es-git', '/path/to/c
 
 ## 기존 리포지토리에 설정하기
 
-[`sparseCheckoutSet()`](../reference/Repository/Methods/sparseCheckoutSet.md)은 디렉터리 목록을 바꾸고,
-[`sparseCheckoutAdd()`](../reference/Repository/Methods/sparseCheckoutAdd.md)는 목록에 추가하고,
-[`sparseCheckoutList()`](../reference/Repository/Methods/sparseCheckoutList.md)는 목록을 돌려줘요.
-[`isSparseCheckout()`](../reference/Repository/Methods/isSparseCheckout.md)는 es-git과 git 중 누가 설정했든 스파스
+[`sparseCheckoutSet()`](../reference/Repository.md#sparseCheckoutSet)은 디렉터리 목록을 바꾸고,
+[`sparseCheckoutAdd()`](../reference/Repository.md#sparseCheckoutAdd)는 목록에 추가하고,
+[`sparseCheckoutList()`](../reference/Repository.md#sparseCheckoutList)는 목록을 돌려줘요.
+[`isSparseCheckout()`](../reference/Repository.md#isSparseCheckout)는 es-git과 git 중 누가 설정했든 스파스
 체크아웃이 켜져 있는지 알려줘요.
 
 ```ts
@@ -58,7 +58,7 @@ console.log(repo.sparseCheckoutList()); // ["packages/app", "packages/shared"]
 세그먼트가 있는 경로는 거부해요. 끝의 슬래시와 중복은 제거하고, 목록의 다른 디렉터리 안에 있는 디렉터리는 빼요.
 
 git처럼, 체크아웃 밖으로 나가는 파일에 로컬 변경이 있으면 지우지 않아요. 그런 파일은 `keptPaths`로 돌려줘요. 변경을
-커밋하거나 버린 다음 [`sparseCheckoutReapply()`](../reference/Repository/Methods/sparseCheckoutReapply.md)를 호출하면
+커밋하거나 버린 다음 [`sparseCheckoutReapply()`](../reference/Repository.md#sparseCheckoutReapply)를 호출하면
 지워져요.
 
 ```ts
@@ -82,11 +82,11 @@ if (keptPaths.length > 0) {
 
 ## 읽고 커밋하기
 
-[`statuses()`](../reference/Repository/Methods/statuses.md),
-[`getStatusFile()`](../reference/Repository/Methods/getStatusFile.md),
-[`findStatusFile()`](../reference/Repository/Methods/findStatusFile.md)는 체크아웃 밖의 파일을 삭제됐다고 보고하지 않아요.
-[`addAll()`](../reference/Index/Methods/addAll.md), [`updateAll()`](../reference/Index/Methods/updateAll.md),
-[`removeAll()`](../reference/Index/Methods/removeAll.md)은 그런 파일을 건너뛰기 때문에, 커밋해도 `HEAD`에 있는 그대로
+[`statuses()`](../reference/Repository.md#statuses),
+[`getStatusFile()`](../reference/Repository.md#getStatusFile),
+[`findStatusFile()`](../reference/Repository.md#findStatusFile)는 체크아웃 밖의 파일을 삭제됐다고 보고하지 않아요.
+[`addAll()`](../reference/Index.md#addAll), [`updateAll()`](../reference/Index.md#updateAll),
+[`removeAll()`](../reference/Index.md#removeAll)은 그런 파일을 건너뛰기 때문에, 커밋해도 `HEAD`에 있는 그대로
 남아요.
 
 ```ts
@@ -104,7 +104,7 @@ repo.commit(repo.getTree(index.writeTree()), 'update app', {
 ```
 
 인덱스를 읽은 뒤에 git CLI 같은 다른 프로세스가 스파스 체크아웃을 바꾸면, 이 세 메서드는 잘못된 파일을 스테이징하지 않도록
-`SparseCheckout` 에러를 던져요. 예전 인덱스로 그 변경을 덮어쓰게 되는 [`write()`](../reference/Index/Methods/write.md),
+`SparseCheckout` 에러를 던져요. 예전 인덱스로 그 변경을 덮어쓰게 되는 [`write()`](../reference/Index.md#write),
 `apply()`, `checkoutIndex()`, `stashApply()`, `stashPop()`, `Submodule.addToIndex()`, `Submodule.addFinalize()`와
 `refresh: false`를 쓴 `checkoutHead()`, `checkoutTree()`도 마찬가지예요. 먼저 `repo.index().read(true)`를 호출하세요. 아직 쓰지 않은 인덱스 변경은 버려져요.
 
@@ -114,7 +114,7 @@ repo.commit(repo.getTree(index.writeTree()), 'update app', {
 
 ## 끄기
 
-[`sparseCheckoutDisable()`](../reference/Repository/Methods/sparseCheckoutDisable.md)은 모든 파일을 다시 체크아웃하고
+[`sparseCheckoutDisable()`](../reference/Repository.md#sparseCheckoutDisable)은 모든 파일을 다시 체크아웃하고
 `core.sparseCheckout`을 `false`로 설정해요.
 
 ```ts
@@ -125,7 +125,7 @@ console.log(repo.isSparseCheckout()); // false
 ## 자리를 차지한 파일
 
 체크아웃할 디렉터리를 늘려도 파일을 덮어쓰지 않아요. 제외된 파일이 작업 디렉터리에 다시 있으면 그대로 두고, 바뀐
-파일이면 [`statuses()`](../reference/Repository/Methods/statuses.md)가 보고해요. 디렉터리가 들어갈 자리에 `docs` 같은
+파일이면 [`statuses()`](../reference/Repository.md#statuses)가 보고해요. 디렉터리가 들어갈 자리에 `docs` 같은
 파일이 있어도 그대로 두고 `keptPaths`에 넣어요. 이때 그 디렉터리는 아직 체크아웃하지 않아요. 파일을 옮긴 다음
 `sparseCheckoutReapply()`를 호출하세요. `sparseCheckoutDisable()`은 이 경우에 에러를 던져요.
 
@@ -138,26 +138,26 @@ console.log(repo.isSparseCheckout()); // false
   아니면 `sparseCheckoutList()`, `sparseCheckoutAdd()`, `sparseCheckoutReapply()`가 "non-cone sparse checkout is not
   supported" 에러를 던져요. `sparseCheckoutSet()`은 이를 콘 모드 체크아웃으로 바꿔요.
 - **스파스 체크아웃을 무시하는 작업은 에러를 던져요.** libgit2는 작업 디렉터리를 갱신할 때 스파스 체크아웃을 따르지 않아서,
-  스파스 체크아웃이 켜져 있으면 다음 작업이 에러를 던져요. [`merge()`](../reference/Repository/Methods/merge.md),
-  [`pull()`](../reference/Repository/Methods/pull.md), `inMemory`를 켜지 않은 [`rebase()`](../reference/Repository/Methods/rebase.md),
-  [`openRebase()`](../reference/Repository/Methods/openRebase.md),
-  [`cherrypick()`](../reference/Repository/Methods/cherrypick.md), [`revert()`](../reference/Repository/Methods/revert.md),
-  [`stashSave()`](../reference/Repository/Methods/stashSave.md), [`stashApply()`](../reference/Repository/Methods/stashApply.md),
-  [`stashPop()`](../reference/Repository/Methods/stashPop.md), 그리고 `force`나 `recreateMissing`을 켠
-  [`checkoutHead()`](../reference/Repository/Methods/checkoutHead.md),
-  [`checkoutIndex()`](../reference/Repository/Methods/checkoutIndex.md),
-  [`checkoutTree()`](../reference/Repository/Methods/checkoutTree.md)예요. `checkoutIndex()`와 `checkoutTree()`는 `targetDir`와
+  스파스 체크아웃이 켜져 있으면 다음 작업이 에러를 던져요. [`merge()`](../reference/Repository.md#merge),
+  [`pull()`](../reference/Repository.md#pull), `inMemory`를 켜지 않은 [`rebase()`](../reference/Repository.md#rebase),
+  [`openRebase()`](../reference/Repository.md#openRebase),
+  [`cherrypick()`](../reference/Repository.md#cherrypick), [`revert()`](../reference/Repository.md#revert),
+  [`stashSave()`](../reference/Repository.md#stashSave), [`stashApply()`](../reference/Repository.md#stashApply),
+  [`stashPop()`](../reference/Repository.md#stashPop), 그리고 `force`나 `recreateMissing`을 켠
+  [`checkoutHead()`](../reference/Repository.md#checkoutHead),
+  [`checkoutIndex()`](../reference/Repository.md#checkoutIndex),
+  [`checkoutTree()`](../reference/Repository.md#checkoutTree)예요. `checkoutIndex()`와 `checkoutTree()`는 `targetDir`와
   상관없이 인덱스나 트리가 체크아웃 밖의 파일을 추가하거나 바꿔도 에러를 던져요. `checkoutTree()`는 트리가 스테이징한 변경이 있는 그런 파일을
   삭제하거나, 그런 파일이 있는 디렉터리의 자리에 파일을 둬도 에러를 던져요.
-  [`apply()`](../reference/Repository/Methods/apply.md)는 diff가 그런 파일을 건드리거나 그런 파일이 있는 디렉터리의
+  [`apply()`](../reference/Repository.md#apply)는 diff가 그런 파일을 건드리거나 그런 파일이 있는 디렉터리의
   자리에 파일을 추가하면 에러를 던져요. 이 작업이
   필요하면 먼저 `sparseCheckoutDisable()`을 호출하세요.
 - **서브모듈의 스파스 체크아웃은 일부만 지원해요.** 서브모듈에 스파스 체크아웃이 켜져 있을 때 새 커밋이 그 밖의 파일을
   추가하거나 바꾸면, 또는 `force`나 `recreateMissing`을 켜면
-  [`Submodule.update()`](../reference/Submodule/Methods/update.md)가 에러를 던져요. 이때는 `git submodule update`를 쓰세요.
+  [`Submodule.update()`](../reference/Submodule.md#update)가 에러를 던져요. 이때는 `git submodule update`를 쓰세요.
 - **diff는 제외된 파일을 삭제됐다고 보고해요.** libgit2가 [libgit2#5813](https://github.com/libgit2/libgit2/issues/5813)을
-  고치기 전까지 [`diffIndexToWorkdir()`](../reference/Repository/Methods/diffIndexToWorkdir.md)와
-  [`diffTreeToWorkdir()`](../reference/Repository/Methods/diffTreeToWorkdir.md)는 체크아웃 밖의 모든 파일을 삭제됐다고
+  고치기 전까지 [`diffIndexToWorkdir()`](../reference/Repository.md#diffIndexToWorkdir)와
+  [`diffTreeToWorkdir()`](../reference/Repository.md#diffTreeToWorkdir)는 체크아웃 밖의 모든 파일을 삭제됐다고
   보고해요. `pathspecs`로 diff를 체크아웃된 디렉터리로 제한하세요.
 
   ```ts

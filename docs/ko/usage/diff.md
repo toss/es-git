@@ -2,15 +2,15 @@
 
 es-git은 변경 사항 비교하는 다양한 메소드를 지원해요. 각 메소드 문서에서 자세한 사용법을 확인할 수 있어요.
 
-- [`diffIndexToIndex()`](../reference/Repository/Methods/diffIndexToIndex.md) : 두 개의 인덱스 간의 차이를 비교해요.
-- [`diffIndexToWorkdir()`](../reference/Repository/Methods/diffIndexToWorkdir.md) : 인덱스와 작업 디렉터리 간의 차이를 비교해요. (`git diff` 명령어와 동일한 동작)
-- [`diffTreeToTree()`](../reference/Repository/Methods/diffTreeToTree.md) : 두 트리간의 차이를 비교해요. (`git diff <old-tree> <new-tree>` 명령어와 동일한 동작)
-- [`diffTreeToWorkdir()`](../reference/Repository/Methods/diffTreeToWorkdir.md) : 트리와 작업 디렉터리 간의 차이를 비교해요.
-- [`diffTreeToWorkdirWithIndex()`](../reference/Repository/Methods/diffTreeToWorkdirWithIndex.md) : 트리와 작업 디렉터리 간의 차이를 비교하면서 인덱스 데이터를 반영해요.
+- [`diffIndexToIndex()`](../reference/Repository.md#diffIndexToIndex) : 두 개의 인덱스 간의 차이를 비교해요.
+- [`diffIndexToWorkdir()`](../reference/Repository.md#diffIndexToWorkdir) : 인덱스와 작업 디렉터리 간의 차이를 비교해요. (`git diff` 명령어와 동일한 동작)
+- [`diffTreeToTree()`](../reference/Repository.md#diffTreeToTree) : 두 트리간의 차이를 비교해요. (`git diff <old-tree> <new-tree>` 명령어와 동일한 동작)
+- [`diffTreeToWorkdir()`](../reference/Repository.md#diffTreeToWorkdir) : 트리와 작업 디렉터리 간의 차이를 비교해요.
+- [`diffTreeToWorkdirWithIndex()`](../reference/Repository.md#diffTreeToWorkdirWithIndex) : 트리와 작업 디렉터리 간의 차이를 비교하면서 인덱스 데이터를 반영해요.
 
 ---
 
-아래 예제는 [`diffTreeToWorkdirWithIndex()`](../reference/Repository/Methods/diffTreeToWorkdirWithIndex.md) 메소드를 사용해 `HEAD` 트리와 인덱스 간의 diff와 인덱스와 작업 디렉터리 간의 diff를 합쳐서 비교해요.
+아래 예제는 [`diffTreeToWorkdirWithIndex()`](../reference/Repository.md#diffTreeToWorkdirWithIndex) 메소드를 사용해 `HEAD` 트리와 인덱스 간의 diff와 인덱스와 작업 디렉터리 간의 diff를 합쳐서 비교해요.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -33,7 +33,7 @@ console.assert(deltas[0].newFile().path()); // "newFile"
 
 ## 리모트 브랜치와 비교하기
 
-리모트 브랜치를 [`fetch()`](../reference/Remote/Methods/fetch.md) 메소드로 불러와 리모트 브랜치와 로컬 브랜치 간의 트리를 비교할 수도 있어요.
+리모트 브랜치를 [`fetch()`](../reference/Remote.md#fetch) 메소드로 불러와 리모트 브랜치와 로컬 브랜치 간의 트리를 비교할 수도 있어요.
 
 이는 Pull Request를 병합할 때 변경된 부분만 추적해 CI를 수행해 최적화하는데 도움이 될 수 있어요. 예를들어, GitHub Actions의 경우, Pull Request 이벤트로 트리거된 워크플로에서 [
 `github.base_ref`](https://docs.github.com/ko/actions/writing-workflows/choosing-what-your-workflow-does/accessing-contextual-information-about-workflow-runs#github-context) 값을 참조해서 비교할 리모트 브랜치의 레페런스를
@@ -65,7 +65,7 @@ for (const delta of diff.deltas()) {
 
 ## 포맷된 텍스트 출력하기
 
-`git diff` 명령어로 텍스트로 출력된 결과물을 볼 수 있듯이, [`print()`](../reference/Diff/Methods/print.md) 메소드를 사용해 변경 사항을 텍스트 결과물로 출력할 수 있어요.
+`git diff` 명령어로 텍스트로 출력된 결과물을 볼 수 있듯이, [`print()`](../reference/Diff.md#print) 메소드를 사용해 변경 사항을 텍스트 결과물로 출력할 수 있어요.
 
 Delta를 일일이 순회하지 않고 변경 사항을 한 눈에 파악해 디버깅하는데 도움될 수 있어요.
 
@@ -98,7 +98,7 @@ console.log(diff.print());
 
 git은 명시적으로 파일 이름의 변경이나 파일의 이동을 명시적으로 관리하지 않기 때문에 이름이 변경된 파일을 추적하기 위해서 `renames` 옵션 설정이 필요해요.
 
-[`findSimilar()`](../reference/Diff/Methods/findSimilar.md) 메소드를 사용하면 변경 사항을 추적할 때 여러가지 옵션을 설정할 수 있어요.
+[`findSimilar()`](../reference/Diff.md#findSimilar) 메소드를 사용하면 변경 사항을 추적할 때 여러가지 옵션을 설정할 수 있어요.
 
 아래 예제에서 `renames` 옵션을 사용하면, 변경 사항을 비교할 때 이름이 변경된 파일이 `"Renamed"` 상태가 되는 것을 확인할 수 있어요.  
 

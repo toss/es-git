@@ -6515,7 +6515,7 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
   <li class="param-li param-li-root">
     <span class="param-name">options</span><span class="param-type">RebaseOptions | null</span>
     <br>
-    <p class="param-description">Fine-grained control of the rebase behavior, such as checkout options, merge options, and in-memory rebase.</p>
+    <p class="param-description">Fine-grained control of the rebase behavior, such as checkout and merge options.</p>
     <ul class="param-ul">
       <li class="param-li">
         <span class="param-name">checkoutOptions</span><span class="param-type">CheckoutOptions</span>

@@ -7,7 +7,7 @@ returned by asynchronous ones (`openRepository()`, `cloneRepository()`, `Remote.
 submodule operations and so on).
 
 `GitError` extends `Error`, so `message` and `stack` work as usual. Use `code` to decide what to do, and test for the
-error with [`isGitError()`](../reference/Error/isGitError.md) or `instanceof GitError`.
+error with [`isGitError()`](../reference/Error.md#isGitError) or `instanceof GitError`.
 
 ```ts
 import { GitError, isGitError, openRepository } from 'es-git';
@@ -56,8 +56,8 @@ repo.getReference('refs/heads/missing'); // throws, code 'NotFound'
 repo.findReference('a b..c'); // throws, code 'InvalidSpec'
 ```
 
-Check input from users with [`isValidOid()`](../reference/Oid/isValidOid.md) or
-[`isValidReferenceName()`](../reference/Reference/isValidReferenceName.md) first. A short ID that passes `isValidOid()`
+Check input from users with [`isValidOid()`](../reference/Oid.md#isValidOid) or
+[`isValidReferenceName()`](../reference/Reference.md#isValidReferenceName) first. A short ID that passes `isValidOid()`
 can still throw an error with the code `'Ambiguous'` if it has fewer than 4 characters or matches several objects.
 
 ## Error Codes
@@ -126,8 +126,8 @@ each has a string `code`.
 | `'Io'`                   | es-git could not read, write or delete a file, e.g. the sparse checkout patterns.                     |
 | `'GenericFailure'`       | Any other failure inside es-git.                                                                      |
 
-[`isPushRejectedError()`](../reference/Error/isPushRejectedError.md) and
-[`isPullConflictError()`](../reference/Error/isPullConflictError.md) test for the errors with extra fields and narrow
+[`isPushRejectedError()`](../reference/Error.md#isPushRejectedError) and
+[`isPullConflictError()`](../reference/Error.md#isPullConflictError) test for the errors with extra fields and narrow
 their type.
 
 An asynchronous operation stopped with an `AbortSignal` rejects with the signal's `reason`, which is not a `GitError`

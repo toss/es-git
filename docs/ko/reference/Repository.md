@@ -7034,7 +7034,7 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
   <li class="param-li param-li-root">
     <span class="param-name">options</span><span class="param-type">null | RebaseOptions</span>
     <br>
-    <p class="param-description">체크아웃 옵션, 병합 옵션, 메모리 내 리베이스와 같은 리베이스 동작에 대한 세부 조절.</p>
+    <p class="param-description">체크아웃 옵션과 병합 옵션처럼 리베이스 동작을 세부적으로 조절하는 옵션이에요.</p>
     <ul class="param-ul">
       <li class="param-li">
         <span class="param-name">checkoutOptions</span><span class="param-type">CheckoutOptions</span>

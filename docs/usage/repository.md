@@ -2,7 +2,7 @@
 
 ## Opening a Repository
 
-To open a locally stored repository, use [`openRepository()`](../reference/Repository/openRepository.md).
+To open a locally stored repository, use [`openRepository()`](../reference/Repository.md#openRepository).
 
 ```ts
 import { openRepository } from 'es-git';
@@ -14,7 +14,7 @@ const repo = await openRepository('/path/to/repo');
 
 An open repository keeps files open. They are released when the garbage collector finds that neither the repository nor any object obtained from it is used, which can take a while in an idle process. A single commit you keep is enough to hold the whole repository.
 
-To release them at a known time, call [`close()`](../reference/Repository/Methods/close.md) or use a `using` declaration.
+To release them at a known time, call [`close()`](../reference/Repository.md#close) or use a `using` declaration.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -29,7 +29,7 @@ After that, the repository and the objects obtained from it throw `the repositor
 
 ## Cloning a Repository
 
-Use [`cloneRepository()`](../reference/Repository/cloneRepository.md) to copy an existing repository. To clone repository from a remote, you can use protocols such as `https://`, `git://`, or SSH (e.g.,
+Use [`cloneRepository()`](../reference/Repository.md#cloneRepository) to copy an existing repository. To clone repository from a remote, you can use protocols such as `https://`, `git://`, or SSH (e.g.,
 `user@server:path/to/repo.git`).
 
 ```ts
@@ -131,7 +131,7 @@ The operation waits for the function to answer, so make sure a returned promise 
 ### Shallow Clone
 
 To clone only the latest part of the history, set `depth` in the `fetch` option. A depth of `1` fetches only the latest
-commit of each branch. Use [`isShallow()`](../reference/Repository/Methods/isShallow.md) to check whether a repository is
+commit of each branch. Use [`isShallow()`](../reference/Repository.md#isShallow) to check whether a repository is
 shallow.
 
 ```ts

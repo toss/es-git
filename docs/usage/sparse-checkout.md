@@ -23,7 +23,7 @@ For a list of directories, the checkout contains:
 
 ## Cloning with Sparse Checkout
 
-Pass `sparseCheckout` to [`cloneRepository()`](../reference/Repository/cloneRepository.md) to check out only the given
+Pass `sparseCheckout` to [`cloneRepository()`](../reference/Repository.md#cloneRepository) to check out only the given
 directories. The full history is still fetched; only the working directory is sparse.
 
 ```ts
@@ -39,10 +39,10 @@ Pass an empty array to check out only the files at the root. `sparseCheckout` ca
 
 ## Setting Up an Existing Repository
 
-[`sparseCheckoutSet()`](../reference/Repository/Methods/sparseCheckoutSet.md) replaces the list of directories,
-[`sparseCheckoutAdd()`](../reference/Repository/Methods/sparseCheckoutAdd.md) adds to it, and
-[`sparseCheckoutList()`](../reference/Repository/Methods/sparseCheckoutList.md) returns it.
-[`isSparseCheckout()`](../reference/Repository/Methods/isSparseCheckout.md) tells whether sparse checkout is enabled,
+[`sparseCheckoutSet()`](../reference/Repository.md#sparseCheckoutSet) replaces the list of directories,
+[`sparseCheckoutAdd()`](../reference/Repository.md#sparseCheckoutAdd) adds to it, and
+[`sparseCheckoutList()`](../reference/Repository.md#sparseCheckoutList) returns it.
+[`isSparseCheckout()`](../reference/Repository.md#isSparseCheckout) tells whether sparse checkout is enabled,
 whether es-git or git set it up.
 
 ```ts
@@ -62,7 +62,7 @@ listed directory is dropped.
 
 Like git, these methods do not delete files that leave the checkout while they have local modifications. Those files
 are returned in `keptPaths`. Commit or discard the changes, then call
-[`sparseCheckoutReapply()`](../reference/Repository/Methods/sparseCheckoutReapply.md) to remove them.
+[`sparseCheckoutReapply()`](../reference/Repository.md#sparseCheckoutReapply) to remove them.
 
 ```ts
 const { keptPaths } = repo.sparseCheckoutSet(['packages/app']);
@@ -85,11 +85,11 @@ with linked worktrees, the extension is required, because the repository config 
 
 ## Reading and Committing
 
-[`statuses()`](../reference/Repository/Methods/statuses.md),
-[`getStatusFile()`](../reference/Repository/Methods/getStatusFile.md) and
-[`findStatusFile()`](../reference/Repository/Methods/findStatusFile.md) do not report files outside the checkout as
-deleted. [`addAll()`](../reference/Index/Methods/addAll.md), [`updateAll()`](../reference/Index/Methods/updateAll.md)
-and [`removeAll()`](../reference/Index/Methods/removeAll.md) skip them, so a commit keeps them as they are in `HEAD`.
+[`statuses()`](../reference/Repository.md#statuses),
+[`getStatusFile()`](../reference/Repository.md#getStatusFile) and
+[`findStatusFile()`](../reference/Repository.md#findStatusFile) do not report files outside the checkout as
+deleted. [`addAll()`](../reference/Index.md#addAll), [`updateAll()`](../reference/Index.md#updateAll)
+and [`removeAll()`](../reference/Index.md#removeAll) skip them, so a commit keeps them as they are in `HEAD`.
 
 ```ts
 const index = repo.index();
@@ -107,7 +107,7 @@ repo.commit(repo.getTree(index.writeTree()), 'update app', {
 
 If another process, such as the git CLI, changes the sparse checkout after the index was read, these three methods throw a
 `SparseCheckout` error instead of staging the wrong files. So does every method that would write the old index over the
-change: [`write()`](../reference/Index/Methods/write.md), `apply()`, `checkoutIndex()`, `stashApply()`, `stashPop()`,
+change: [`write()`](../reference/Index.md#write), `apply()`, `checkoutIndex()`, `stashApply()`, `stashPop()`,
 `Submodule.addToIndex()` and `Submodule.addFinalize()`, and `checkoutHead()` and `checkoutTree()` with `refresh: false`.
 Call `repo.index().read(true)` first. It discards changes to the index that are not written yet.
 
@@ -117,7 +117,7 @@ throw a `SparseCheckout` error instead of dropping them.
 
 ## Turning It Off
 
-[`sparseCheckoutDisable()`](../reference/Repository/Methods/sparseCheckoutDisable.md) checks out every file again and
+[`sparseCheckoutDisable()`](../reference/Repository.md#sparseCheckoutDisable) checks out every file again and
 sets `core.sparseCheckout` to `false`.
 
 ```ts
@@ -128,7 +128,7 @@ console.log(repo.isSparseCheckout()); // false
 ## Files in the way
 
 Checking out more directories never overwrites a file. If an excluded file is in the working directory again, it stays as
-it is, and [`statuses()`](../reference/Repository/Methods/statuses.md) reports it if it was changed. If a file such as
+it is, and [`statuses()`](../reference/Repository.md#statuses) reports it if it was changed. If a file such as
 `docs` is where a directory has to go, it stays too and is listed in `keptPaths`, and the directory is not checked out
 yet. Move the file away and call `sparseCheckoutReapply()`. `sparseCheckoutDisable()` throws in this case.
 
@@ -141,23 +141,23 @@ yet. Move the file away and call `sparseCheckoutReapply()`. `sparseCheckoutDisab
   is not cone-shaped makes `sparseCheckoutList()`, `sparseCheckoutAdd()` and `sparseCheckoutReapply()` throw
   "non-cone sparse checkout is not supported". `sparseCheckoutSet()` replaces it with a cone-mode checkout.
 - **Operations that would ignore the sparse checkout throw.** libgit2 does not respect sparse checkout when it updates
-  the working directory, so these throw while sparse checkout is enabled: [`merge()`](../reference/Repository/Methods/merge.md),
-  [`pull()`](../reference/Repository/Methods/pull.md), [`rebase()`](../reference/Repository/Methods/rebase.md)
-  (unless `inMemory` is set), [`openRebase()`](../reference/Repository/Methods/openRebase.md), [`cherrypick()`](../reference/Repository/Methods/cherrypick.md),
-  [`revert()`](../reference/Repository/Methods/revert.md), [`stashSave()`](../reference/Repository/Methods/stashSave.md),
-  [`stashApply()`](../reference/Repository/Methods/stashApply.md), [`stashPop()`](../reference/Repository/Methods/stashPop.md),
-  and [`checkoutHead()`](../reference/Repository/Methods/checkoutHead.md),
-  [`checkoutIndex()`](../reference/Repository/Methods/checkoutIndex.md) and
-  [`checkoutTree()`](../reference/Repository/Methods/checkoutTree.md) with `force` or `recreateMissing`. `checkoutIndex()`
+  the working directory, so these throw while sparse checkout is enabled: [`merge()`](../reference/Repository.md#merge),
+  [`pull()`](../reference/Repository.md#pull), [`rebase()`](../reference/Repository.md#rebase)
+  (unless `inMemory` is set), [`openRebase()`](../reference/Repository.md#openRebase), [`cherrypick()`](../reference/Repository.md#cherrypick),
+  [`revert()`](../reference/Repository.md#revert), [`stashSave()`](../reference/Repository.md#stashSave),
+  [`stashApply()`](../reference/Repository.md#stashApply), [`stashPop()`](../reference/Repository.md#stashPop),
+  and [`checkoutHead()`](../reference/Repository.md#checkoutHead),
+  [`checkoutIndex()`](../reference/Repository.md#checkoutIndex) and
+  [`checkoutTree()`](../reference/Repository.md#checkoutTree) with `force` or `recreateMissing`. `checkoutIndex()`
   and `checkoutTree()` also throw if the index or the tree adds or changes files outside the checkout, whatever `targetDir`
   is. `checkoutTree()` throws as well if the tree deletes such a file that has staged changes, or has a file in place of a
-  directory with such files. [`apply()`](../reference/Repository/Methods/apply.md) throws if the diff touches such a file or
+  directory with such files. [`apply()`](../reference/Repository.md#apply) throws if the diff touches such a file or
   adds a file in place of a directory with such files. Call `sparseCheckoutDisable()` first if you need them.
-- **Submodules with a sparse checkout.** [`Submodule.update()`](../reference/Submodule/Methods/update.md) throws if the
+- **Submodules with a sparse checkout.** [`Submodule.update()`](../reference/Submodule.md#update) throws if the
   submodule itself has a sparse checkout and the new commit adds or changes files outside it, or if `force` or
   `recreateMissing` is set. `git submodule update` works in these cases.
-- **Diff reports excluded files as deleted.** [`diffIndexToWorkdir()`](../reference/Repository/Methods/diffIndexToWorkdir.md)
-  and [`diffTreeToWorkdir()`](../reference/Repository/Methods/diffTreeToWorkdir.md) still report every file outside the
+- **Diff reports excluded files as deleted.** [`diffIndexToWorkdir()`](../reference/Repository.md#diffIndexToWorkdir)
+  and [`diffTreeToWorkdir()`](../reference/Repository.md#diffTreeToWorkdir) still report every file outside the
   checkout as deleted, until libgit2 fixes [libgit2#5813](https://github.com/libgit2/libgit2/issues/5813). Limit the diff
   to the checked-out directories with `pathspecs`:
 

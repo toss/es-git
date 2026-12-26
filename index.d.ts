@@ -1590,7 +1590,7 @@ export declare class GitObject {
    * @category GitObject/Methods
    * @signature
    * ```ts
-   * class Object {
+   * class GitObject {
    *   describe(options?: DescribeOptions | null | undefined): Describe;
    * }
    * ```
@@ -3022,8 +3022,8 @@ export declare class Remote {
   /**
    * Prune tracking refs that are no longer present on remote.
    *
-   * Compares with the references the remote had when this `Remote` last connected to it, so call `fetch()` first. Do so again
-   * after a signal or an error in a callback interrupted a call.
+   * Compares with the references the remote had when this `Remote` last connected to it, so call `fetch([])` first.
+   * Do so again after a signal or an error in a callback interrupted a call.
    *
    * @category Remote/Methods
    * @signature
@@ -3194,6 +3194,7 @@ export declare class Repository {
    *     name: string,
    *     options?: AttrOptions | null | undefined
    *   ): boolean | string | Uint8Array | null;
+   * }
    * ```
    *
    * @param {string} path - The path to check for attributes. Relative paths are interpreted relative to the repo root.
@@ -4452,7 +4453,7 @@ export declare class Repository {
    * ```
    *
    * @param {RebaseOptions | undefined | null} [options] - Fine-grained control of the rebase
-   * behavior, such as checkout options, merge options, and in-memory rebase.
+   * behavior, such as checkout and merge options.
    * @returns The initialized rebase handle to iterate and apply steps.
    * @throws Throws if the existing rebase was not found.
    * @throws Throws if sparse checkout is enabled, because continuing or aborting a rebase does not respect it.
@@ -5566,7 +5567,7 @@ export declare class Repository {
    * @category Repository/Methods
    * @signature
    * ```ts
-   * class Submodule {
+   * class Repository {
    *   submodules(): Submodule[];
    * }
    * ```
@@ -10001,8 +10002,8 @@ export interface PushReferenceResult {
   /** Name of the reference on the remote, such as `refs/heads/main`. */
   refname: string
   /**
-   * `null` if the remote updated the reference, otherwise the reason it gave for rejecting it, such as
-   * `pre-receive hook declined`.
+   * `null` if the remote accepted the reference, also when it was already up to date. Otherwise the reason it gave
+   * for rejecting it, such as `pre-receive hook declined`.
    */
   status: string | null
 }
@@ -10106,7 +10107,8 @@ export interface RebaseOptions {
    * which will allow callers to step through the rebase operations and
    * commit the rebased changes, but will not rewind HEAD or update the
    * repository to be in a rebasing state.  This will not interfere with
-   * the working directory (if there is one).
+   * the working directory (if there is one). It has no effect in `openRebase()`,
+   * because it only applies when a rebase is started.
    */
   inMemory?: boolean
   /**
@@ -10232,11 +10234,12 @@ export interface RemoteCallbacks {
    */
   certificateCheck?: (args: CertificateCheckArgs) => boolean | null | undefined | Promise<boolean | null | undefined>
   /**
-   * Set a callback to get invoked for each updated reference on a push.
+   * Set a callback to get invoked for each reference on a push.
    *
    * The first argument to the callback is the name of the reference and the
-   * second is a status message sent by the server. If the status is not `null`
-   * then the push was rejected.
+   * second is a status message sent by the server. The status is `null` if the
+   * remote accepted the reference, also when it was already up to date.
+   * Otherwise the remote rejected it.
    */
   pushUpdateReference?: (refname: string, status: string | null) => void | Promise<void>
   /** The callback through which progress of push transfer is monitored */

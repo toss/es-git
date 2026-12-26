@@ -20,7 +20,7 @@ hero:
       link: /usage/repository
     - theme: alt
       text: Reference
-      link: /reference/Repository/openRepository
+      link: /reference/Repository
 
 features:
   - title: Easy Git Integration

@@ -28,7 +28,7 @@ function nav(): DefaultTheme.NavItem[] {
     { text: 'Home', link: '/' },
     { text: 'Getting Started', link: '/getting-started' },
     { text: 'Usage', link: '/usage/repository' },
-    { text: 'Reference', link: '/reference/Repository/openRepository' },
+    { text: 'Reference', link: '/reference/Repository' },
   ];
 }
 

@@ -7,7 +7,7 @@ libgit2가 보고하는 모든 실패는 `GitError`로 던져져요. 동기 메�
 `GitError`예요.
 
 `GitError`는 `Error`를 상속하므로 `message`와 `stack`을 그대로 쓸 수 있어요. 어떻게 처리할지는 `code`로 판단하고,
-에러인지 확인할 때는 [`isGitError()`](../reference/Error/isGitError.md)나 `instanceof GitError`를 사용하세요.
+에러인지 확인할 때는 [`isGitError()`](../reference/Error.md#isGitError)나 `instanceof GitError`를 사용하세요.
 
 ```ts
 import { GitError, isGitError, openRepository } from 'es-git';
@@ -55,8 +55,8 @@ repo.getReference('refs/heads/missing'); // 에러, code는 'NotFound'
 repo.findReference('a b..c'); // 에러, code는 'InvalidSpec'
 ```
 
-사용자가 입력한 값은 먼저 [`isValidOid()`](../reference/Oid/isValidOid.md)나
-[`isValidReferenceName()`](../reference/Reference/isValidReferenceName.md)으로 확인하세요. `isValidOid()`를 통과한 짧은
+사용자가 입력한 값은 먼저 [`isValidOid()`](../reference/Oid.md#isValidOid)나
+[`isValidReferenceName()`](../reference/Reference.md#isValidReferenceName)으로 확인하세요. `isValidOid()`를 통과한 짧은
 ID도 4자보다 짧거나 여러 개체와 일치하면 `code`가 `'Ambiguous'`인 에러가 발생할 수 있어요.
 
 ## 에러 코드
@@ -125,8 +125,8 @@ libgit2가 아니라 es-git이 직접 발생시키는 에러는 일반 `Error`�
 | `'Io'`                   | 스파스 체크아웃 패턴 파일 등을 읽거나 쓰거나 지우지 못했어요.                               |
 | `'GenericFailure'`       | es-git 내부의 그 밖의 실패예요.                                                             |
 
-필드가 더 있는 에러는 [`isPushRejectedError()`](../reference/Error/isPushRejectedError.md)와
-[`isPullConflictError()`](../reference/Error/isPullConflictError.md)로 확인하고 타입을 좁힐 수 있어요.
+필드가 더 있는 에러는 [`isPushRejectedError()`](../reference/Error.md#isPushRejectedError)와
+[`isPullConflictError()`](../reference/Error.md#isPullConflictError)로 확인하고 타입을 좁힐 수 있어요.
 
 `AbortSignal`로 비동기 작업을 멈추면 시그널의 `reason`으로 거부돼요. 직접 넘기지 않는 한 `reason`은 `GitError`가 아니에요.
 [AbortSignal로 취소하기](./async.md#abortsignal로-취소하기)를 참고하세요.

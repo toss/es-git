@@ -2,7 +2,7 @@
 
 ## Listing Tags
 
-To retrieve the names of all tags in a repository, you can use [`tagNames()`](../reference/Repository/Methods/tagNames.md).
+To retrieve the names of all tags in a repository, you can use [`tagNames()`](../reference/Repository.md#tagNames).
 
 ```ts
 import { openRepository } from 'es-git';
@@ -12,7 +12,7 @@ const tagNames = repo.tagNames();
 console.log(tagNames); // ["v0", "v1", "v2"]
 ```
 
-To get both the tag names and the associated tag hashes, you can iterate through all tags using [`tagForeach()`](../reference/Repository/Methods/tagForeach.md).
+To get both the tag names and the associated tag hashes, you can iterate through all tags using [`tagForeach()`](../reference/Repository.md#tagForeach).
 
 ```ts
 const tags = [];
@@ -37,7 +37,7 @@ console.log(v0to1Tags);
 //  ['674e3327707fcf32a348ecfc0cb6b93e57398b8c', 'refs/tags/v1']]
 ```
 
-And then, get the tag with [`getTag()`](../reference/Repository/Methods/getTag.md).
+And then, get the tag with [`getTag()`](../reference/Repository.md#getTag).
 
 ```ts
 const tag = repo.getTag('aa00405');
@@ -52,7 +52,7 @@ console.log(commit.id()); // "828954df9f08dc8e172447cdacf0ddea1adf9e63"
 
 ## Creating Tags
 
-You can create a tag for a specific commit by using [`createTag()`](../reference/Repository/Methods/createTag.md).
+You can create a tag for a specific commit by using [`createTag()`](../reference/Repository.md#createTag).
 
 ```ts
 import { openRepository } from 'es-git';

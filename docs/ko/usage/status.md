@@ -1,6 +1,6 @@
 # 상태
 
-`git status`처럼 어떤 파일이 바뀌었는지 보려면 [`statuses()`](../reference/Repository/Methods/statuses.md)를 사용해요. `HEAD`와 인덱스, 인덱스와 작업 디렉토리를 비교해서 달라진 경로마다 항목을 돌려줘요.
+`git status`처럼 어떤 파일이 바뀌었는지 보려면 [`statuses()`](../reference/Repository.md#statuses)를 사용해요. `HEAD`와 인덱스, 인덱스와 작업 디렉토리를 비교해서 달라진 경로마다 항목을 돌려줘요.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -26,7 +26,7 @@ for (const entry of statuses.iter()) {
 
 ## 알려줄 항목 고르기
 
-[`StatusOptions`](../reference/Repository/Methods/statuses.md)를 넘기면 이 동작을 바꿀 수 있어요. 아래 예제는 `src/` 아래만 보고, 무시된 파일은 빼요.
+[`StatusOptions`](../reference/Repository.md#statuses)를 넘기면 이 동작을 바꿀 수 있어요. 아래 예제는 `src/` 아래만 보고, 무시된 파일은 빼요.
 
 ```ts
 const statuses = repo.statuses({ pathspecs: ['src/*'], includeIgnored: false });

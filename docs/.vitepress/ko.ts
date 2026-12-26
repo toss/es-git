@@ -24,10 +24,10 @@ export const ko = defineConfig({
 
 function nav(): DefaultTheme.NavItem[] {
   return [
-    { text: '홈', link: '/ko' },
+    { text: '홈', link: '/ko/' },
     { text: '시작하기', link: '/ko/getting-started' },
     { text: '사용법', link: '/ko/usage/repository' },
-    { text: '레퍼런스', link: '/ko/reference/Repository/openRepository' },
+    { text: '레퍼런스', link: '/ko/reference/Repository' },
   ];
 }
 

@@ -3,5 +3,103 @@
     "deploymentEnabled": {
       "main": false
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/reference/Rebase/Methods/inmemoryIndex(\\.html)?",
+      "destination": "/reference/Rebase.html#inMemoryIndex"
+    },
+    {
+      "source": "/reference/ReflogEntry/Methods/idNew(\\.html)?",
+      "destination": "/reference/ReflogEntry.html#newId"
+    },
+    {
+      "source": "/reference/ReflogEntry/Methods/idOld(\\.html)?",
+      "destination": "/reference/ReflogEntry.html#oldId"
+    },
+    {
+      "source": "/reference/Remote/Methods/pushurl(\\.html)?",
+      "destination": "/reference/Remote.html#pushUrl"
+    },
+    {
+      "source": "/reference/Repository/Methods/headDetached(\\.html)?",
+      "destination": "/reference/Repository.html#isHeadDetached"
+    },
+    {
+      "source": "/reference/Repository/Methods/worktrees(\\.html)?",
+      "destination": "/reference/Repository.html#worktreeNames"
+    },
+    {
+      "source": "/ko/reference/Rebase/Methods/inmemoryIndex(\\.html)?",
+      "destination": "/ko/reference/Rebase.html#inMemoryIndex"
+    },
+    {
+      "source": "/ko/reference/ReflogEntry/Methods/idNew(\\.html)?",
+      "destination": "/ko/reference/ReflogEntry.html#newId"
+    },
+    {
+      "source": "/ko/reference/ReflogEntry/Methods/idOld(\\.html)?",
+      "destination": "/ko/reference/ReflogEntry.html#oldId"
+    },
+    {
+      "source": "/ko/reference/Remote/Methods/pushurl(\\.html)?",
+      "destination": "/ko/reference/Remote.html#pushUrl"
+    },
+    {
+      "source": "/ko/reference/Repository/Methods/headDetached(\\.html)?",
+      "destination": "/ko/reference/Repository.html#isHeadDetached"
+    },
+    {
+      "source": "/ko/reference/Repository/Methods/worktrees(\\.html)?",
+      "destination": "/ko/reference/Repository.html#worktreeNames"
+    },
+    {
+      "source": "/reference/Stash/Methods/:name(get|isEmpty|iter|len)(\\.html)?",
+      "destination": "/reference/StashList.html#:name"
+    },
+    {
+      "source": "/reference/Stash/Methods/:name(\\w+)(\\.html)?",
+      "destination": "/reference/StashEntry.html#:name"
+    },
+    {
+      "source": "/reference/:cls(\\w+)/Methods/:name(\\w+)(\\.html)?",
+      "destination": "/reference/:cls.html#:name"
+    },
+    {
+      "source": "/reference/:group(\\w+)/:cls(\\w+)/:name(\\w+)(\\.html)?",
+      "destination": "/reference/:cls.html#:name"
+    },
+    {
+      "source": "/reference/:cls(\\w+)/:name(\\w+)(\\.html)?",
+      "destination": "/reference/:cls.html#:name"
+    },
+    {
+      "source": "/reference/:cls(\\w+)",
+      "destination": "/reference/:cls.html"
+    },
+    {
+      "source": "/ko/reference/Stash/Methods/:name(get|isEmpty|iter|len)(\\.html)?",
+      "destination": "/ko/reference/StashList.html#:name"
+    },
+    {
+      "source": "/ko/reference/Stash/Methods/:name(\\w+)(\\.html)?",
+      "destination": "/ko/reference/StashEntry.html#:name"
+    },
+    {
+      "source": "/ko/reference/:cls(\\w+)/Methods/:name(\\w+)(\\.html)?",
+      "destination": "/ko/reference/:cls.html#:name"
+    },
+    {
+      "source": "/ko/reference/:group(\\w+)/:cls(\\w+)/:name(\\w+)(\\.html)?",
+      "destination": "/ko/reference/:cls.html#:name"
+    },
+    {
+      "source": "/ko/reference/:cls(\\w+)/:name(\\w+)(\\.html)?",
+      "destination": "/ko/reference/:cls.html#:name"
+    },
+    {
+      "source": "/ko/reference/:cls(\\w+)",
+      "destination": "/ko/reference/:cls.html"
+    }
+  ]
 }

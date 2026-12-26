@@ -1628,7 +1628,7 @@ impl Repository {
   /// @category Repository/Methods
   /// @signature
   /// ```ts
-  /// class Submodule {
+  /// class Repository {
   ///   submodules(): Submodule[];
   /// }
   /// ```

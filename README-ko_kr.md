@@ -26,7 +26,7 @@ console.log(head); // "refs/heads/main"
 ## 문서
 
 - [사용법](https://es-git.dev/ko/usage/repository.html)
-- [레퍼런스](https://es-git.dev/ko/reference/Repository/openRepository.html)
+- [레퍼런스](https://es-git.dev/ko/reference/Repository.html)
 - [호환성](https://es-git.dev/ko/usage/compatibility.html)
 
 ## 기여하기

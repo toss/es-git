@@ -1,6 +1,13 @@
 import assert from 'node:assert';
 import { isNotNil } from 'es-toolkit';
-import type { DeclarationReflection, ParameterReflection, Reflection, SignatureReflection, SomeType } from 'typedoc';
+import type {
+  DeclarationReflection,
+  ParameterReflection,
+  ProjectReflection,
+  Reflection,
+  SignatureReflection,
+  SomeType,
+} from 'typedoc';
 import type { ParameterDoc, ReferenceDoc, ReturnsDoc } from './doc';
 
 const ReflectionKind = {
@@ -45,7 +52,7 @@ function formatType(type?: SomeType): string {
     case 'intrinsic':
       return type.name;
     case 'literal':
-      return String(type.value);
+      return typeof type.value === 'string' ? `'${type.value}'` : String(type.value);
     case 'reference': {
       if (type.reflection != null || type.typeArguments == null || type.typeArguments.length === 0) {
         return type.name;
@@ -92,6 +99,9 @@ function getChildReflectionOfParameter(type?: SomeType): Reflection | undefined 
   if (type == null) {
     return undefined;
   }
+  if (type.type === 'array') {
+    return getChildReflectionOfParameter(type.elementType);
+  }
   const child =
     type.type === 'reference'
       ? type.reflection
@@ -124,15 +134,19 @@ function getParameterDoc(reflection: ParameterReflection | DeclarationReflection
   return doc;
 }
 
+function unwrapPromise(type?: SomeType): SomeType | undefined {
+  return type?.type === 'reference' && type.name === 'Promise' ? type.typeArguments?.[0] : type;
+}
+
 function getReturnsDoc(reflection: SignatureReflection): ReturnsDoc | undefined {
   const returnsTag = reflection.comment?.blockTags?.find(x => x.tag === '@returns');
   if (returnsTag == null) {
     return undefined;
   }
-  const child = getChildReflectionOfParameter(reflection.type);
+  const child = getChildReflectionOfParameter(unwrapPromise(reflection.type));
   const children =
     child != null && isDeclarationReflection(child) ? (child.children?.filter(isDeclarationReflection) ?? []) : [];
-  const returnsText = stripTodoComments(returnsTag.content.map(x => x.text).join(' '));
+  const returnsText = stripTodoComments(returnsTag.content.map(x => x.text).join(''));
   const doc: ReturnsDoc = {
     type: formatType(reflection.type),
     description: returnsText,
@@ -149,7 +163,7 @@ function getReturnsDoc(reflection: SignatureReflection): ReturnsDoc | undefined 
 function getErrors(reflection: SignatureReflection): string[] | undefined {
   return reflection.comment?.blockTags
     ?.filter(tag => tag.tag === '@throws')
-    .map(tag => tag.content.map(x => x.text).join(' '));
+    .map(tag => tag.content.map(x => x.text).join(''));
 }
 
 function getExamples(reflection: SignatureReflection): string | undefined {
@@ -160,7 +174,7 @@ function getExamples(reflection: SignatureReflection): string | undefined {
   return examples.map(tag => tag.content.map(x => x.text).join('')).join('\n---\n');
 }
 
-export function getReferenceDoc(reflection: DeclarationReflection): ReferenceDoc {
+function getReferenceDoc(reflection: DeclarationReflection): ReferenceDoc {
   const sig = reflection.signatures?.[0];
   if (sig == null) {
     throw new Error(`Signature not found: ${reflection.name}`);
@@ -178,7 +192,7 @@ export function getReferenceDoc(reflection: DeclarationReflection): ReferenceDoc
   return doc;
 }
 
-export function findCategory(reflection: DeclarationReflection): string[] | undefined {
+function findCategory(reflection: DeclarationReflection): string[] | undefined {
   const categoryTag =
     reflection.comment?.blockTags.find(x => x.tag === '@category') ||
     reflection.signatures?.[0]?.comment?.blockTags?.find(x => x.tag === '@category');
@@ -188,14 +202,14 @@ export function findCategory(reflection: DeclarationReflection): string[] | unde
     .split('/');
 }
 
-export interface CategorizedReflection {
+interface CategorizedReflection {
   name: string;
   category: string[];
   reflection: DeclarationReflection;
 }
 
 /** Every declaration under `children` (recursively) that has a `@category` tag, in typedoc order. */
-export function collectCategorizedReflections(children: DeclarationReflection[]): CategorizedReflection[] {
+function collectCategorizedReflections(children: DeclarationReflection[]): CategorizedReflection[] {
   const result: CategorizedReflection[] = [];
   for (const child of children) {
     if (child.variant !== 'declaration') {
@@ -210,6 +224,38 @@ export function collectCategorizedReflections(children: DeclarationReflection[])
     }
   }
   return result;
+}
+
+export interface ReferenceEntry {
+  name: string;
+  isFunction: boolean;
+  doc: ReferenceDoc;
+}
+
+export interface ReferencePage {
+  /** Class name, or the category for functions that belong to no class. */
+  name: string;
+  /** Functions first, then methods, each sorted by name. */
+  entries: ReferenceEntry[];
+}
+
+/** Groups every categorized declaration of `project` into one page per class or topic, sorted by page name. */
+export function collectReferencePages(project: ProjectReflection): ReferencePage[] {
+  const pages = new Map<string, ReferenceEntry[]>();
+  for (const { name, category, reflection } of collectCategorizedReflections(project.children ?? [])) {
+    const isFunction = reflection.parent === project;
+    const page = isFunction ? category[0]! : reflection.parent!.name;
+    const entry = { name, isFunction, doc: getReferenceDoc(reflection) };
+    pages.set(page, [...(pages.get(page) ?? []), entry]);
+  }
+  return [...pages.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'en'))
+    .map(([name, entries]) => ({
+      name,
+      entries: entries.sort(
+        (a, b) => Number(b.isFunction) - Number(a.isFunction) || a.name.localeCompare(b.name, 'en')
+      ),
+    }));
 }
 
 interface RunTypedocOptions {

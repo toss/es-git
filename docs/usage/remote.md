@@ -2,7 +2,7 @@
 
 ## Viewing the Remotes
 
-To check the names of remotes configured in the current repository, use [`remoteNames()`](../reference/Repository/Methods/remoteNames.md).
+To check the names of remotes configured in the current repository, use [`remoteNames()`](../reference/Repository.md#remoteNames).
 
 ```ts
 import { openRepository } from 'es-git';
@@ -11,8 +11,8 @@ const repo = await openRepository('/path/to/repo');
 console.log(repo.remoteNames()); // ["origin"]
 ```
 
-To get a remote, use [`getRemote()`](../reference/Repository/Methods/getRemote.md). If the remote for given name does not exist, it will throw an error. To safely get a remote, you can
-use [`findRemote()`](../reference/Repository/Methods/findRemote.md) instead.
+To get a remote, use [`getRemote()`](../reference/Repository.md#getRemote). If the remote for given name does not exist, it will throw an error. To safely get a remote, you can
+use [`findRemote()`](../reference/Repository.md#findRemote) instead.
 
 ```ts
 import { openRepository } from 'es-git';
@@ -36,7 +36,7 @@ console.log(refspecs[0]);
 
 ## Fetching from a Remote
 
-To fetch data from a remote repository, use [`fetch()`](../reference/Remote/Methods/fetch.md).
+To fetch data from a remote repository, use [`fetch()`](../reference/Remote.md#fetch).
 
 ```ts
 import { openRepository } from 'es-git';
@@ -74,7 +74,7 @@ same time can crash the process. Besides the `set*` and `remove*` methods of `Co
 
 ## Pulling from a Remote
 
-To fetch a branch and integrate it into the current branch in one step, like `git pull`, use [`pull()`](../reference/Repository/Methods/pull.md).
+To fetch a branch and integrate it into the current branch in one step, like `git pull`, use [`pull()`](../reference/Repository.md#pull).
 Without options, it pulls the upstream of the current branch (`branch.<name>.remote` and `branch.<name>.merge`).
 
 ```ts
@@ -151,7 +151,7 @@ try {
 
 ## Pushing to a Remote
 
-To push local changes to a remote repository, use [`push()`](../reference/Remote/Methods/push.md).
+To push local changes to a remote repository, use [`push()`](../reference/Remote.md#push).
 
 ```ts
 import { openRepository } from 'es-git';
@@ -203,7 +203,7 @@ try {
 ```
 
 To get every reference without an error, pass `allowRejected: true` and read the `status` of each: `null` if the remote
-updated it, otherwise the reason it gave.
+accepted it, also when it was already up to date, otherwise the reason it gave.
 
 ```ts
 const { references } = await remote.push(['refs/heads/main', 'refs/heads/topic'], { allowRejected: true });

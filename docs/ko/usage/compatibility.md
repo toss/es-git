@@ -32,7 +32,7 @@ switch (status) {
 
 ## 에러
 
-에러는 `code`로 구분하세요. 다른 필드는 [`isGitError()`](../reference/Error/isGitError.md), [`isPushRejectedError()`](../reference/Error/isPushRejectedError.md), [`isPullConflictError()`](../reference/Error/isPullConflictError.md)로 확인한 뒤에 읽으면 돼요. `message`는 사람이 읽는 문장이라 어느 버전에서든 바뀔 수 있으니 파싱하지 마세요.
+에러는 `code`로 구분하세요. 다른 필드는 [`isGitError()`](../reference/Error.md#isGitError), [`isPushRejectedError()`](../reference/Error.md#isPushRejectedError), [`isPullConflictError()`](../reference/Error.md#isPullConflictError)로 확인한 뒤에 읽으면 돼요. `message`는 사람이 읽는 문장이라 어느 버전에서든 바뀔 수 있으니 파싱하지 마세요.
 
 `GitError`의 코드는 대부분 libgit2에서 와요. 마이너 버전에서 libgit2를 업데이트하면 같은 실패가 다른 코드로 나올 수 있어요. 그럴 때는 릴리스 노트에 적어 둘게요.
 
@@ -54,7 +54,7 @@ es-git은 모르는 이름의 옵션을 무시해요. 하지만 여기에 기대
 | TypeScript | 5.2 | 마이너 버전 |
 | `@types/node` | 20의 최신 업데이트 | 마이너 버전 |
 
-`using` 선언은 Node.js 24부터 그대로 쓸 수 있어요. TypeScript가 이전 문법으로 컴파일한다면 Node.js 20.4부터 동작해요. 그 밖에는 [`close()`](../reference/Repository/Methods/close.md)를 호출하세요.
+`using` 선언은 Node.js 24부터 그대로 쓸 수 있어요. TypeScript가 이전 문법으로 컴파일한다면 Node.js 20.4부터 동작해요. 그 밖에는 [`close()`](../reference/Repository.md#close)를 호출하세요.
 
 ## 타입
 
@@ -86,8 +86,8 @@ isIdle({ state: () => 'Clean' });
 
 타입과 레퍼런스에 `@experimental`이라고 표시된 기능은 마이너 버전에서 바뀌거나 없어질 수 있어요. 지금은 [스파스 체크아웃](./sparse-checkout.md)이 여기에 해당해요.
 
-- [`sparseCheckoutSet()`](../reference/Repository/Methods/sparseCheckoutSet.md), [`sparseCheckoutAdd()`](../reference/Repository/Methods/sparseCheckoutAdd.md), [`sparseCheckoutReapply()`](../reference/Repository/Methods/sparseCheckoutReapply.md), [`sparseCheckoutDisable()`](../reference/Repository/Methods/sparseCheckoutDisable.md), [`sparseCheckoutList()`](../reference/Repository/Methods/sparseCheckoutList.md), [`isSparseCheckout()`](../reference/Repository/Methods/isSparseCheckout.md)와 그 반환 값
-- [`cloneRepository()`](../reference/Repository/cloneRepository.md)의 `sparseCheckout` 옵션
+- [`sparseCheckoutSet()`](../reference/Repository.md#sparseCheckoutSet), [`sparseCheckoutAdd()`](../reference/Repository.md#sparseCheckoutAdd), [`sparseCheckoutReapply()`](../reference/Repository.md#sparseCheckoutReapply), [`sparseCheckoutDisable()`](../reference/Repository.md#sparseCheckoutDisable), [`sparseCheckoutList()`](../reference/Repository.md#sparseCheckoutList), [`isSparseCheckout()`](../reference/Repository.md#isSparseCheckout)와 그 반환 값
+- [`cloneRepository()`](../reference/Repository.md#cloneRepository)의 `sparseCheckout` 옵션
 - 에러 코드 `'SparseCheckout'`, 그리고 스파스 체크아웃에서 이 에러를 던지는 다른 메서드의 범위
 
 ## 약속하지 않는 것
@@ -101,7 +101,7 @@ isIdle({ state: () => 'Clean' });
 
 어떤 호출은 JavaScript가 계속 실행되는 동안 다른 스레드에서 일해요. 프로미스가 끝날 때까지는 이렇게 하세요.
 
-- `pull()`: 그 `Repository`를 아예 쓰지 마세요. [`pull()`](../reference/Repository/Methods/pull.md)을 참고하세요.
+- `pull()`: 그 `Repository`를 아예 쓰지 마세요. [`pull()`](../reference/Repository.md#pull)을 참고하세요.
 - `fetch()`, `push()`, `prune()`, `defaultBranch()`: 그 리포지토리의 설정을 바꾸지 마세요. [리모트를 Fetch 하기](./remote.md#리모트를-fetch-하기)를 참고하세요.
 
 es-git 객체는 `Worker`로 보낼 수 없어요. [동기와 비동기 호출](./async.md#동기-호출은-이벤트-루프를-막아요)의 예제처럼 워커 안에서 리포지토리를 다시 여세요.

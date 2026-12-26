@@ -21,3 +21,14 @@ export async function findRootDir(): Promise<string> {
   rootDir = current;
   return rootDir;
 }
+
+export async function readFileOrEmpty(filepath: string): Promise<string> {
+  try {
+    return await fs.readFile(filepath, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return '';
+    }
+    throw error;
+  }
+}
