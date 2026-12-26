@@ -25,7 +25,7 @@ function isValidOid(value: string): boolean;
     <span class="param-type">boolean</span>
     <br>
     <p class="param-description">
-      문자열이 비어 있거나, 40자리 16진수보다 길거나, 16진수 이외의 문자가 포함되어 있으면 <code>false</code>를 반환해요.
+      문자열이 비어 있거나, 객체 ID보다 길거나, 16진수 이외의 문자가 포함되어 있으면 <code>false</code>를 반환해요.
     </p>
   </li>
 </ul>

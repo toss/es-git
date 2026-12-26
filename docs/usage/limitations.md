@@ -4,7 +4,7 @@ es-git is built on [libgit2](https://libgit2.org), not on the `git` command. The
 
 ## Hooks
 
-es-git never runs hooks. Committing, pushing, checking out and merging skip `pre-commit`, `commit-msg`, `pre-push` and the rest, without a warning.
+es-git does not run hooks. Committing, pushing, checking out and merging skip `pre-commit`, `commit-msg`, `pre-push` and the rest, without a warning. When you push over HTTP or SSH, the server still runs its own hooks. A push to a local path runs none.
 
 If your project relies on a hook, run it yourself with [`git hook run`](https://git-scm.com/docs/git-hook) (Git 2.36 or later). `execFileSync()` throws when the hook fails, so the commit below is not created.
 

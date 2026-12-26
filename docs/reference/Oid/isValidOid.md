@@ -24,6 +24,6 @@ function isValidOid(value: string): boolean;
   <li class="param-li param-li-root">
     <span class="param-type">boolean</span>
     <br>
-    <p class="param-description">Returns  <code>false</code>  if the string is empty, is longer than 40 hex<br>characters, or contains any non-hex characters.</p>
+    <p class="param-description">Returns  <code>false</code>  if the string is empty, is longer than an object<br>ID, or contains any non-hex characters.</p>
   </li>
 </ul>

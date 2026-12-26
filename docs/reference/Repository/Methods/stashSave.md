@@ -79,7 +79,7 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">string</span>
     <br>
-    <p class="param-description">The object ID (40-character SHA1) of the commit containing the stashed state.</p>
+    <p class="param-description">The object ID of the commit containing the stashed state.</p>
   </li>
 </ul>
 

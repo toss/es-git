@@ -62,6 +62,8 @@ can still throw an error with the code `'Ambiguous'` if it has fewer than 4 char
 
 ## Error Codes
 
+A minor version can add codes, so keep a default branch if you switch on `code`. See [Compatibility](./compatibility.md#errors).
+
 `GitErrorCode` mirrors libgit2's `git_error_code`.
 
 | `code`              | Meaning                                                 |
@@ -107,7 +109,7 @@ can still throw an error with the code `'Ambiguous'` if it has fewer than 4 char
 ## Other Errors
 
 Errors raised by es-git itself, not by libgit2, are plain `Error`s. `isGitError()` returns `false` for them, and
-each has a stable string `code`.
+each has a string `code`.
 
 | `code`                   | When                                                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------------------------------- |

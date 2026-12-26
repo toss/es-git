@@ -4,7 +4,7 @@ es-git은 `git` 명령어가 아니라 [libgit2](https://libgit2.org)로 동작�
 
 ## 훅
 
-es-git은 훅을 실행하지 않아요. 커밋, 푸시, 체크아웃, 병합을 해도 `pre-commit`, `commit-msg`, `pre-push` 같은 훅은 경고 없이 건너뛰어요.
+es-git은 훅을 실행하지 않아요. 커밋, 푸시, 체크아웃, 병합을 해도 `pre-commit`, `commit-msg`, `pre-push` 같은 훅은 경고 없이 건너뛰어요. HTTP나 SSH로 푸시하면 서버에 있는 훅은 서버가 실행해요. 로컬 경로로 푸시할 때는 어떤 훅도 실행되지 않아요.
 
 프로젝트에 꼭 필요한 훅이 있다면 [`git hook run`](https://git-scm.com/docs/git-hook)(Git 2.36 이상)으로 직접 실행하세요. 훅이 실패하면 `execFileSync()`가 에러를 던지므로 아래 커밋은 만들어지지 않아요.
 

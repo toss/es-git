@@ -18,7 +18,7 @@ class StashEntry {
   <li class="param-li param-li-root">
     <span class="param-type">string</span>
     <br>
-    <p class="param-description">스태시 커밋의 40자 16진수 SHA1 해시.</p>
+    <p class="param-description">스태시 커밋의 ID예요.</p>
   </li>
 </ul>
 

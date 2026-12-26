@@ -63,6 +63,7 @@ function sidebar(): DefaultTheme.Sidebar {
             { text: 'Error Handling', link: '/usage/error-handling' },
             { text: 'Sync and Async Calls', link: '/usage/async' },
             { text: 'Unsupported Features', link: '/usage/limitations' },
+            { text: 'Compatibility', link: '/usage/compatibility' },
           ],
         },
       ],

@@ -68,7 +68,7 @@ for (const { refname, oldId, newId } of references) {
 ::: warning
 리모트에서 `fetch()`, `push()`, `prune()`, `defaultBranch()`가 실행되는 동안에는 그 리포지토리의 설정을 바꾸지 마세요. 반환된
 Promise가 끝난 뒤에 바꾸세요. 이 메서드들은 다른 스레드에서 설정을 읽기 때문에, 동시에 설정을 바꾸면 프로세스가 비정상 종료될 수
-있어요. `Config`의 `set*`, `remove*` 메서드뿐 아니라 `createRemote()`, `Branch.setUpstream()` 같은 메서드도 설정을 바꿔요.
+있어요. `Config`의 `set*`, `remove*` 메서드뿐 아니라 `createRemote()`, `Branch.setUpstream()`, `sparseCheckoutSet()` 같은 메서드도 설정을 바꿔요.
 :::
 
 ## 리모트에서 Pull 하기
