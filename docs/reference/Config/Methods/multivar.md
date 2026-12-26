@@ -34,3 +34,13 @@ class Config {
     <p class="param-description">An iterator over the  <code>ConfigEntry</code>  values of a config.</p>
   </li>
 </ul>
+
+### Errors
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Error</span>
+    <br>
+    <p class="param-description">The iterator throws an  <code>InvalidUtf8</code>  error at a value that is not valid UTF-8. To go on with the values after<br>it, loop over the same iterator again.</p>
+  </li>
+</ul>

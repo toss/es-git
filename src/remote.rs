@@ -1,6 +1,7 @@
 use crate::abort::{check_aborted, stop_from_callback, stoppable, AbortFlag, AbortSignal, AsyncTask};
 use crate::handle::{find, Hold, Shared};
 use crate::js::{AwaitedAnswer, AwaitedCallback, WaitableCallback};
+use crate::options::OptionsArg;
 use crate::repository::Repository;
 use crate::util::{panic_message, reject_nul, reject_nul_in};
 use napi::bindgen_prelude::*;
@@ -2066,14 +2067,14 @@ impl Remote {
   pub fn fetch(
     &self,
     refspecs: Vec<String>,
-    options: Option<FetchRemoteOptions>,
+    options: Option<OptionsArg<FetchRemoteOptions>>,
     signal: Option<AbortSignal>,
   ) -> AsyncTask<FetchRemoteTask> {
     let task = self.inner.hold().map(|remote| FetchRemoteTask {
       repo_path: self.repo_path.clone(),
       remote,
       refspecs,
-      options,
+      options: options.map(|x| x.0),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
@@ -2141,14 +2142,14 @@ impl Remote {
   pub fn push(
     &self,
     refspecs: Vec<String>,
-    options: Option<PushOptions>,
+    options: Option<OptionsArg<PushOptions>>,
     signal: Option<AbortSignal>,
   ) -> AsyncTask<PushRemoteTask> {
     let task = self.inner.hold().map(|remote| PushRemoteTask {
       repo_path: self.repo_path.clone(),
       remote,
       refspecs,
-      options: options.unwrap_or_default(),
+      options: options.map(|x| x.0).unwrap_or_default(),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
@@ -2174,19 +2175,20 @@ impl Remote {
   /// (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
   /// `username` for `Username`),
   /// even if the remote does not require authentication. Throws an error if the prune fails.
-  pub fn prune(&self, options: Option<PruneOptions>, signal: Option<AbortSignal>) -> AsyncTask<PruneRemoteTask> {
+  pub fn prune(
+    &self,
+    options: Option<OptionsArg<PruneOptions>>,
+    signal: Option<AbortSignal>,
+  ) -> AsyncTask<PruneRemoteTask> {
     let task = self.inner.hold().map(|remote| PruneRemoteTask {
       repo_path: self.repo_path.clone(),
       remote,
-      options,
+      options: options.map(|x| x.0),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
 
-  #[napi(
-    ts_args_type = "options?: DefaultBranchOptions | undefined | null, signal?: AbortSignal | undefined | null",
-    catch_unwind
-  )]
+  #[napi(catch_unwind)]
   /// Get the remote’s default branch.
   ///
   /// This connects to the remote and asks for the branch. It does not fetch any data.
@@ -2207,8 +2209,8 @@ impl Remote {
   /// @param {AbortSignal} [signal] Abort signal.
   /// @returns Default branch name.
   ///
-  /// @throws Throws an `InvalidArg` error if an `AbortSignal` is passed as `options`, or if `options.credential` is
-  /// missing a field required by its `type`. Throws an error if the connection fails.
+  /// @throws Throws an `InvalidArg` error if `options.credential` is missing a field required by its `type`.
+  /// Throws an error if the connection fails.
   ///
   /// @example
   /// ```ts
@@ -2225,27 +2227,15 @@ impl Remote {
   /// ```
   pub fn default_branch(
     &self,
-    env: Env,
-    options: Option<Object>,
+    options: Option<OptionsArg<DefaultBranchOptions>>,
     signal: Option<AbortSignal>,
-  ) -> Result<AsyncTask<GetRemoteDefaultBranchTask>> {
-    let options = match options {
-      // Every option is optional, so a signal passed here would otherwise be ignored without an error.
-      Some(x) if x.has_named_property("aborted")? => {
-        return Err(Error::new(
-          Status::InvalidArg,
-          "defaultBranch() takes options first; pass the AbortSignal as the second argument",
-        ));
-      }
-      Some(x) => unsafe { DefaultBranchOptions::from_napi_value(env.raw(), x.raw()) }?,
-      None => DefaultBranchOptions::default(),
-    };
+  ) -> AsyncTask<GetRemoteDefaultBranchTask> {
     let task = self.inner.hold().map(|remote| GetRemoteDefaultBranchTask {
       repo_path: self.repo_path.clone(),
       remote,
-      options,
+      options: options.map(|x| x.0).unwrap_or_default(),
     });
-    Ok(AsyncTask::try_with_optional_signal(task, signal))
+    AsyncTask::try_with_optional_signal(task, signal)
   }
 }
 

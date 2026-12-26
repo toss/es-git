@@ -7,7 +7,11 @@
 ## 시그니처
 
 ```ts
-function discoverRepository(path: string, signal?: AbortSignal | null | undefined): Promise<Repository>;
+function discoverRepository(
+  path: string,
+  options?: DiscoverRepositoryOptions | null | undefined,
+  signal?: AbortSignal | null | undefined,
+): Promise<Repository>;
 ```
 
 ### 파라미터
@@ -19,6 +23,23 @@ function discoverRepository(path: string, signal?: AbortSignal | null | undefine
     <p class="param-description">
       리포지토리를 검색할 디렉터리 경로예요.
     </p>
+  </li>
+  <li class="param-li param-li-root">
+    <span class="param-name">options</span><span class="param-type">null | DiscoverRepositoryOptions</span>
+    <br>
+    <p class="param-description">탐색 범위를 제한하는 옵션이에요.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">ceilingDirs</span><span class="param-type">string[]</span>
+        <br>
+        <p class="param-description">상위 디렉터리를 탐색할 때 진입하지 않고 멈출 절대 경로들이에요. 상대 경로는 무시해요.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">crossFs</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">상위 디렉터리를 탐색할 때 파일시스템 경계를 넘어 계속할지 여부예요 (stat의 st_dev 값이 변경될 때 감지해요). <code>openRepository()</code>와 달리 기본값은 <code>true</code>예요.</p>
+      </li>
+    </ul>
   </li>
   <li class="param-li param-li-root">
     <span class="param-name">signal</span><span class="param-type">null | AbortSignal</span>

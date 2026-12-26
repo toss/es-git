@@ -11,6 +11,7 @@ import {
   isPullConflictError,
   isPushRejectedError,
   openRepository,
+  Repository,
 } from '../../index.js';
 
 async function main() {
@@ -29,6 +30,24 @@ async function main() {
       e.stack;
     }
   }
+
+  // Only `GitError` can be created or extended by the caller.
+  class CustomGitError extends GitError {}
+  const custom: GitError = new CustomGitError('message');
+  // @ts-expect-error only es-git creates repositories
+  new Repository();
+  const isRepository: boolean = (repo as unknown) instanceof Repository;
+  console.error(custom.message, isRepository);
+
+  // `open()` and `sync()` have no options yet, but keep the place for them.
+  const submodule = repo.getSubmodule('sub');
+  const { signal } = new AbortController();
+  await submodule.sync(null, signal);
+  await submodule.open(undefined, signal);
+  // @ts-expect-error the signal comes second
+  await submodule.sync(signal);
+  // @ts-expect-error there are no options
+  await submodule.open({});
 
   // These are declared from `#[napi(object)]` structs and patched to extend `Error`.
   try {

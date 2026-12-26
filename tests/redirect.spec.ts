@@ -82,7 +82,7 @@ const operations: Operation[] = [
       const submodule = target.repo.getSubmodule('child');
       return {
         config: globalConfig,
-        run: options => submodule.update(false, options && { fetch: options }),
+        run: options => submodule.update(options && { fetch: options }),
       };
     },
   },

@@ -61,7 +61,7 @@ async function createParent(dirname, submodulePath, childPath, url) {
 async function updateWithUrl(dir, submodulePath, url) {
   const repo = await openRepository(dir);
   repo.config().setString(`submodule.${submodulePath}.url`, url);
-  await repo.getSubmodule(submodulePath).update(false);
+  await repo.getSubmodule(submodulePath).update();
   return fs.readdirSync(path.join(dir, submodulePath)).sort();
 }
 
@@ -72,7 +72,7 @@ const cases = {
     const copy = await cloneRepository(urlOf(parent), copyPath);
     return {
       dir: addPrecious(path.join(cwd, 'vendor/foo')),
-      run: () => copy.getSubmodule('vendor/foo').update(true),
+      run: () => copy.getSubmodule('vendor/foo').update({ init: true }),
       retry: () => updateWithUrl(copyPath, 'vendor/foo', urlOf(child)),
     };
   },
@@ -84,7 +84,7 @@ const cases = {
     const dir = addPrecious(path.join(copyPath, 'vendor/foo'));
     return {
       dir,
-      run: () => copy.getSubmodule('vendor/foo').update(true),
+      run: () => copy.getSubmodule('vendor/foo').update({ init: true }),
       retry: () => updateWithUrl(copyPath, 'vendor/foo', urlOf(child)),
     };
   },

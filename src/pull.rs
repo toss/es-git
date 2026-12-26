@@ -2,6 +2,7 @@ use crate::abort::{check_aborted, may_continue_checkout, stoppable, AbortSignal,
 use crate::error::PullConflictCode;
 use crate::handle::Parked;
 use crate::merge::MergeOptions;
+use crate::options::OptionsArg;
 use crate::remote::{CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
 use crate::signature::{configured_signature, SignaturePayload};
@@ -231,7 +232,8 @@ impl Repository {
   ///   rebase.abort();
   /// }
   /// ```
-  pub fn pull(&self, options: Option<PullOptions>, signal: Option<AbortSignal>) -> AsyncTask<PullTask> {
+  pub fn pull(&self, options: Option<OptionsArg<PullOptions>>, signal: Option<AbortSignal>) -> AsyncTask<PullTask> {
+    let options = options.map(|x| x.0);
     let task = RepositoryLocation::of(&self.inner, self.from_env).and_then(|location| {
       Ok(PullTask {
         precheck: self.check_handle()?,

@@ -38,6 +38,23 @@ const [paths] = await once(worker, 'message');
 
 프로미스를 반환하는 호출은 Node.js 스레드 풀에서 실행돼요. `fs`와 `dns.lookup()`도 같은 풀을 써요. [`UV_THREADPOOL_SIZE`](https://nodejs.org/api/cli.html#uv_threadpool_sizesize)를 따로 지정하지 않으면 스레드는 4개이고, 모두 쓰는 중이면 다음 호출은 자리가 날 때까지 기다려요.
 
+## 옵션과 시그널
+
+프로미스를 반환하는 함수는 모두 끝에서 두 번째 인자로 옵션 객체를, 마지막 인자로 `AbortSignal`을 받아요. 옵션 없이 시그널만 넘기려면 옵션 자리에 `null`을 넣으세요. `Submodule.open()`과 `Submodule.sync()`는 아직 옵션이 없어서 그 자리에 `null`이나 `undefined`만 받아요.
+
+```ts
+await remote.fetch(['main'], { fetch: { depth: 1 } }, signal);
+await submodule.update({ init: true }, signal);
+await submodule.sync(null, signal);
+```
+
+다음과 같은 실수는 프로미스를 반환하기 전에 바로 `InvalidArg` 에러를 던져요.
+
+- 옵션 자리에 시그널을 넘기거나, 시그널 자리에 옵션을 넘긴 경우
+- 웹의 `fetch()`처럼 옵션 안 어디든 `signal`을 넣은 경우. 시그널은 항상 별도의 인자로 넘겨요.
+- 옵션 자리에 불리언처럼 객체가 아닌 값을 넘긴 경우
+- 옵션을 다른 단계에 쓴 경우. 예를 들어 `credential`을 `fetch` 안이 아니라 옆에 쓰거나, `callbacks` 안에 쓴 경우예요. 에러 메시지에 올바른 위치가 나와요.
+
 ## AbortSignal로 취소하기
 
 프로미스를 반환하는 함수는 모두 마지막 인자로 `AbortSignal`을 받아요. 시그널을 중단하면 프로미스는 시그널의 `reason`으로 거부돼요. `reason`을 따로 넘기지 않으면 이름이 `AbortError`인 에러이고, `AbortSignal.timeout()`이라면 `TimeoutError`예요. 같은 시그널을 여러 호출에 넘겨도 돼요.

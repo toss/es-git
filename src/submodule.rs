@@ -1,6 +1,7 @@
 use crate::abort::{check_aborted, stop_checkout_when_aborted, stoppable, AbortSignal, AsyncTask};
 use crate::checkout::CheckoutOptions;
 use crate::handle::{find, Parked, Shared};
+use crate::options::{FormerBooleanArg, FormerSignalArg, NoOptions, OptionsArg};
 use crate::remote::{configured_redirect, default_fetch_options, CallbackError, FetchOptions};
 use crate::repository::{Repository, RepositoryLocation};
 use crate::util;
@@ -391,6 +392,34 @@ pub struct SubmoduleUpdateOptions {
   /// Allow fetching from the submodule's default remote if the target commit isn't found.
   /// Default: `true`.
   pub allow_fetch: Option<bool>,
+  /// Initialize the submodule first if it has not been initialized yet, as `init()` does. `clone()` ignores it.
+  /// Default: `false`.
+  pub init: Option<bool>,
+}
+
+#[napi(object)]
+/// Options for `Submodule.init()`.
+pub struct SubmoduleInitOptions {
+  /// Overwrite entries that `.git/config` already has.
+  /// Default: `false`.
+  pub overwrite: Option<bool>,
+}
+
+#[napi(object)]
+/// Options for `Submodule.repoInit()`.
+pub struct SubmoduleRepoInitOptions {
+  /// Whether the working directory contains a gitlink to a repository in `.git/modules`, instead of the repository
+  /// itself.
+  /// Default: `false`.
+  pub use_gitlink: Option<bool>,
+}
+
+#[napi(object)]
+/// Options for `Submodule.reload()`.
+pub struct SubmoduleReloadOptions {
+  /// Reload the data even if it doesn't seem out of date.
+  /// Default: `false`.
+  pub force: Option<bool>,
 }
 
 /// git2 sends fetch options for a submodule even if there are none, so the configured redirect policy is always set.
@@ -1235,27 +1264,30 @@ impl Submodule {
   /// to alter the in-memory git_submodule object and control what is written
   /// to the config, overriding what is in .gitmodules.
   ///
-  /// By default, existing entries will not be overwritten, but passing `true`
-  /// for `overwrite` forces them to be updated.
+  /// By default, existing entries will not be overwritten, but the `overwrite`
+  /// option forces them to be updated.
   ///
   /// @category Submodule/Methods
   /// @signature
   /// ```ts
   /// class Submodule {
   ///   init(
-  ///     overwrite?: boolean | null | undefined,
+  ///     options?: SubmoduleInitOptions | null | undefined,
   ///     signal?: AbortSignal | null | undefined,
   ///   ): Promise<void>;
   /// }
   /// ```
   ///
-  /// @param {boolean} [overwrite] - By default, existing entries will not be overwritten, but
-  /// setting this to true forces them to be updated.
+  /// @param {SubmoduleInitOptions} [options] - Options for the initialization.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
-  pub fn init(&self, overwrite: Option<bool>, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleInitTask> {
+  pub fn init(
+    &self,
+    options: Option<FormerBooleanArg<SubmoduleInitOptions>>,
+    signal: Option<AbortSignal>,
+  ) -> AsyncTask<SubmoduleInitTask> {
     let task = self.target().map(|target| SubmoduleInitTask {
       target,
-      overwrite: overwrite.unwrap_or_default(),
+      overwrite: options.and_then(|x| x.0.overwrite).unwrap_or_default(),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
@@ -1271,26 +1303,32 @@ impl Submodule {
   /// ```ts
   /// class Submodule {
   ///   repoInit(
-  ///     useGitlink?: boolean | null | undefined,
+  ///     options?: SubmoduleRepoInitOptions | null | undefined,
   ///     signal?: AbortSignal | null | undefined,
   ///   ): Promise<Repository>;
   /// }
   /// ```
   ///
-  /// @param {boolean} [useGitlink] - Should the workdir contain a gitlink to the repo in
-  /// `.git/modules` vs. repo directly in workdir.
+  /// @param {SubmoduleRepoInitOptions} [options] - Options for the repository.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
   ///
   /// @returns The repository.
-  pub fn repo_init(&self, use_gitlink: Option<bool>, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleRepoInitTask> {
+  pub fn repo_init(
+    &self,
+    options: Option<FormerBooleanArg<SubmoduleRepoInitOptions>>,
+    signal: Option<AbortSignal>,
+  ) -> AsyncTask<SubmoduleRepoInitTask> {
     let task = self.target().map(|target| SubmoduleRepoInitTask {
       target,
-      use_gitlink: use_gitlink.unwrap_or_default(),
+      use_gitlink: options.and_then(|x| x.0.use_gitlink).unwrap_or_default(),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
 
-  #[napi(catch_unwind)]
+  #[napi(
+    ts_args_type = "options?: undefined | null, signal?: AbortSignal | undefined | null",
+    catch_unwind
+  )]
   /// Open the repository for a submodule.
   ///
   /// This will only work if the submodule is checked out into the working
@@ -1300,13 +1338,14 @@ impl Submodule {
   /// @signature
   /// ```ts
   /// class Submodule {
-  ///   open(signal?: AbortSignal | null | undefined): Promise<Repository>;
+  ///   open(options?: null | undefined, signal?: AbortSignal | null | undefined): Promise<Repository>;
   /// }
   /// ```
   ///
+  /// @param {null} [options] - Reserved for options. There are none yet, so pass `null` before a signal.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
   /// @returns The repository.
-  pub fn open(&self, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleOpenTask> {
+  pub fn open(&self, _options: Option<NoOptions>, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleOpenTask> {
     let task = self.target().map(|target| SubmoduleOpenTask { target });
     AsyncTask::try_with_optional_signal(task, signal)
   }
@@ -1322,24 +1361,30 @@ impl Submodule {
   /// ```ts
   /// class Submodule {
   ///   reload(
-  ///     force?: boolean | null | undefined,
+  ///     options?: SubmoduleReloadOptions | null | undefined,
   ///     signal?: AbortSignal | null | undefined,
   ///   ): Promise<void>;
   /// }
   /// ```
   ///
-  /// @param {boolean} [force] - If this is `true`, then data will be reloaded even if it
-  /// doesn't seem out of date.
+  /// @param {SubmoduleReloadOptions} [options] - Options for the reload.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
-  pub fn reload(&self, force: Option<bool>, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleReloadTask> {
+  pub fn reload(
+    &self,
+    options: Option<FormerBooleanArg<SubmoduleReloadOptions>>,
+    signal: Option<AbortSignal>,
+  ) -> AsyncTask<SubmoduleReloadTask> {
     let task = self.target().map(|target| SubmoduleReloadTask {
       target,
-      force: force.unwrap_or_default(),
+      force: options.and_then(|x| x.0.force).unwrap_or_default(),
     });
     AsyncTask::try_with_optional_signal(task, signal)
   }
 
-  #[napi(catch_unwind)]
+  #[napi(
+    ts_args_type = "options?: undefined | null, signal?: AbortSignal | undefined | null",
+    catch_unwind
+  )]
   /// Copy submodule remote info into submodule repo.
   ///
   /// This copies the information about the submodules URL into the checked
@@ -1351,12 +1396,13 @@ impl Submodule {
   /// @signature
   /// ```ts
   /// class Submodule {
-  ///   sync(signal?: AbortSignal | null | undefined): Promise<void>;
+  ///   sync(options?: null | undefined, signal?: AbortSignal | null | undefined): Promise<void>;
   /// }
   /// ```
   ///
+  /// @param {null} [options] - Reserved for options. There are none yet, so pass `null` before a signal.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
-  pub fn sync(&self, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleSyncTask> {
+  pub fn sync(&self, _options: Option<NoOptions>, signal: Option<AbortSignal>) -> AsyncTask<SubmoduleSyncTask> {
     let task = self.target().map(|target| SubmoduleSyncTask { target });
     AsyncTask::try_with_optional_signal(task, signal)
   }
@@ -1416,15 +1462,12 @@ impl Submodule {
   /// ```ts
   /// class Submodule {
   ///   update(
-  ///     init?: boolean | null | undefined,
   ///     options?: SubmoduleUpdateOptions | null | undefined,
   ///     signal?: AbortSignal | null | undefined,
   ///   ): Promise<void>;
   /// }
   /// ```
   ///
-  /// @param {boolean} [init] - Indicates if the submodule should be initialized first if it has
-  /// not been initialized yet.
   /// @param {SubmoduleUpdateOptions} [options] - Configuration options for the update.
   /// @param {AbortSignal} [signal] - Optional AbortSignal to cancel the operation.
   ///
@@ -1436,13 +1479,14 @@ impl Submodule {
   /// differs from the one to check out. `options.checkout.force` overwrites such files.
   pub fn update(
     &self,
-    init: Option<bool>,
-    options: Option<SubmoduleUpdateOptions>,
+    options: Option<FormerBooleanArg<SubmoduleUpdateOptions>>,
     signal: Option<AbortSignal>,
+    _former_signal: Option<FormerSignalArg>,
   ) -> AsyncTask<SubmoduleUpdateTask> {
+    let options = options.map(|x| x.0);
     let task = self.target().map(|target| SubmoduleUpdateTask {
       target,
-      init: init.unwrap_or_default(),
+      init: options.as_ref().and_then(|x| x.init).unwrap_or_default(),
       options,
     });
     AsyncTask::try_with_optional_signal(task, signal)
@@ -1476,10 +1520,13 @@ impl Submodule {
   /// differs from the one to check out. `options.checkout.force` overwrites such files.
   pub fn clone(
     &self,
-    options: Option<SubmoduleUpdateOptions>,
+    options: Option<OptionsArg<SubmoduleUpdateOptions>>,
     signal: Option<AbortSignal>,
   ) -> AsyncTask<SubmoduleCloneTask> {
-    let task = self.target().map(|target| SubmoduleCloneTask { target, options });
+    let task = self.target().map(|target| SubmoduleCloneTask {
+      target,
+      options: options.map(|x| x.0),
+    });
     AsyncTask::try_with_optional_signal(task, signal)
   }
 }

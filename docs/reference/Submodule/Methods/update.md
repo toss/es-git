@@ -12,7 +12,6 @@ submodule is fetched using the fetch options supplied in options.
 ```ts
 class Submodule {
   update(
-    init?: boolean | null | undefined,
     options?: SubmoduleUpdateOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
   ): Promise<void>;
@@ -22,11 +21,6 @@ class Submodule {
 ### Parameters
 
 <ul class="param-ul">
-  <li class="param-li param-li-root">
-    <span class="param-name">init</span><span class="param-type">boolean | null</span>
-    <br>
-    <p class="param-description">Indicates if the submodule should be initialized first if it has not been initialized yet.</p>
-  </li>
   <li class="param-li param-li-root">
     <span class="param-name">options</span><span class="param-type">SubmoduleUpdateOptions | null</span>
     <br>
@@ -278,6 +272,11 @@ class Submodule {
           </li>
         </ul>
       </li>
+      <li class="param-li">
+        <span class="param-name">init</span><span class="param-type">boolean</span>
+        <br>
+        <p class="param-description">Initialize the submodule first if it has not been initialized yet, as <code>init()</code> does. <code>clone()</code> ignores it. Default: <code>false</code>.</p>
+      </li>
     </ul>
   </li>
   <li class="param-li param-li-root">
@@ -293,6 +292,6 @@ class Submodule {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.fetch.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the update fails.</p>
+    <p class="param-description">Throws an  <code>InvalidArg</code>  error if  <code>options.fetch.credential</code>  is missing a field required by its  <code>type</code> <br>( <code>privateKeyPath</code>  for  <code>SSHKeyFromPath</code> ,  <code>privateKey</code>  for  <code>SSHKey</code> ,  <code>password</code>  for  <code>Plain</code> ,<br> <code>username</code>  for  <code>Username</code> ),<br>even if the remote does not require authentication. Throws an error if the update fails.<br>The first checkout of a submodule also throws an error, and changes no file, if its directory has a file that<br>differs from the one to check out.  <code>options.checkout.force</code>  overwrites such files.</p>
   </li>
 </ul>

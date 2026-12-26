@@ -2,6 +2,7 @@ use crate::abort::{check_aborted, stop_checkout_when_aborted, stoppable, AbortSi
 use crate::annotated_commit::AnnotatedCommit;
 use crate::commit::Commit;
 use crate::handle::Shared;
+use crate::options::OptionsArg;
 use crate::remote::{CallbackError, FetchOptions};
 use crate::submodule::update_submodule;
 use crate::util;
@@ -177,8 +178,8 @@ pub struct RepositoryOpenOptions {
   /// this may point to a subdirectory of a repository, and `open` will search up through parent
   /// directories.
   pub no_search: Option<bool>,
-  /// If this option is `true`, the search through parent directories will not cross
-  /// a filesystem boundary (detected when the stat st_dev field changes).
+  /// If this option is `true`, the search through parent directories continues across
+  /// filesystem boundaries (detected when the stat st_dev field changes). Default: `false`.
   pub cross_fs: Option<bool>,
   /// If this option is `true`, force opening the repository as bare event if it isn't, ignoring
   /// any working directory, and defer loading the repository configuration for performance.
@@ -189,8 +190,7 @@ pub struct RepositoryOpenOptions {
   /// the same environment variables git does.
   /// Note, however, that `path` overrides `$GIT_DIR`.
   pub from_env: Option<bool>,
-  /// ceiling_dirs specifies a list of paths that the search through parent
-  /// directories will stop before entering.
+  /// Absolute paths that the search through parent directories will stop before entering. Relative paths are ignored.
   pub ceiling_dirs: Option<Vec<String>>,
 }
 
@@ -214,6 +214,17 @@ impl RepositoryOpenOptions {
     }
     flags
   }
+}
+
+#[napi(object)]
+#[derive(Default)]
+/// Options for `discoverRepository()`.
+pub struct DiscoverRepositoryOptions {
+  /// Absolute paths that the search through parent directories will stop before entering. Relative paths are ignored.
+  pub ceiling_dirs: Option<Vec<String>>,
+  /// Whether the search through parent directories continues across filesystem boundaries (detected when the stat st_dev
+  /// field changes). Unlike for `openRepository()`, the default is `true`.
+  pub cross_fs: Option<bool>,
 }
 
 #[napi(object, object_to_js = false)]
@@ -736,9 +747,10 @@ impl Task for InitRepositoryTask {
 /// ```
 pub fn init_repository(
   path: String,
-  options: Option<RepositoryInitOptions>,
+  options: Option<OptionsArg<RepositoryInitOptions>>,
   signal: Option<AbortSignal>,
 ) -> AsyncTask<InitRepositoryTask> {
+  let options = options.map(|x| x.0);
   AsyncTask::with_optional_signal(InitRepositoryTask { path, options }, signal)
 }
 
@@ -814,14 +826,16 @@ impl Task for OpenRepositoryTask {
 /// ```
 pub fn open_repository(
   path: String,
-  options: Option<RepositoryOpenOptions>,
+  options: Option<OptionsArg<RepositoryOpenOptions>>,
   signal: Option<AbortSignal>,
 ) -> AsyncTask<OpenRepositoryTask> {
+  let options = options.map(|x| x.0);
   AsyncTask::with_optional_signal(OpenRepositoryTask { path, options }, signal)
 }
 
 pub struct DiscoverRepositoryTask {
   path: String,
+  options: DiscoverRepositoryOptions,
 }
 
 #[napi]
@@ -830,7 +844,13 @@ impl Task for DiscoverRepositoryTask {
   type JsValue = Repository;
 
   fn compute(&mut self) -> Result<Self::Output> {
-    let inner = git2::Repository::discover(&self.path).map_err(crate::Error::from)?;
+    let mut flags = git2::RepositoryOpenFlags::empty();
+    flags.set(
+      git2::RepositoryOpenFlags::CROSS_FS,
+      self.options.cross_fs.unwrap_or(true),
+    );
+    let ceiling_dirs = self.options.ceiling_dirs.iter().flatten();
+    let inner = git2::Repository::open_ext(&self.path, flags, ceiling_dirs).map_err(crate::Error::from)?;
     Ok(inner)
   }
 
@@ -852,15 +872,25 @@ impl Task for DiscoverRepositoryTask {
 /// @category Repository
 /// @signature
 /// ```ts
-/// function discoverRepository(path: string, signal?: AbortSignal | null | undefined): Promise<Repository>;
+/// function discoverRepository(
+///   path: string,
+///   options?: DiscoverRepositoryOptions | null | undefined,
+///   signal?: AbortSignal | null | undefined,
+/// ): Promise<Repository>;
 /// ```
 ///
 /// @param {string} path - Directory path to discover repository.
+/// @param {DiscoverRepositoryOptions} [options] - Options that limit the search.
 /// @param {AbortSignal} [signal] - Abort signal.
 ///
 /// @returns Git repository.
-pub fn discover_repository(path: String, signal: Option<AbortSignal>) -> AsyncTask<DiscoverRepositoryTask> {
-  AsyncTask::with_optional_signal(DiscoverRepositoryTask { path }, signal)
+pub fn discover_repository(
+  path: String,
+  options: Option<OptionsArg<DiscoverRepositoryOptions>>,
+  signal: Option<AbortSignal>,
+) -> AsyncTask<DiscoverRepositoryTask> {
+  let options = options.map(|x| x.0).unwrap_or_default();
+  AsyncTask::with_optional_signal(DiscoverRepositoryTask { path, options }, signal)
 }
 
 pub struct CloneRepositoryTask {
@@ -1011,11 +1041,12 @@ impl Task for CloneRepositoryTask {
 pub fn clone_repository(
   url: String,
   path: String,
-  options: Option<RepositoryCloneOptions>,
+  options: Option<OptionsArg<RepositoryCloneOptions>>,
   signal: Option<AbortSignal>,
 ) -> AsyncTask<CloneRepositoryTask> {
   // libgit2 deletes this path again when the clone fails, and the working directory can change before that.
   let path = std::path::absolute(path);
+  let options = options.map(|x| x.0);
   AsyncTask::with_optional_signal(CloneRepositoryTask { url, path, options }, signal)
 }
 
