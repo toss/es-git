@@ -9,17 +9,14 @@ import { parseArgs } from 'node:util';
 
 const USAGE = `Mutation tests of src/ against the vitest suite and the Rust unit tests.
 
-  yarn mutate list   [filters]                      print the mutants as JSON
-  yarn mutate run    [filters | --list <list.json>] [--shard <k>/<n>] [--out <dir>]
-  yarn mutate report <dir> [--list <list.json>]     merge the results of all shards in <dir>
+  yarn mutate run  [filters]   check the mutants, and write the results to target/mutants/results.json
+  yarn mutate list [filters]   only print the names of the mutants
 
 Filters, combined with "and":
   --file <glob>      source files, such as src/diff.rs
-  --re <regex>       names of mutants, as "list" and the reports show them
+  --re <regex>       names of mutants, as "list" prints them
   --in-diff <file>   only mutants in lines that this output of "git diff --default-prefix" changes
-  --rerun <file>     what an earlier results.json did not see caught, or the mutant names in a text file, one per line
-
-Results go to target/mutants/results unless --out is given.`;
+  --rerun <file>     what an earlier results.json did not see caught`;
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORK_DIR = path.join(ROOT, 'target', 'mutants');
@@ -28,6 +25,7 @@ const TREE = path.join(WORK_DIR, 'tree');
 const TARGET_DIR = path.join(WORK_DIR, 'build');
 const ADDON = path.join(WORK_DIR, 'es-git.node');
 const LOCK = path.join(WORK_DIR, 'lock');
+const RESULTS = path.join(WORK_DIR, 'results.json');
 const CRATE_FILES = ['Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml', '.cargo', 'src'];
 
 const BUILD_ENV = {
@@ -53,20 +51,14 @@ const MAX_FLAKES = 3;
 const MAX_CALLERS = 3;
 /** Clones from github.com, so that an outage would look like a caught mutant. */
 const NETWORK_TEST = 'clone from a remote with a publicly trusted certificate';
-const RESULTS_FILE = /^results-\d+-of-\d+\.json$/;
 const INFRASTRUCTURE_FAILURE =
   /\b(ENOSPC|EMFILE|ENFILE|ENOMEM|EAGAIN|SIGKILL)\b|No space left on device|Too many open files|Cannot allocate memory|Resource temporarily unavailable/;
 
 interface Mutant {
   name: string;
   file: string;
-  function: { function_name: string; span: Span } | null;
-  span: Span;
+  function: { function_name: string; span: { start: { line: number } } } | null;
   diff: string;
-}
-
-interface Span {
-  start: { line: number; column: number };
 }
 
 /**
@@ -75,15 +67,12 @@ interface Span {
  * - `unviable`: does not compile.
  * - `flaky`: tests failed, but never the same one twice in a row.
  * - `error`: could not be checked.
- * - `unchecked`: the run stopped before this mutant, or ended with a broken environment.
+ * - `unchecked`: the run stopped before this mutant.
  */
 type Status = 'caught' | 'timeout' | 'unviable' | 'survived' | 'flaky' | 'error' | 'unchecked';
 
 interface Result {
   name: string;
-  file: string;
-  line: number;
-  function: string | null;
   diff: string;
   status: Status;
   /** What decided the status: `first`, `suite` or `rust`. */
@@ -93,21 +82,15 @@ interface Result {
   flakes?: string[];
   /** Tests that were skipped with this mutant, but not without it. */
   skipped?: string[];
-  seconds: number;
 }
 
 interface Results {
-  shard: string;
   /** Tests that this platform skips. No mutant can be caught by them. */
   skipped: string[];
-  baselineSeconds: number;
-  /** Whether every mutant was checked, and the unmutated build still passed after the last one. */
+  /** Whether the unmutated build still passed after the last mutant. */
   healthy: boolean;
   mutants: Result[];
 }
-
-const OPEN_STATUSES: Status[] = ['survived', 'flaky', 'error', 'unchecked'];
-const MERGED = 'all';
 
 interface Finished {
   ok: boolean;
@@ -169,7 +152,7 @@ function listMutants(filters: { file?: string; re?: string; 'in-diff'?: string; 
   const args = ['mutants', '--list', '--json', '--diff'];
   for (const name of ['file', 're', 'in-diff'] as const) {
     const value = filters[name];
-    if (value) {
+    if (value != null) {
       args.push(`--${name}`, value);
     }
   }
@@ -178,7 +161,9 @@ function listMutants(filters: { file?: string; re?: string; 'in-diff'?: string; 
     throw new Error(`cargo mutants failed. Is it installed? (cargo install cargo-mutants --locked)\n${listed.stderr}`);
   }
   const mutants = (JSON.parse(listed.stdout || '[]') as Mutant[]).filter(isCompiledHere);
-  return filters.rerun ? pickMutants(mutants, readWanted(filters.rerun)) : mutants;
+  return filters.rerun == null
+    ? mutants
+    : pickMutants(mutants, openMutants(JSON.parse(readFileSync(filters.rerun, 'utf8')) as Results));
 }
 
 /** cargo-mutants also mutates functions for other platforms, which would always survive. */
@@ -195,34 +180,22 @@ function isCompiledHere(mutant: Mutant): boolean {
   return !attributes.some(attribute => ['#[cfg(windows)]', '#[cfg(not(unix))]'].includes(attribute.trim()));
 }
 
-function readWanted(file: string): Wanted[] {
-  const text = readFileSync(file, 'utf8');
-  if (!text.startsWith('{')) {
-    return text
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line !== '')
-      .map(name => ({ name }));
-  }
-  const results = JSON.parse(text) as Results;
-  const { mutants } = results.shard === MERGED ? results : mergeResults([results], []);
-  return mutants.filter(mutant => OPEN_STATUSES.includes(mutant.status));
+/** Without a passing check at the end, the environment may have failed the tests, not the mutants. */
+export function openMutants({ healthy, mutants }: Results): Result[] {
+  const settled: Status[] = healthy ? ['unviable', 'caught', 'timeout'] : ['unviable'];
+  return mutants.filter(mutant => !settled.includes(mutant.status));
 }
 
-interface Wanted {
-  name: string;
-  /** Tells whether the mutant with this name is still the same one. */
-  diff?: string;
-}
+type Named = Pick<Mutant, 'name' | 'diff'>;
 
-/** Finds mutants by name. When the source has changed since, the position in the name is ignored. */
-export function pickMutants<T extends { name: string; diff: string }>(mutants: T[], wanted: Wanted[]): T[] {
+/** Finds mutants of an earlier run. When the source has changed since, the position in the name is ignored. */
+export function pickMutants<T extends Named>(mutants: T[], wanted: Named[]): T[] {
   const withoutPosition = (name: string) => name.replace(/^([^:]+):\d+:\d+: /, '$1: ');
   const picked = new Set<T>();
   for (const { name, diff } of wanted) {
-    const exact = mutants.filter(mutant => mutant.name === name && (diff == null || mutant.diff === diff));
+    const same = mutants.filter(mutant => mutant.name === name && mutant.diff === diff);
     const found =
-      exact.length > 0 ? exact : mutants.filter(mutant => withoutPosition(mutant.name) === withoutPosition(name));
+      same.length > 0 ? same : mutants.filter(mutant => withoutPosition(mutant.name) === withoutPosition(name));
     if (found.length === 0) {
       console.warn(`No such mutant anymore: ${name}`);
     }
@@ -469,7 +442,7 @@ function builtLibrary(messages: string): string {
   return library;
 }
 
-type Verdict = Pick<Result, 'status' | 'stage' | 'detail' | 'flakes' | 'skipped'>;
+type Verdict = Omit<Result, 'name' | 'diff'>;
 
 async function testMutant(mutant: Mutant, specs: Specs): Promise<Verdict> {
   const built = await buildAddon();
@@ -541,31 +514,17 @@ async function checkUnmutated(specs: Specs, timeoutMs: number): Promise<VitestRe
   return report;
 }
 
-function toResult(mutant: Mutant, verdict: Verdict, seconds: number): Result {
-  const { name, file, span, diff } = mutant;
-  return {
-    name,
-    file,
-    line: span.start.line,
-    function: mutant.function?.function_name ?? null,
-    diff,
-    ...verdict,
-    seconds,
+async function runMutants(mutants: Mutant[]) {
+  const results: Results = {
+    skipped: [],
+    healthy: false,
+    mutants: mutants.map(({ name, diff }) => ({ name, diff, status: 'unchecked' })),
   };
-}
-
-/** Replaces the file at once, so that an interrupted run leaves valid JSON behind. */
-async function writeJson(file: string, value: unknown) {
-  await fs.writeFile(`${file}.tmp`, `${JSON.stringify(value, null, 2)}\n`);
-  await fs.rename(`${file}.tmp`, file);
-}
-
-async function runMutants(mutants: Mutant[], shard: string, outDir: string) {
-  const outFile = path.join(outDir, `results-${shard.replace('/', '-of-')}.json`);
-  const results: Results = { shard, skipped: [], baselineSeconds: 0, healthy: false, mutants: [] };
-  results.mutants = mutants.map(mutant => toResult(mutant, { status: 'unchecked' }, 0));
-  const save = () => writeJson(outFile, results);
-  await fs.mkdir(outDir, { recursive: true });
+  // Replaces the file at once, so that an interrupted run leaves valid JSON behind.
+  const save = async () => {
+    await fs.writeFile(`${RESULTS}.tmp`, `${JSON.stringify(results, null, 2)}\n`);
+    await fs.rename(`${RESULTS}.tmp`, RESULTS);
+  };
   await save();
 
   await fs.rm(TREE, { recursive: true, force: true });
@@ -576,11 +535,8 @@ async function runMutants(mutants: Mutant[], shard: string, outDir: string) {
 
   console.info(`Checking the unmutated build, then ${mutants.length} mutants`);
   const specs = await Specs.find();
-  const baseline = await checkUnmutated(specs, BUILD_TIMEOUT_MS);
-  specs.learnBaseline(baseline);
+  specs.learnBaseline(await checkUnmutated(specs, BUILD_TIMEOUT_MS));
   results.skipped = specs.skipped;
-  results.baselineSeconds = Math.round(process.uptime());
-  await save();
 
   for (const [index, mutant] of mutants.entries()) {
     const start = Date.now();
@@ -588,16 +544,16 @@ async function runMutants(mutants: Mutant[], shard: string, outDir: string) {
     const original = await fs.readFile(file);
     const patched = spawnSync('patch', ['-s', '-F0', file], { input: mutant.diff, encoding: 'utf8' });
     if (patched.status !== 0) {
-      throw new Error(`Cannot apply ${mutant.name}. Is the list from another commit?\n${patched.stdout}`);
+      throw new Error(`Cannot apply ${mutant.name}. Did src change during the run?\n${patched.stdout}`);
     }
     const verdict = await testMutant(mutant, specs);
     await fs.writeFile(file, original);
 
     const seconds = Math.round((Date.now() - start) / 1000);
-    results.mutants[index] = toResult(mutant, verdict, seconds);
+    results.mutants[index] = { name: mutant.name, diff: mutant.diff, ...verdict };
     await save();
-    const reason = OPEN_STATUSES.includes(verdict.status) ? '' : ` (${verdict.stage ?? 'build'})`;
-    console.info(`[${index + 1}/${mutants.length}] ${verdict.status}${reason} ${seconds}s ${mutant.name}`);
+    const stage = verdict.stage == null ? '' : ` (${verdict.stage})`;
+    console.info(`[${index + 1}/${mutants.length}] ${verdict.status}${stage} ${seconds}s ${mutant.name}`);
   }
 
   // Whatever broke the environment on the way would have "caught" the mutants after it.
@@ -605,11 +561,15 @@ async function runMutants(mutants: Mutant[], shard: string, outDir: string) {
     await checkUnmutated(specs, specs.timeoutFor(specs.all));
     results.healthy = true;
   } catch (error) {
+    console.error('The environment broke during the run, so no catch counts. Check everything again with --rerun.');
     console.error(error);
     process.exitCode = 1;
+    results.mutants = results.mutants.map(mutant =>
+      ['caught', 'timeout'].includes(mutant.status) ? { ...mutant, status: 'unchecked' } : mutant
+    );
   }
   await save();
-  console.info(`\n${renderReport([results], mergeResults([results], []))}\nWritten to ${outFile}`);
+  console.info(renderReport(results));
 }
 
 async function acquireLock() {
@@ -633,114 +593,25 @@ async function acquireLock() {
   }
 }
 
-/** Without a passing health check at the end, the environment may have failed the tests, not the mutants. */
-export function mergeResults(shards: Results[], expected: Mutant[]): Results {
-  const mutants = shards.flatMap(shard =>
-    shard.mutants.map((mutant): Result => {
-      const isDoubtful = !shard.healthy && ['caught', 'timeout'].includes(mutant.status);
-      return isDoubtful ? { ...mutant, status: 'unchecked' } : mutant;
-    })
-  );
-  const reported = new Set(mutants.map(mutant => mutant.name));
-  for (const mutant of expected) {
-    if (!reported.has(mutant.name)) {
-      mutants.push(toResult(mutant, { status: 'unchecked' }, 0));
-    }
-  }
-  return {
-    shard: MERGED,
-    skipped: [...new Set(shards.flatMap(shard => shard.skipped))],
-    baselineSeconds: Math.max(0, ...shards.map(shard => shard.baselineSeconds)),
-    healthy: shards.every(shard => shard.healthy) && mutants.every(mutant => mutant.status !== 'unchecked'),
-    mutants,
-  };
-}
-
-function renderReport(shards: Results[], { mutants, skipped }: Results): string {
+function renderReport({ mutants, skipped }: Results): string {
   const withStatus = (status: Status) => mutants.filter(mutant => mutant.status === status);
-  const unchecked = withStatus('unchecked');
-  const out: string[] = ['# Mutation tests', ''];
-
-  const broken = shards.filter(shard => !shard.healthy).map(shard => shard.shard);
-  if (broken.length > 0) {
-    out.push(`**Shard ${broken.join(', ')} did not end with a passing run of the unmutated build**, so its catches do`);
-    out.push('not count.', '');
+  const out: string[] = [];
+  for (const mutant of [...withStatus('survived'), ...withStatus('flaky'), ...withStatus('error')]) {
+    out.push('', `${mutant.status.toUpperCase()} ${mutant.name}`, mutant.diff.trimEnd());
+    if (mutant.status === 'error') {
+      out.push(...(mutant.detail ?? []));
+    }
+    out.push(...(mutant.flakes ?? []).map(flake => `Failed once, but not again: ${flake}`));
+    out.push(...(mutant.skipped ?? []).map(test => `Skipped, although it runs without a mutant: ${test}`));
   }
-  if (unchecked.length > 0) {
-    out.push(`**${unchecked.length} mutants are unchecked.** Run them again with \`--rerun\`.`, '');
+  if (skipped.length > 0) {
+    out.push('', 'Tests that did not run, with or without mutants:', ...skipped.map(test => `- ${test}`));
   }
   const counts = (['survived', 'flaky', 'error', 'unchecked', 'timeout', 'caught', 'unviable'] as const).map(
     status => `${withStatus(status).length} ${status}`
   );
-  out.push(`${mutants.length} mutants: ${counts.join(', ')}.`, '');
-
-  const sections: [Status, string][] = [
-    ['survived', 'Survivors: no test notices these changes'],
-    ['flaky', 'Flaky: tests failed, but never the same one twice in a row'],
-    ['error', 'Errors: could not be checked'],
-  ];
-  for (const [status, title] of sections) {
-    const found = withStatus(status).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-    if (found.length === 0) {
-      continue;
-    }
-    out.push(`## ${title}`, '');
-    for (const mutant of found) {
-      const place = mutant.function == null ? '' : ` in \`${mutant.function}\``;
-      out.push(`### ${mutant.file}:${mutant.line}${place}`, '', `\`${mutant.name}\``, '');
-      out.push('```diff', mutant.diff.trimEnd(), '```', '');
-      if (status === 'error') {
-        out.push('```', ...(mutant.detail ?? []), '```', '');
-      }
-      for (const flake of mutant.flakes ?? []) {
-        out.push(`- failed once, but not again: ${flake}`, '');
-      }
-      for (const test of mutant.skipped ?? []) {
-        out.push(`- skipped, although it runs without a mutant: ${test}`, '');
-      }
-    }
-  }
-  const lists: [string, string[]][] = [
-    ['Timeouts, counted as caught', withStatus('timeout').map(mutant => mutant.name)],
-    ['Tests skipped on this platform', skipped],
-    ['Unchecked', unchecked.map(mutant => mutant.name)],
-  ];
-  for (const [title, items] of lists) {
-    if (items.length > 0) {
-      out.push(`<details><summary>${title} (${items.length})</summary>`, '');
-      out.push(...items.map(item => `- \`${item}\``), '', '</details>', '');
-    }
-  }
+  out.push('', `${mutants.length} mutants: ${counts.join(', ')}. Written to ${RESULTS}`);
   return out.join('\n');
-}
-
-async function mergeReports(dir: string, listFile: string | undefined) {
-  const files = (await fs.readdir(dir, { recursive: true })).filter(file => RESULTS_FILE.test(path.basename(file)));
-  const shards = await Promise.all(
-    files.map(async file => JSON.parse(await fs.readFile(path.join(dir, file), 'utf8')) as Results)
-  );
-  const expected = listFile == null ? [] : (JSON.parse(await fs.readFile(listFile, 'utf8')) as Mutant[]);
-  if (shards.length === 0 && listFile == null) {
-    throw new Error(`No results in ${dir}`);
-  }
-  const names = shards.map(({ shard }) => shard);
-  if (new Set(names).size < names.length || new Set(names.map(name => name.split('/')[1])).size > 1) {
-    throw new Error(
-      `These shards are not from one run: ${names.join(', ')}. Use an empty --out directory for each run`
-    );
-  }
-  const merged = mergeResults(shards, expected);
-  await writeJson(path.join(dir, 'results.json'), merged);
-  await fs.writeFile(path.join(dir, 'report.md'), renderReport(shards, merged));
-  console.info(`Written to ${path.join(dir, 'results.json')} and ${path.join(dir, 'report.md')}`);
-}
-
-function parseShard(shard: string): [number, number] {
-  const [, index, count] = (/^(\d+)\/(\d+)$/.exec(shard) ?? []).map(Number);
-  if (index == null || count == null || index >= count) {
-    throw new Error(`Not a shard: ${shard}. The first of four is 0/4`);
-  }
-  return [index, count];
 }
 
 async function main() {
@@ -751,29 +622,20 @@ async function main() {
       re: { type: 'string' },
       'in-diff': { type: 'string' },
       rerun: { type: 'string' },
-      list: { type: 'string' },
-      shard: { type: 'string', default: '0/1' },
-      out: { type: 'string', default: path.join(WORK_DIR, 'results') },
       help: { type: 'boolean', default: false },
     },
   });
-  const [command, dir] = positionals;
+  const command = values.help ? undefined : positionals[0];
   if (command === 'list') {
-    await new Promise<void>(resolve => {
-      process.stdout.write(`${JSON.stringify(listMutants(values), null, 2)}\n`, () => resolve());
-    });
-  } else if (command === 'run') {
-    const [index, count] = parseShard(values.shard);
-    const mutants =
-      values.list == null ? listMutants(values) : (JSON.parse(readFileSync(values.list, 'utf8')) as Mutant[]);
-    await acquireLock();
-    await runMutants(
-      mutants.filter((_, position) => position % count === index),
-      values.shard,
-      values.out
+    console.info(
+      listMutants(values)
+        .map(mutant => mutant.name)
+        .join('\n')
     );
-  } else if (command === 'report' && dir != null) {
-    await mergeReports(dir, values.list);
+  } else if (command === 'run') {
+    const mutants = listMutants(values);
+    await acquireLock();
+    await runMutants(mutants);
   } else {
     console.info(USAGE);
     process.exitCode = values.help ? 0 : 2;

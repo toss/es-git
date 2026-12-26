@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { confirmFailure, mergeResults, pickMutants, readRustFailure } from './mutate';
+import { confirmFailure, openMutants, pickMutants, readRustFailure } from './mutate';
 
 describe('pickMutants', () => {
   const mutants = [
@@ -10,12 +10,7 @@ describe('pickMutants', () => {
 
   it.each([
     {
-      title: 'takes only the mutant at the given position',
-      wanted: { name: 'src/a.rs:9:5: replace + with - in add' },
-      found: [1],
-    },
-    {
-      title: 'takes only the mutant at the given position with the same diff',
+      title: 'takes only the same mutant if it did not move',
       wanted: { name: 'src/a.rs:9:5: replace + with - in add', diff: 'second' },
       found: [1],
     },
@@ -31,7 +26,7 @@ describe('pickMutants', () => {
     },
     {
       title: 'ignores mutants that are gone',
-      wanted: { name: 'src/a.rs:3:5: replace * with / in add' },
+      wanted: { name: 'src/a.rs:3:5: replace * with / in add', diff: 'first' },
       found: [],
     },
   ])('$title', ({ wanted, found }) => {
@@ -108,64 +103,16 @@ describe('readRustFailure', () => {
   });
 });
 
-describe('mergeResults', () => {
-  const mutant = (name: string) => ({
-    name,
-    file: 'src/a.rs',
-    function: null,
-    span: { start: { line: 1, column: 1 } },
-    diff: '',
-  });
-  const result = (name: string, status: 'caught' | 'survived' | 'unviable') => ({
-    name,
-    file: 'src/a.rs',
-    line: 1,
-    function: null,
-    diff: '',
-    status,
-    seconds: 1,
-  });
-  const shard = (healthy: boolean, ...mutants: ReturnType<typeof result>[]) => ({
-    shard: '0/2',
-    skipped: [],
-    baselineSeconds: 1,
-    healthy,
-    mutants,
-  });
-  const statuses = (merged: ReturnType<typeof mergeResults>) =>
-    merged.mutants.map(({ name, status }) => [name, status]);
+describe('openMutants', () => {
+  const statuses = ['caught', 'timeout', 'unviable', 'survived', 'flaky', 'error', 'unchecked'] as const;
+  const mutants = statuses.map(status => ({ name: status, diff: '', status }));
+  const open = (healthy: boolean) => openMutants({ healthy, skipped: [], mutants }).map(({ name }) => name);
 
-  it('is healthy when every mutant was checked', () => {
-    const merged = mergeResults(
-      [shard(true, result('a', 'caught')), shard(true, result('b', 'survived'))],
-      [mutant('a'), mutant('b')]
-    );
-    expect(merged.healthy).toBe(true);
-    expect(statuses(merged)).toEqual([
-      ['a', 'caught'],
-      ['b', 'survived'],
-    ]);
+  it('takes what was not caught', () => {
+    expect(open(true)).toEqual(['survived', 'flaky', 'error', 'unchecked']);
   });
 
-  it('keeps the mutants of a missing shard as unchecked', () => {
-    const merged = mergeResults([shard(true, result('a', 'caught'))], [mutant('a'), mutant('b')]);
-    expect(merged.healthy).toBe(false);
-    expect(statuses(merged)).toEqual([
-      ['a', 'caught'],
-      ['b', 'unchecked'],
-    ]);
-  });
-
-  it('does not count the catches of a shard that ended with a broken environment', () => {
-    const merged = mergeResults(
-      [shard(false, result('a', 'caught'), result('b', 'survived'), result('c', 'unviable'))],
-      []
-    );
-    expect(merged.healthy).toBe(false);
-    expect(statuses(merged)).toEqual([
-      ['a', 'unchecked'],
-      ['b', 'survived'],
-      ['c', 'unviable'],
-    ]);
+  it('does not count catches when the run was interrupted or its environment broke', () => {
+    expect(open(false)).toEqual(['caught', 'timeout', 'survived', 'flaky', 'error', 'unchecked']);
   });
 });
