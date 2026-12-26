@@ -138,7 +138,7 @@ impl StashEntry {
   /// }
   /// ```
   ///
-  /// @returns {string} The 40-character hexadecimal SHA1 hash of the stash commit.
+  /// @returns {string} The ID of the stash commit.
   ///
   /// @example
   /// ```ts
@@ -360,7 +360,7 @@ impl Repository {
   /// ```
   ///
   /// @param {StashSaveOptions} [options] - Options for saving the stash.
-  /// @returns {string} The object ID (40-character SHA1) of the commit containing the stashed state.
+  /// @returns {string} The object ID of the commit containing the stashed state.
   /// @throws {Error} If there are no local changes to stash or if the stash operation fails.
   /// @throws {Error} If sparse checkout is enabled, because stashing does not respect it. Call
   /// `sparseCheckoutDisable()` first.

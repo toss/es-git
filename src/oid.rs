@@ -12,8 +12,8 @@ use napi_derive::napi;
 /// ```
 ///
 /// @param {string} value - String to check if is valid Oid.
-/// @returns Returns `false` if the string is empty, is longer than 40 hex
-/// characters, or contains any non-hex characters.
+/// @returns Returns `false` if the string is empty, is longer than an object
+/// ID, or contains any non-hex characters.
 pub fn is_valid_oid(value: String) -> bool {
   git2::Oid::from_str(&value).is_ok()
 }

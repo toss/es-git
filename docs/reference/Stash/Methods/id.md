@@ -18,7 +18,7 @@ class StashEntry {
   <li class="param-li param-li-root">
     <span class="param-type">string</span>
     <br>
-    <p class="param-description">The 40-character hexadecimal SHA1 hash of the stash commit.</p>
+    <p class="param-description">The ID of the stash commit.</p>
   </li>
 </ul>
 

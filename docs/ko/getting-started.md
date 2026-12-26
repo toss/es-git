@@ -119,4 +119,5 @@ pnpm과 yarn은 설정을 바꾼 뒤 평소처럼 설치하면 돼요. 잠금 �
 
 더 많은 정보는 아래 링크에서 확인하세요.
 
+- [호환성](./usage/compatibility.md)
 - [GitHub](https://github.com/toss/es-git)

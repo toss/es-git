@@ -119,4 +119,5 @@ To load a binary from a specific location instead, set `NAPI_RS_NATIVE_LIBRARY_P
 
 For more information, check the link below:
 
+- [Compatibility](./usage/compatibility.md)
 - [GitHub](https://github.com/toss/es-git)

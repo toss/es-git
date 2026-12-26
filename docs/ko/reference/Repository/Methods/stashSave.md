@@ -77,7 +77,7 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">string</span>
     <br>
-    <p class="param-description">스태시 상태를 담고 있는 커밋의 개체 ID(40자 SHA1).</p>
+    <p class="param-description">스태시 상태를 담고 있는 커밋의 개체 ID예요.</p>
   </li>
 </ul>
 

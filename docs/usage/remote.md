@@ -68,8 +68,8 @@ for (const { refname, oldId, newId } of references) {
 ::: warning
 Do not change the config of a repository while `fetch()`, `push()`, `prune()` or `defaultBranch()` runs on one of its
 remotes. Wait until the returned promise settles. These methods read the config on another thread, and a change at the
-same time can crash the process. Besides the `set*` and `remove*` methods of `Config`, methods such as `createRemote()`
-and `Branch.setUpstream()` change the config too.
+same time can crash the process. Besides the `set*` and `remove*` methods of `Config`, methods such as `createRemote()`,
+`Branch.setUpstream()` and `sparseCheckoutSet()` change the config too.
 :::
 
 ## Pulling from a Remote

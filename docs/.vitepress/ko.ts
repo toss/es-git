@@ -62,6 +62,7 @@ function sidebar(): DefaultTheme.Sidebar {
             { text: '에러 처리', link: '/ko/usage/error-handling' },
             { text: '동기와 비동기 호출', link: '/ko/usage/async' },
             { text: '지원하지 않는 기능', link: '/ko/usage/limitations' },
+            { text: '호환성', link: '/ko/usage/compatibility' },
           ],
         },
       ],

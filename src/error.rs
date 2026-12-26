@@ -63,7 +63,8 @@ const PUSH_REJECTED_CODE: &str = "PushRejected";
 
 /// What went wrong in libgit2, mirroring libgit2's `git_error_code`.
 ///
-/// Switch on this value instead of parsing `message`.
+/// Compare this value instead of parsing `message`. A minor version can add values, and can replace `GenericError` with
+/// a more precise one, so keep a default branch.
 #[napi(string_enum)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitErrorCode {

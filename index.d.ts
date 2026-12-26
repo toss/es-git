@@ -5237,7 +5237,7 @@ export declare class Repository {
    * ```
    *
    * @param {StashSaveOptions} [options] - Options for saving the stash.
-   * @returns {string} The object ID (40-character SHA1) of the commit containing the stashed state.
+   * @returns {string} The object ID of the commit containing the stashed state.
    * @throws {Error} If there are no local changes to stash or if the stash operation fails.
    * @throws {Error} If sparse checkout is enabled, because stashing does not respect it. Call
    * `sparseCheckoutDisable()` first.
@@ -6328,7 +6328,7 @@ export declare class StashEntry {
    * }
    * ```
    *
-   * @returns {string} The 40-character hexadecimal SHA1 hash of the stash commit.
+   * @returns {string} The ID of the stash commit.
    *
    * @example
    * ```ts
@@ -8986,7 +8986,8 @@ export type GitErrorClass = /** Uncategorized. */
 /**
  * What went wrong in libgit2, mirroring libgit2's `git_error_code`.
  *
- * Switch on this value instead of parsing `message`.
+ * Compare this value instead of parsing `message`. A minor version can add values, and can replace `GenericError` with
+ * a more precise one, so keep a default branch.
  */
 export type GitErrorCode = /** Generic error. */
 'GenericError'|
@@ -9381,8 +9382,8 @@ export declare function isValidBranchName(name: string): boolean
  * ```
  *
  * @param {string} value - String to check if is valid Oid.
- * @returns Returns `false` if the string is empty, is longer than 40 hex
- * characters, or contains any non-hex characters.
+ * @returns Returns `false` if the string is empty, is longer than an object
+ * ID, or contains any non-hex characters.
  */
 export declare function isValidOid(value: string): boolean
 
