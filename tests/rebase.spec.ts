@@ -114,7 +114,7 @@ describe('rebase', () => {
       feature: [{ 'conflict.txt': 'feature' }],
     });
 
-    const rebase = startRebase(repo, { quiet: true });
+    const rebase = startRebase(repo);
     rebase.next();
     expect(repo.state()).toBe('RebaseMerge');
     rebase.abort();
@@ -124,6 +124,14 @@ describe('rebase', () => {
     expect(branchTip(repo, 'feature')).toBe(feature[0]);
     expect(branchTip(repo, 'main')).toBe(main);
     expect(await fs.readFile(path.join(p, 'conflict.txt'), 'utf8')).toBe('feature');
+  });
+
+  it('leaves `quiet` in the state of the rebase for other tools', async () => {
+    const { p, repo } = await createBranches({ main: { A: 'A' }, feature: [{ B: 'B' }] });
+
+    startRebase(repo, { quiet: true });
+
+    expect(await fs.readFile(path.join(p, '.git/rebase-merge/quiet'), 'utf8')).toBe('t\n');
   });
 
   it('openRebase resumes an ongoing rebase', async () => {

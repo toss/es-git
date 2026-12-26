@@ -1,13 +1,33 @@
+import './no-git-config';
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { cloneRepository, initRepository, openRepository, type Remote, type Repository } from '../index';
+import {
+  type AutotagOption,
+  cloneRepository,
+  type FetchPrune,
+  initRepository,
+  openRepository,
+  type ProxyOptions,
+  type Remote,
+  type Repository,
+} from '../index';
 import { isTarget } from './env';
-import { useFixture } from './fixtures';
-import { createPushRejectingServer, hasGit, serveGitRepositories } from './http-server';
+import { signature, useFixture } from './fixtures';
+import {
+  createConnectionCounter,
+  createPushRejectingServer,
+  createRefusingProxy,
+  createRejectingServer,
+  hasGit,
+  serveGitRepositories,
+} from './http-server';
 import { makeTmpDir } from './tmp';
+
+const OBJECTS_IN_COMMITS_FIXTURE = 6;
 
 /** Adds a new bare repository to `repo` as its remote `origin`. */
 async function addBareRemote(repo: Repository) {
@@ -44,6 +64,17 @@ describe('remote', () => {
     expect(repo.config().getString('remote.origin.fetch')).toEqual(refspec);
   });
 
+  it('lists the fetch and push refspecs of a remote', async () => {
+    const repo = await openRepository(await useFixture('empty'));
+    repo.createRemote('origin', 'https://example.com/repo.git');
+    repo.config().setString('remote.origin.push', 'refs/heads/main:refs/heads/published');
+
+    expect(repo.getRemote('origin').refspecs()).toEqual([
+      { direction: 'Fetch', src: 'refs/heads/*', dst: 'refs/remotes/origin/*', force: true },
+      { direction: 'Push', src: 'refs/heads/main', dst: 'refs/heads/published', force: false },
+    ]);
+  });
+
   it('fetch resolves to the local references it changed', async () => {
     const source = await openRepository(await useFixture('commits'));
     const head = source.head().target()!;
@@ -74,6 +105,131 @@ describe('remote', () => {
 
     expect(await fetch()).toEqual([]);
     expect(await fetch(['HEAD'])).toEqual([]);
+  });
+
+  it.each<{ prune?: FetchPrune; config: Record<string, boolean>; isPruned: boolean }>([
+    { config: { 'fetch.prune': false }, isPruned: false },
+    { config: { 'fetch.prune': true }, isPruned: true },
+    { config: { 'fetch.prune': true, 'remote.origin.prune': false }, isPruned: false },
+    { prune: 'Unspecified', config: { 'fetch.prune': true }, isPruned: true },
+    { prune: 'Off', config: { 'fetch.prune': true }, isPruned: false },
+    { prune: 'On', config: { 'fetch.prune': false }, isPruned: true },
+  ])('fetch with prune $prune and $config prunes: $isPruned', async ({ prune, config, isPruned }) => {
+    const source = await openRepository(await useFixture('commits'));
+    source.createBranch('gone', source.getCommit(source.head().target()!));
+    const repo = await initRepository(await makeTmpDir('fetch-prune'));
+    await repo.createRemote('origin', source.workdir()!).fetch([]);
+    source.getReference('refs/heads/gone').delete();
+    for (const [key, value] of Object.entries(config)) {
+      repo.config().setBool(key, value);
+    }
+
+    await repo.getRemote('origin').fetch([], { fetch: { prune } });
+
+    expect(repo.findReference('refs/remotes/origin/gone') == null).toBe(isPruned);
+  });
+
+  it.each<{ downloadTags?: AutotagOption; tags: string[] }>([
+    { tags: ['on-main'] },
+    { downloadTags: 'Auto', tags: ['on-main'] },
+    { downloadTags: 'None', tags: [] },
+    { downloadTags: 'All', tags: ['elsewhere', 'on-main'] },
+  ])('fetch with downloadTags $downloadTags gets the tags $tags', { skip: !hasGit }, async ({ downloadTags, tags }) => {
+    const sourcePath = await useFixture('commits');
+    const source = await openRepository(sourcePath);
+    const head = source.getCommit(source.head().target()!);
+    const elsewhere = source.commit(head.tree(), 'elsewhere', { author: signature, committer: signature });
+    source.createLightweightTag('on-main', head.asObject());
+    source.createLightweightTag('elsewhere', source.getObject(elsewhere));
+    const repo = await initRepository(await makeTmpDir('fetch-tags'));
+
+    // A fetch from a local path copies every object, and so gets every tag.
+    const remote = repo.createRemote('origin', `${await serveGitRepositories(sourcePath)}/.git`);
+    await remote.fetch([], { fetch: { downloadTags } });
+
+    expect(repo.tagNames().sort()).toEqual(tags);
+  });
+
+  it('fetch writes reflogMsg to the reflog of the references it moves', async () => {
+    const repo = await initRepository(await makeTmpDir('fetch-reflog'));
+    const remote = repo.createRemote('origin', await useFixture('commits'));
+
+    await remote.fetch([], { reflogMsg: 'nightly sync' });
+
+    expect(repo.reflog('refs/remotes/origin/main').get(0)?.message()).toBe('nightly sync');
+  });
+
+  it('fetch and push report what they transfer', { skip: !hasGit }, async () => {
+    const root = await useFixture('commits');
+    const url = await serveGitRepositories(root);
+    const repo = await initRepository(await makeTmpDir('transfer'));
+    const transferProgress = vi.fn();
+    const pushTransferProgress = vi.fn();
+    const messages: Uint8Array[] = [];
+    const sidebandProgress = (data: Uint8Array) => {
+      messages.push(data);
+    };
+
+    await repo
+      .createRemote('origin', `${url}/.git`)
+      .fetch([], { fetch: { callbacks: { transferProgress, sidebandProgress } } });
+
+    expect(transferProgress).toHaveBeenLastCalledWith({
+      totalObjects: OBJECTS_IN_COMMITS_FIXTURE,
+      indexedObjects: OBJECTS_IN_COMMITS_FIXTURE,
+      receivedObjects: OBJECTS_IN_COMMITS_FIXTURE,
+      localObjects: 0,
+      totalDeltas: 0,
+      indexedDeltas: 0,
+      receivedBytes: expect.toSatisfy(x => x > 0),
+    });
+    expect(Buffer.concat(messages).toString()).toContain(`Total ${OBJECTS_IN_COMMITS_FIXTURE} (delta 0)`);
+
+    await initRepository(path.join(root, 'new.git'), { bare: true });
+    await repo
+      .createRemote('new', `${url}/new.git`)
+      .push(['refs/remotes/origin/main:refs/heads/main'], { callbacks: { pushTransferProgress } });
+
+    expect(pushTransferProgress).toHaveBeenLastCalledWith(
+      OBJECTS_IN_COMMITS_FIXTURE,
+      OBJECTS_IN_COMMITS_FIXTURE,
+      expect.toSatisfy(x => x > 0)
+    );
+  });
+
+  it('fetch and push send customHeaders', async () => {
+    const { url, authorizations } = await createRejectingServer();
+    const repo = await openRepository(await useFixture('commits'));
+    const remote = repo.createRemote('origin', `${url}/repo.git`);
+    const customHeaders = ['Authorization: Bearer token'];
+
+    await expect(remote.fetch([], { fetch: { customHeaders } })).rejects.toThrow();
+    expect(authorizations.splice(0)).toContain('Bearer token');
+    await expect(remote.push(['refs/heads/main'], { customHeaders })).rejects.toThrow();
+    expect(authorizations).toContain('Bearer token');
+  });
+
+  it.each<[string, (remote: Remote, proxy: ProxyOptions) => Promise<unknown>]>([
+    ['fetch', (remote, proxy) => remote.fetch([], { fetch: { proxy } })],
+    ['push', (remote, proxy) => remote.push(['refs/heads/main'], { proxy })],
+    ['defaultBranch', (remote, proxy) => remote.defaultBranch({ proxy })],
+  ])('%s connects through proxy.url, or through http.proxy with proxy.auto', async (_, run) => {
+    const proxy = await createRefusingProxy();
+    const repo = await openRepository(await useFixture('commits'));
+    const remote = repo.createRemote('origin', 'https://remote.invalid/repo.git');
+
+    await expect(run(remote, { url: proxy.url })).rejects.toThrow();
+    expect(proxy.targets.splice(0)).toContain('remote.invalid:443');
+
+    repo.config().setString('http.proxy', proxy.url);
+    await expect(run(remote, { auto: true })).rejects.toThrow();
+    expect(proxy.targets.splice(0)).toContain('remote.invalid:443');
+
+    const destination = await createConnectionCounter();
+    const direct = repo.createRemote('direct', `${destination.url}/repo.git`);
+    await expect(run(direct, { auto: false })).rejects.toThrow();
+    expect(destination.count()).toBeGreaterThan(0);
+    expect(proxy.targets).toEqual([]);
   });
 
   it('fetch reports a reference that several refspecs write once, with its final id', async () => {
@@ -222,6 +378,31 @@ describe('remote', () => {
     await remote.push([`refs/heads/main:refs/heads/${branch}`]);
 
     expect(remoteRepo.getReference(`refs/heads/${branch}`).target()).toEqual(localRepo.head().target());
+  });
+
+  it('push without refspecs uses the configured ones', async () => {
+    const repo = await openRepository(await useFixture('commits'));
+    const { remoteRepo } = await addBareRemote(repo);
+    repo.config().setString('remote.origin.push', 'refs/heads/main:refs/heads/configured');
+
+    await repo.getRemote('origin').push([]);
+
+    expect(remoteRepo.getReference('refs/heads/configured').target()).toBe(repo.head().target());
+  });
+
+  it('push delivers remoteOptions to the hooks of the remote', { skip: !hasGit }, async () => {
+    const root = await makeTmpDir('push-options');
+    const bare = path.join(root, 'repo.git');
+    (await initRepository(bare, { bare: true })).config().setBool('receive.advertisePushOptions', true);
+    const hook = '#!/bin/sh\necho "$GIT_PUSH_OPTION_COUNT $GIT_PUSH_OPTION_0 $GIT_PUSH_OPTION_1" > push-options\n';
+    await fs.mkdir(path.join(bare, 'hooks'), { recursive: true });
+    await fs.writeFile(path.join(bare, 'hooks', 'pre-receive'), hook, { mode: 0o755 });
+    const repo = await openRepository(await useFixture('commits'));
+    const remote = repo.createRemote('origin', `${await serveGitRepositories(root)}/repo.git`);
+
+    await remote.push(['refs/heads/main'], { remoteOptions: ['ci.skip', 'reviewer=alice'] });
+
+    expect(await fs.readFile(path.join(bare, 'push-options'), 'utf8')).toBe('2 ci.skip reviewer=alice\n');
   });
 
   it.each([

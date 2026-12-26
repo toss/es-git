@@ -31,6 +31,15 @@ describe('oid', () => {
     expect(hashObjectOid('Blob', Buffer.from('hello world'))).toEqual('95d09f2b10159347eece71399a7e2e907ea3df4f');
   });
 
+  // From `git hash-object --literally -t <type> --stdin`.
+  it.each([
+    ['Commit', '8dabe13dbd732218b362574ea7c9598dd0825868'],
+    ['Tree', '7770fb3a94fe18d965914fcb60fd92e68f77b65d'],
+    ['Tag', '3e4c0ecfac310d455e2974eb236429ed3b57a45e'],
+  ] as const)('hashes the type %s with the content', (type, oid) => {
+    expect(hashObjectOid(type, Buffer.from('content'))).toBe(oid);
+  });
+
   it('get hash file oid', async () => {
     const file = path.join(await makeTmpDir('oid'), 'file');
     await fs.writeFile(file, 'hello world');

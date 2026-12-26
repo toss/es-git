@@ -1,8 +1,12 @@
+import './no-git-config';
+
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
+  type Credential,
   type CredentialCallbackArgs,
   cloneRepository,
   initRepository,
@@ -11,7 +15,7 @@ import {
 } from '../index';
 import { useFixture } from './fixtures';
 import { basicAuthorization, createGitHttpServer, createRejectingServer, hasGit } from './http-server';
-import { createSshServer } from './ssh-server';
+import { canUseGit, createSshAgent, createSshKey, createSshServer, type SshServer } from './ssh-server';
 import { makeTmpDir } from './tmp';
 
 const auth = { username: 'alice', password: 'secret' };
@@ -411,10 +415,14 @@ describe.skipIf(!hasGit)('credential over authenticated HTTP', () => {
   });
 });
 
-const ssh = await createSshServer();
+describe('credential over SSH (needs sshd and ssh-keygen)', () => {
+  let ssh: SshServer | null = null;
+  beforeAll(async () => {
+    ssh = await createSshServer();
+  });
 
-describe.skipIf(ssh == null)('credential over SSH (needs sshd and ssh-keygen)', () => {
-  it('asks for the username alone first and takes it from a Username credential', async () => {
+  it('asks for the username alone first and takes it from a Username credential', async ({ skip }) => {
+    skip(ssh == null, 'sshd does not start');
     const credential = vi.fn(({ allowedTypes }: CredentialCallbackArgs) =>
       allowedTypes.includes('Username') ? { type: 'Username' as const, username: 'alice' } : null
     );
@@ -428,5 +436,83 @@ describe.skipIf(ssh == null)('credential over SSH (needs sshd and ssh-keygen)', 
       [['Username'], null],
       [expect.not.arrayContaining(['Username']), 'alice'],
     ]);
+  });
+});
+
+describe('login over SSH (needs git, sshd and an account that can log in)', () => {
+  const passphrase = 'correct horse';
+  let login: { url: string; username: string; plainKey: string; encryptedKey: string } | null = null;
+
+  beforeAll(async () => {
+    const [plainKey, encryptedKey] = [await createSshKey(), await createSshKey(passphrase)];
+    if (plainKey == null || encryptedKey == null) {
+      return;
+    }
+    const publicKeys = await Promise.all([plainKey, encryptedKey].map(key => fs.readFile(`${key}.pub`, 'utf8')));
+    const authorizedKeys = path.join(await makeTmpDir('ssh-keys'), 'authorized_keys');
+    await fs.writeFile(authorizedKeys, publicKeys.join(''));
+    const server = await createSshServer(authorizedKeys);
+    if (server != null && canUseGit(server, plainKey)) {
+      login = { url: server.url, username: os.userInfo().username, plainKey, encryptedKey };
+    }
+  });
+
+  beforeEach(({ skip }) => {
+    skip(login == null, 'nobody can log in to sshd');
+  });
+
+  /** A repository on the server, and a function that fetches it and returns the branch it got. */
+  async function createSource() {
+    const sourcePath = await useFixture('commits');
+    const head = (await openRepository(sourcePath)).head().target();
+    const url = new URL(login!.url);
+    url.username = login!.username;
+    url.pathname = `${sourcePath}/.git`;
+    const fetchWith = async (credential: Credential) => {
+      const repo = await initRepository(await makeTmpDir('ssh-fetch'));
+      const fetch = { credential, callbacks: { certificateCheck: () => true } };
+      await repo.createRemote('origin', url.href).fetch([], { fetch });
+      return repo.getReference('refs/remotes/origin/main').target();
+    };
+    return { head, fetchWith };
+  }
+
+  it('works with a key file', async () => {
+    const { head, fetchWith } = await createSource();
+    const { username, plainKey, encryptedKey } = login!;
+    const credential = { type: 'SSHKeyFromPath', username, privateKeyPath: encryptedKey } as const;
+
+    expect(await fetchWith({ ...credential, passphrase })).toBe(head);
+    expect(await fetchWith({ ...credential, passphrase, publicKeyPath: `${encryptedKey}.pub` })).toBe(head);
+    expect(await fetchWith({ ...credential, privateKeyPath: plainKey })).toBe(head);
+    await expect(fetchWith({ ...credential, passphrase: 'wrong' })).rejects.toThrow(
+      'failed to authenticate SSH session'
+    );
+  });
+
+  it('works with a key in memory', async () => {
+    const { head, fetchWith } = await createSource();
+    const { username, encryptedKey } = login!;
+    const privateKey = await fs.readFile(encryptedKey, 'utf8');
+    const publicKey = await fs.readFile(`${encryptedKey}.pub`, 'utf8');
+    const credential = { type: 'SSHKey', username, privateKey } as const;
+
+    expect(await fetchWith({ ...credential, passphrase })).toBe(head);
+    expect(await fetchWith({ ...credential, passphrase, publicKey })).toBe(head);
+    await expect(fetchWith({ ...credential, passphrase: 'wrong' })).rejects.toThrow(
+      'failed to authenticate SSH session'
+    );
+  });
+
+  it('works with a key of the SSH agent', async ({ skip }) => {
+    const { head, fetchWith } = await createSource();
+    const socket = await createSshAgent(login!.plainKey);
+    skip(socket == null, 'ssh-agent does not start');
+    vi.stubEnv('SSH_AUTH_SOCK', socket!);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+
+    expect(await fetchWith({ type: 'SSHKeyFromAgent', username: login!.username })).toBe(head);
   });
 });

@@ -24,6 +24,14 @@ describe('revparse', () => {
     expect(revparseModeContains(spec.mode, RevparseMode.Range)).toBe(true);
   });
 
+  it('revparse with merge base spec', async () => {
+    const repo = await openRepository(await useFixture('revparse'));
+    const spec = repo.revparse('main...other');
+    expect(spec.from).toEqual('ecec200b27c181b64545bd03f99e995768289d4f');
+    expect(spec.to).toEqual('b580e5f5030f508a3658a4155f44cdd9754950c5');
+    expect(spec.mode).toBe(RevparseMode.Range | RevparseMode.MergeBase);
+  });
+
   it('revparse single', async () => {
     const p = await useFixture('revparse');
     const repo = await openRepository(p);

@@ -1,17 +1,20 @@
 import { createHash, X509Certificate } from 'node:crypto';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CertificateCheckArgs, cloneRepository, isGitError, openRepository } from '../index';
 import { useFixture } from './fixtures';
-import { createGitHttpsServer, createSelfSignedCertificate, hasGit } from './http-server';
-import { createSshServer } from './ssh-server';
+import { createGitHttpsServer, createSelfSignedCertificate, hasGit, type TlsCertificate } from './http-server';
+import { createSshServer, type SshServer } from './ssh-server';
 import { makeTmpDir } from './tmp';
 
-const tls = hasGit ? await createSelfSignedCertificate() : null;
-const ssh = await createSshServer();
+describe('certificate check callback over SSH (needs sshd and ssh-keygen)', () => {
+  let ssh: SshServer | null = null;
+  beforeAll(async () => {
+    ssh = await createSshServer();
+  });
 
-describe.skipIf(ssh == null)('certificate check callback over SSH (needs sshd and ssh-keygen)', () => {
-  it('passes the host key and fails with the reason the callback gives', async () => {
+  it('passes the host key and fails with the reason the callback gives', async ({ skip }) => {
+    skip(ssh == null, 'sshd does not start');
     const certificateCheck = vi.fn((_args: CertificateCheckArgs) => {
       throw new Error('pin mismatch');
     });
@@ -32,6 +35,8 @@ describe.skipIf(ssh == null)('certificate check callback over SSH (needs sshd an
   });
 });
 
+let tls: TlsCertificate | null = null;
+
 async function serveOverHttps() {
   const root = await makeTmpDir('https-root');
   const source = await openRepository(await useFixture('commits'));
@@ -40,7 +45,15 @@ async function serveOverHttps() {
   return { head: source.head().target()!, url: `${url}/repo.git` };
 }
 
-describe.skipIf(tls == null)('certificate check callback (needs openssl and git http-backend)', () => {
+describe('certificate check callback (needs openssl and git http-backend)', () => {
+  beforeAll(async () => {
+    tls = hasGit ? await createSelfSignedCertificate() : null;
+  });
+
+  beforeEach(({ skip }) => {
+    skip(tls == null, 'needs git and openssl');
+  });
+
   it('accepts a self-signed certificate only when the callback returns true', async () => {
     const { head, url } = await serveOverHttps();
     // SecureTransport and OpenSSL report class Ssl; WinHTTP reports class Http with code Certificate.

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   createMailmapFromBuffer,
@@ -207,6 +208,27 @@ describe('signature', () => {
         parents: [HEAD_COMMIT],
       })
     ).toThrow(`invalid signature: ${field} must be an integer`);
+  });
+
+  it('accepts the limits of the timestamp and the offset', () => {
+    const limits = [
+      { ...identity, timestamp: 0, offset: 899 },
+      { ...identity, timestamp: 4_294_967_295, offset: -899 },
+    ];
+    expect(limits.map(createSignature)).toEqual(limits);
+  });
+
+  it('writes a configured name that is not UTF-8 as it is', async () => {
+    const p = await useFixture('commits');
+    const name = Buffer.from('Ren\xe9', 'latin1');
+    const config = [Buffer.from('[user]\n\tname = '), name, Buffer.from('\n\temail = rene@example.com\n')];
+    await fs.appendFile(path.join(p, '.git/config'), Buffer.concat(config));
+    const repo = await openRepository(p);
+
+    const oid = repo.commit(repo.head().peelToTree(), 'commit', { parents: [HEAD_COMMIT] });
+
+    const object = inflateSync(await fs.readFile(path.join(p, '.git/objects', oid.slice(0, 2), oid.slice(2))));
+    expect(object.toString('latin1')).toContain('\nauthor Ren\xe9 <rene@example.com> ');
   });
 
   const target = (repo: Repository) => repo.getCommit(repo.head().target()!);
