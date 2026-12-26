@@ -5,6 +5,9 @@ Perform a push.
 Perform all the steps for a push.
 If no refspecs are passed, then the configured refspecs will be used.
 
+Do not change the config of the repository until the returned promise settles: it is read on another thread, and a
+change at the same time can crash the process.
+
 ## Signature
 
 ```ts

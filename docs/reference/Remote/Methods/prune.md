@@ -2,6 +2,9 @@
 
 Prune tracking refs that are no longer present on remote.
 
+Compares with the references the remote had when this `Remote` last connected to it, so call `fetch()` first. Do so again
+after a signal or an error in a callback interrupted a call.
+
 ## Signature
 
 ```ts

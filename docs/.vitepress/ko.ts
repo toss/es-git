@@ -45,6 +45,10 @@ function sidebar(): DefaultTheme.Sidebar {
           link: '/ko/performance',
         },
         {
+          text: '1.0으로 마이그레이션하기',
+          link: '/ko/migration/1.0',
+        },
+        {
           text: '사용법',
           items: [
             { text: '리포지토리', link: '/ko/usage/repository' },
