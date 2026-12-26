@@ -85,9 +85,14 @@ class Index {
         <p class="param-description">Time of the last change to the file&#39;s content, as recorded.</p>
       </li>
       <li class="param-li">
-        <span class="param-name">path</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">Buffer</span>
+        <span class="param-name">path</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
         <br>
-        <p class="param-description">The path of this index entry as a byte vector. Regardless of the current platform, the directory separator is an ASCII forward slash (<code>0x2F</code>). There are no terminating or internal NUL characters, and no trailing slashes. Most of the time, paths will be valid utf-8 — but not always. For more information on the path storage format, see [these git docs](https://github.com/git/git/blob/a08a83db2bf27f015bec9a435f6d73e223c21c5e/Documentation/technical/index-format.txt#L107-L124). Note that libgit2 will take care of handling the prefix compression mentioned there.</p>
+        <p class="param-description">The path of this index entry. Bytes that are not valid utf-8 are replaced with U+FFFD, so different entries can have the same <code>path</code>; use <code>pathBytes</code> to tell them apart.</p>
+      </li>
+      <li class="param-li">
+        <span class="param-name">pathBytes</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">Buffer</span>
+        <br>
+        <p class="param-description">The path of this index entry as it is stored in the index. Regardless of the current platform, the directory separator is an ASCII forward slash (<code>0x2F</code>). There are no terminating or internal NUL characters, and no trailing slashes. Most of the time, paths will be valid utf-8 — but not always. For more information on the path storage format, see [these git docs](https://github.com/git/git/blob/a08a83db2bf27f015bec9a435f6d73e223c21c5e/Documentation/technical/index-format.txt#L107-L124). Note that libgit2 will take care of handling the prefix compression mentioned there.</p>
       </li>
       <li class="param-li">
         <span class="param-name">uid</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">number</span>

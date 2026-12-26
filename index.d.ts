@@ -262,13 +262,13 @@ export declare class Blob {
    * @signature
    * ```ts
    * class Blob {
-   *   size(): bigint;
+   *   size(): number;
    * }
    * ```
    *
    * @returns Size in bytes of the contents of this blob.
    */
-  size(): bigint
+  size(): number
 }
 
 /**
@@ -1395,13 +1395,13 @@ export declare class DiffFile {
    * @signature
    * ```ts
    * class DiffFile {
-   *   size(): bigint;
+   *   size(): number;
    * }
    * ```
    *
    * @returns The size of this entry, in bytes.
    */
-  size(): bigint
+  size(): number
   /**
    * Returns `true` if file(s) are treated as binary data.
    *
@@ -1469,13 +1469,13 @@ export declare class DiffStats {
    * @signature
    * ```ts
    * class DiffStats {
-   *   get filesChanged(): bigint;
+   *   get filesChanged(): number;
    * }
    * ```
    *
    * @returns Total number of files changed in a diff.
    */
-  get filesChanged(): bigint
+  get filesChanged(): number
   /**
    * Get the total number of insertions in a diff
    *
@@ -1483,13 +1483,13 @@ export declare class DiffStats {
    * @signature
    * ```ts
    * class DiffStats {
-   *   get insertions(): bigint;
+   *   get insertions(): number;
    * }
    * ```
    *
    * @returns Total number of insertions in a diff.
    */
-  get insertions(): bigint
+  get insertions(): number
   /**
    * Get the total number of deletions in a diff
    *
@@ -1497,13 +1497,13 @@ export declare class DiffStats {
    * @signature
    * ```ts
    * class DiffStats {
-   *   get deletions(): bigint;
+   *   get deletions(): number;
    * }
    * ```
    *
    * @returns Total number of deletions in a diff.
    */
-  get deletions(): bigint
+  get deletions(): number
 }
 
 /**
@@ -2153,13 +2153,13 @@ export declare class Rebase {
    * @signature
    * ```ts
    * class Rebase {
-   *   len(): bigint;
+   *   len(): number;
    * }
    * ```
    *
    * @returns The count of rebase operations.
    */
-  len(): bigint
+  len(): number
   /**
    * Gets the original `HEAD` ref name for merge rebases.
    *
@@ -2988,7 +2988,7 @@ export declare class Remote {
   /**
    * Get the remote’s default branch.
    *
-   * The `fetch` operation from the remote is also performed.
+   * This connects to the remote and asks for the branch. It does not fetch any data.
    *
    * @category Remote/Methods
    * @signature
@@ -5697,15 +5697,15 @@ export declare class Repository {
    * @signature
    * ```ts
    * class Repository {
-   *   findWorktree(name: string): Worktree;
+   *   findWorktree(name: string): Worktree | null;
    * }
    * ```
    *
    * @param {string} name - Name of the worktree to find.
-   * @returns Worktree instance.
-   * @throws Throws error if the worktree is not found or if opening fails.
+   * @returns Worktree instance. Returns `null` if there is no worktree with this name.
+   * @throws Throws error if the worktree exists but cannot be opened.
    */
-  findWorktree(name: string): Worktree
+  findWorktree(name: string): Worktree | null
 }
 
 /**
@@ -6283,14 +6283,14 @@ export declare class Statuses {
    * @signature
    * ```ts
    * class Statuses {
-   *   len(): bigint;
+   *   len(): number;
    * }
    * ```
    *
    * @returns If there are no changes in status (according to the options given
    * when the status list was created), this should return 0.
    */
-  len(): bigint
+  len(): number
   /**
    * @category Status/Statuses
    * @signature
@@ -6805,13 +6805,13 @@ export declare class Tree {
    * @signature
    * ```ts
    * class Tree {
-   *   len(): bigint;
+   *   len(): number;
    * }
    * ```
    *
    * @returns The number of entries listed in this tree.
    */
-  len(): bigint
+  len(): number
   /**
    * @category Tree/Methods
    * @signature
@@ -7121,14 +7121,30 @@ export declare class Worktree {
    * @signature
    * ```ts
    * class Worktree {
-   *   isLocked(): WorktreeLockStatus;
+   *   isLocked(): boolean;
+   * }
+   * ```
+   *
+   * @returns `true` if the worktree is locked, `false` otherwise.
+   * @throws Throws error if checking the lock status fails.
+   */
+  isLocked(): boolean
+  /**
+   * Get whether the worktree is locked, together with the reason it was locked for.
+   *
+   * @category Worktree/Methods
+   *
+   * @signature
+   * ```ts
+   * class Worktree {
+   *   lockStatus(): WorktreeLockStatus;
    * }
    * ```
    *
    * @returns Lock status of the worktree.
    * @throws Throws error if checking the lock status fails.
    */
-  isLocked(): WorktreeLockStatus
+  lockStatus(): WorktreeLockStatus
   /**
    * Prune the worktree.
    *
@@ -8763,7 +8779,13 @@ export interface IndexEntry {
    */
   flagsExtended: number
   /**
-   * The path of this index entry as a byte vector. Regardless of the
+   * The path of this index entry. Bytes that are not valid utf-8 are replaced
+   * with U+FFFD, so different entries can have the same `path`; use `pathBytes`
+   * to tell them apart.
+   */
+  path: string
+  /**
+   * The path of this index entry as it is stored in the index. Regardless of the
    * current platform, the directory separator is an ASCII forward slash
    * (`0x2F`). There are no terminating or internal NUL characters, and no
    * trailing slashes. Most of the time, paths will be valid utf-8 — but
@@ -8771,7 +8793,7 @@ export interface IndexEntry {
    * [these git docs](https://github.com/git/git/blob/a08a83db2bf27f015bec9a435f6d73e223c21c5e/Documentation/technical/index-format.txt#L107-L124).
    * Note that libgit2 will take care of handling the prefix compression mentioned there.
    */
-  path: Buffer
+  pathBytes: Buffer
 }
 
 export interface IndexOnMatchCallbackArgs {
@@ -10659,9 +10681,9 @@ export interface WorktreeAddOptions {
 
 /** Lock Status of a worktree */
 export interface WorktreeLockStatus {
-  /** Worktree is Unlocked */
+  /** Whether the worktree is locked. */
   status: WorktreeLockStatusType
-  /** Worktree is locked with the optional message. Bytes that are not valid utf8 are replaced with U+FFFD. */
+  /** Reason given when the worktree was locked, if any. Bytes that are not valid utf8 are replaced with U+FFFD. */
   reason?: string
 }
 

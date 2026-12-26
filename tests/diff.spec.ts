@@ -48,7 +48,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
         oldFile: {
           id: 'f70f10e4db19068f79bc43844b49f3eece45c4e8',
           path: 'A',
-          size: 2n,
+          size: 2,
           isBinary: false,
           isValidId: true,
           exists: true,
@@ -57,7 +57,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
         newFile: {
           id: '0000000000000000000000000000000000000000',
           path: 'A',
-          size: 10n,
+          size: 10,
           isBinary: false,
           isValidId: false,
           exists: true,
@@ -71,7 +71,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
         oldFile: {
           id: '223b7836fb19fdf64ba2d3cd6173c6a283141f78',
           path: 'B',
-          size: 2n,
+          size: 2,
           isBinary: false,
           isValidId: true,
           exists: true,
@@ -80,7 +80,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
         newFile: {
           id: '0000000000000000000000000000000000000000',
           path: 'B',
-          size: 0n,
+          size: 0,
           isBinary: false,
           isValidId: true,
           exists: false,
@@ -94,7 +94,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
         oldFile: {
           id: '0000000000000000000000000000000000000000',
           path: 'D',
-          size: 0n,
+          size: 0,
           isBinary: false,
           isValidId: true,
           exists: false,
@@ -103,7 +103,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
         newFile: {
           id: '99f203cbf201fb268d8c2e5a695033551383cb53',
           path: 'D',
-          size: 9n,
+          size: 9,
           isBinary: false,
           isValidId: true,
           exists: true,
@@ -131,7 +131,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
         oldFile: {
           id: '0000000000000000000000000000000000000000',
           path: 'D',
-          size: 0n,
+          size: 0,
           isBinary: false,
           isValidId: true,
           exists: false,
@@ -140,7 +140,7 @@ describe.skipIf(isTarget('win32'))('diff', () => {
         newFile: {
           id: '0000000000000000000000000000000000000000',
           path: 'D',
-          size: 1n,
+          size: 1,
           isBinary: false,
           isValidId: false,
           exists: true,
@@ -250,7 +250,7 @@ B
         oldFile: {
           id: 'f70f10e4db19068f79bc43844b49f3eece45c4e8',
           path: 'A',
-          size: 2n,
+          size: 2,
           isBinary: false,
           isValidId: true,
           exists: true,
@@ -259,7 +259,7 @@ B
         newFile: {
           id: 'f70f10e4db19068f79bc43844b49f3eece45c4e8',
           path: 'A-renamed',
-          size: 2n,
+          size: 2,
           isBinary: false,
           isValidId: true,
           exists: true,

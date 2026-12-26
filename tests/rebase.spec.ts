@@ -81,7 +81,7 @@ describe('rebase', () => {
     const mainHead = repo.getAnnotatedCommitFromReference(mainRef);
 
     const rebase = repo.rebase(featureHead, mainHead);
-    expect(rebase.len()).toEqual(1n);
+    expect(rebase.len()).toEqual(1);
     const ids = [o2];
     const types = ['Pick'];
     let i = 0;
@@ -320,7 +320,7 @@ describe('rebase', () => {
     rb.commit({ committer: sig });
 
     const resumed = repo.openRebase();
-    expect(resumed.len()).toEqual(2n);
+    expect(resumed.len()).toEqual(2);
     const remainingFirst = resumed.next();
     expect(remainingFirst).not.toBeNull();
 

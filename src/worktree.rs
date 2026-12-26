@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 #[napi(object)]
 /// Lock Status of a worktree
 pub struct WorktreeLockStatus {
-  /// Worktree is Unlocked
+  /// Whether the worktree is locked.
   pub status: WorktreeLockStatusType,
-  /// Worktree is locked with the optional message. Bytes that are not valid utf8 are replaced with U+FFFD.
+  /// Reason given when the worktree was locked, if any. Bytes that are not valid utf8 are replaced with U+FFFD.
   pub reason: Option<String>,
 }
 #[napi(string_enum)]
@@ -220,13 +220,32 @@ impl Worktree {
   /// @signature
   /// ```ts
   /// class Worktree {
-  ///   isLocked(): WorktreeLockStatus;
+  ///   isLocked(): boolean;
+  /// }
+  /// ```
+  ///
+  /// @returns `true` if the worktree is locked, `false` otherwise.
+  /// @throws Throws error if checking the lock status fails.
+  pub fn is_locked(&self) -> crate::Result<bool> {
+    let lock_status = read_lock_status(&self.gitdir)?;
+    Ok(matches!(lock_status.status, WorktreeLockStatusType::Locked))
+  }
+
+  #[napi(catch_unwind)]
+  /// Get whether the worktree is locked, together with the reason it was locked for.
+  ///
+  /// @category Worktree/Methods
+  ///
+  /// @signature
+  /// ```ts
+  /// class Worktree {
+  ///   lockStatus(): WorktreeLockStatus;
   /// }
   /// ```
   ///
   /// @returns Lock status of the worktree.
   /// @throws Throws error if checking the lock status fails.
-  pub fn is_locked(&self) -> crate::Result<WorktreeLockStatus> {
+  pub fn lock_status(&self) -> crate::Result<WorktreeLockStatus> {
     read_lock_status(&self.gitdir)
   }
 
@@ -370,19 +389,33 @@ impl Repository {
   /// @signature
   /// ```ts
   /// class Repository {
-  ///   findWorktree(name: string): Worktree;
+  ///   findWorktree(name: string): Worktree | null;
   /// }
   /// ```
   ///
   /// @param {string} name - Name of the worktree to find.
-  /// @returns Worktree instance.
-  /// @throws Throws error if the worktree is not found or if opening fails.
-  pub fn find_worktree(&self, name: String) -> crate::Result<Worktree> {
-    let git2_worktree = self.inner.find_worktree(&name)?;
-    Ok(Worktree {
-      inner: WorktreeInner::Owned(git2_worktree),
-      gitdir: worktree_gitdir(&self.inner, &name),
-    })
+  /// @returns Worktree instance. Returns `null` if there is no worktree with this name.
+  /// @throws Throws error if the worktree exists but cannot be opened.
+  pub fn find_worktree(&self, name: String) -> crate::Result<Option<Worktree>> {
+    // The lookup does not set a message when the administrative files of a worktree are incomplete,
+    // and libgit2 would report the last one it set. Reading that one clears it.
+    git2::Error::last_error(0);
+    match self.inner.find_worktree(&name) {
+      Ok(git2_worktree) => Ok(Some(Worktree {
+        inner: WorktreeInner::Owned(git2_worktree),
+        gitdir: worktree_gitdir(&self.inner, &name),
+      })),
+      Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
+      Err(e) if e.class() == git2::ErrorClass::None && !name.contains('\0') => Err(
+        git2::Error::new(
+          e.code(),
+          git2::ErrorClass::Worktree,
+          format!("worktree '{name}' has no commondir, gitdir or HEAD file"),
+        )
+        .into(),
+      ),
+      Err(e) => Err(e.into()),
+    }
   }
 }
 

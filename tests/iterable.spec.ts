@@ -54,7 +54,7 @@ const cases: Array<{
       collectBoth(
         repo.index(),
         index => index.entries(),
-        entry => entry.path.toString('utf8')
+        entry => entry.path
       ),
   },
   {

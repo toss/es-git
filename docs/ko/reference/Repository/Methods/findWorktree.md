@@ -6,7 +6,7 @@
 
 ```ts
 class Repository {
-  findWorktree(name: string): Worktree;
+  findWorktree(name: string): Worktree | null;
 }
 ```
 
@@ -24,9 +24,9 @@ class Repository {
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
-    <span class="param-type">Worktree</span>
+    <span class="param-type">null | Worktree</span>
     <br>
-    <p class="param-description">Worktree 인스턴스.</p>
+    <p class="param-description">Worktree 인스턴스. 이 이름의 worktree가 없으면 <code>null</code>을 반환해요.</p>
   </li>
 </ul>
 
@@ -36,6 +36,6 @@ class Repository {
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description">worktree를 찾을 수 없거나 열기에 실패하면 오류를 던져요.</p>
+    <p class="param-description">worktree가 있지만 열 수 없으면 오류를 던져요.</p>
   </li>
 </ul>

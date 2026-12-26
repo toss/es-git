@@ -39,7 +39,7 @@ describe('worktree', () => {
     // Clean up worktrees
     const worktrees = repo.worktrees();
     for (const name of worktrees) {
-      repo.findWorktree(name).prune({ valid: true, locked: true, workingTree: true });
+      repo.findWorktree(name)?.prune({ valid: true, locked: true, workingTree: true });
     }
     // Remove base worktree directory
     await fs.rm(baseWorktreePath, { recursive: true, force: true });
@@ -72,9 +72,7 @@ describe('worktree', () => {
     expect(worktree).toBeDefined();
     expect(worktree.name()).toBe(worktreeName);
 
-    const lockStatus = worktree.isLocked();
-    expect(lockStatus).toBeDefined();
-    expect(lockStatus.status).toBe('Locked');
+    expect(worktree.isLocked()).toBe(true);
 
     // Open test-worktree repository(reference based)
     const worktreeRepo = openRepositoryFromWorktree(worktree);
@@ -102,40 +100,26 @@ describe('worktree', () => {
     expect(await fs.realpath(worktree.path())).toBe(await fs.realpath(worktreePath));
   });
 
-  it('lock and unlock worktree', async () => {
-    const worktreeName = 'test';
-    const worktreePath = path.join(baseWorktreePath, 'test-dir');
-    const worktree = repo.worktree(worktreeName, worktreePath);
+  it.each([
+    { reason: 'test reason', status: { status: 'Locked', reason: 'test reason' } },
+    { reason: null, status: { status: 'Locked' } },
+  ])('lock with reason $reason and unlock worktree', async ({ reason, status }) => {
+    const worktree = repo.worktree('test', path.join(baseWorktreePath, 'test-dir'));
+    expect(worktree.isLocked()).toBe(false);
+    expect(worktree.lockStatus()).toEqual({ status: 'Unlocked' });
 
-    // Initially unlocked
-    let lockStatus = worktree.isLocked();
-    expect(lockStatus.status).toBe('Unlocked');
+    worktree.lock(reason);
+    expect(worktree.isLocked()).toBe(true);
+    expect(worktree.lockStatus()).toEqual(status);
 
-    // Lock with reason
-    const lockReason = 'test reason';
-    worktree.lock(lockReason);
-    lockStatus = worktree.isLocked();
-    expect(lockStatus.status).toBe('Locked');
-    expect(lockStatus.reason).toBe(lockReason);
-
-    // Unlock
     worktree.unlock();
-    lockStatus = worktree.isLocked();
-    expect(lockStatus.status).toBe('Unlocked');
-  });
-
-  it('lock worktree without reason', async () => {
-    const worktreePath = path.join(baseWorktreePath, 'test-worktree-lock-null');
-    const worktree = repo.worktree('test-worktree', worktreePath);
-    worktree.lock(null);
-    const lockStatus = worktree.isLocked();
-    expect(lockStatus.status).toBe('Locked');
-    expect(lockStatus.reason).toBeUndefined();
+    expect(worktree.isLocked()).toBe(false);
+    expect(worktree.lockStatus()).toEqual({ status: 'Unlocked' });
   });
 
   it.each([
     ['worktree', (_: Repository, created: Worktree) => created],
-    ['findWorktree', (repo: Repository) => repo.findWorktree('test')],
+    ['findWorktree', (repo: Repository) => repo.findWorktree('test')!],
     [
       'openWorktreeFromRepository',
       (_: Repository, created: Worktree) => openWorktreeFromRepository(openRepositoryFromWorktree(created)),
@@ -144,7 +128,8 @@ describe('worktree', () => {
     const created = repo.worktree('test', path.join(baseWorktreePath, 'test-dir'));
     const worktree = open(repo, created);
     await fs.writeFile(path.join(repo.path(), 'worktrees', 'test', 'locked'), Buffer.from('a\xffb', 'latin1'));
-    expect(worktree.isLocked()).toEqual({ status: 'Locked', reason: 'a\uFFFDb' });
+    expect(worktree.isLocked()).toBe(true);
+    expect(worktree.lockStatus()).toEqual({ status: 'Locked', reason: 'a\uFFFDb' });
   });
 
   it('validate worktree', async () => {
@@ -156,15 +141,20 @@ describe('worktree', () => {
   it('find worktree by name', async () => {
     const worktreePath = path.join(baseWorktreePath, 'test-worktree-find');
     repo.worktree('test-worktree', worktreePath);
-    const found = repo.findWorktree('test-worktree');
-    expect(found).toBeDefined();
+    const found = repo.findWorktree('test-worktree')!;
     expect(found.name()).toBe('test-worktree');
     // Normalize paths to handle symlink differences on macOS
     expect(await fs.realpath(found.path())).toBe(await fs.realpath(worktreePath));
   });
 
-  it('find worktree throws error if not found', async () => {
-    expect(() => repo.findWorktree('non-existent-worktree')).toThrow();
+  it('find worktree returns null if not found', () => {
+    expect(repo.findWorktree('non-existent-worktree')).toBeNull();
+  });
+
+  it('find worktree throws if the worktree cannot be opened', async () => {
+    repo.worktree('test-worktree', path.join(baseWorktreePath, 'test-worktree-broken'));
+    await fs.rm(path.join(repo.path(), 'worktrees', 'test-worktree', 'HEAD'));
+    expect(() => repo.findWorktree('test-worktree')).toThrowError("worktree 'test-worktree' has no");
   });
 
   it('open repository from worktree', async () => {

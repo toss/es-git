@@ -2,7 +2,7 @@
 
 Get the remote’s default branch.
 
-The `fetch` operation from the remote is also performed.
+This connects to the remote and asks for the branch. It does not fetch any data.
 
 ## Signature
 

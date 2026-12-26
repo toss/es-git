@@ -455,13 +455,13 @@ impl DiffStats {
   /// @signature
   /// ```ts
   /// class DiffStats {
-  ///   get filesChanged(): bigint;
+  ///   get filesChanged(): number;
   /// }
   /// ```
   ///
   /// @returns Total number of files changed in a diff.
-  pub fn files_changed(&self) -> usize {
-    self.inner.files_changed()
+  pub fn files_changed(&self) -> f64 {
+    self.inner.files_changed() as f64
   }
 
   #[napi(getter, catch_unwind)]
@@ -471,13 +471,13 @@ impl DiffStats {
   /// @signature
   /// ```ts
   /// class DiffStats {
-  ///   get insertions(): bigint;
+  ///   get insertions(): number;
   /// }
   /// ```
   ///
   /// @returns Total number of insertions in a diff.
-  pub fn insertions(&self) -> usize {
-    self.inner.insertions()
+  pub fn insertions(&self) -> f64 {
+    self.inner.insertions() as f64
   }
 
   #[napi(getter, catch_unwind)]
@@ -487,13 +487,13 @@ impl DiffStats {
   /// @signature
   /// ```ts
   /// class DiffStats {
-  ///   get deletions(): bigint;
+  ///   get deletions(): number;
   /// }
   /// ```
   ///
   /// @returns Total number of deletions in a diff.
-  pub fn deletions(&self) -> usize {
-    self.inner.deletions()
+  pub fn deletions(&self) -> f64 {
+    self.inner.deletions() as f64
   }
 }
 
@@ -752,13 +752,13 @@ impl DiffFile {
   /// @signature
   /// ```ts
   /// class DiffFile {
-  ///   size(): bigint;
+  ///   size(): number;
   /// }
   /// ```
   ///
   /// @returns The size of this entry, in bytes.
-  pub fn size(&self) -> u64 {
-    self.size
+  pub fn size(&self) -> f64 {
+    self.size as f64
   }
 
   #[napi(catch_unwind)]
