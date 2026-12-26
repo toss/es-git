@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { type Index, type IndexEntry, type IndexOnMatchCallbackArgs, openRepository, type Repository } from '../index';
-import { useFixture } from './fixtures';
+import { commitFiles, useFixture } from './fixtures';
 import { hasGit } from './http-server';
 
 function entryPath(entry: IndexEntry): string {
@@ -64,6 +64,98 @@ describe('index', () => {
     expect(onMatch).toHaveBeenCalledTimes(2);
     const calls = onMatch.mock.calls;
     expect(calls).toEqual(expect.arrayContaining([[{ path: 'A', pathspec: '*' }], [{ path: 'B', pathspec: '*' }]]));
+  });
+
+  // The expected paths are those that `git --literal-pathspecs add` stages.
+  describe('add all with options', () => {
+    async function useFiles() {
+      const p = await useFixture('empty');
+      await fs.mkdir(path.join(p, 'd'));
+      await fs.mkdir(path.join(p, '[d]'));
+      for (const file of ['a', 'b', '[ab]', '!a', '#a', 'd/f', 'd/x.log', '[d]/f', 'x.log', '[x].log']) {
+        await fs.writeFile(path.join(p, file), file);
+      }
+      await fs.writeFile(path.join(p, '.gitignore'), '*.log\n');
+      return (await openRepository(p)).index();
+    }
+
+    it.each([
+      { pathspecs: ['[ab]'], expected: ['[ab]'] },
+      { pathspecs: ['*'], expected: [] },
+      { pathspecs: ['!a'], expected: ['!a'] },
+      { pathspecs: ['#a'], expected: ['#a'] },
+      { pathspecs: ['A'], expected: [] },
+      { pathspecs: ['./a', 'd'], expected: ['a', 'd/f'] },
+      { pathspecs: ['[d]'], expected: ['[d]/f'] },
+      { pathspecs: ['[d]/', 'x.log'], expected: ['[d]/f'] },
+      { pathspecs: ['a/', 'b/.', 'd/./f'], expected: ['d/f'] },
+      { pathspecs: ['d/../a', '../b', 'd/../../b'], expected: ['a'] },
+      { pathspecs: ['/', '..'], expected: [] },
+      { pathspecs: ['.'], expected: ['!a', '#a', '.gitignore', '[ab]', '[d]/f', 'a', 'b', 'd/f'] },
+    ])('takes $pathspecs literally with disablePathspecMatch', async ({ pathspecs, expected }) => {
+      const index = await useFiles();
+      index.addAll(pathspecs, { disablePathspecMatch: true });
+      expect([...index.entries()].map(entryPath)).toEqual(expected);
+    });
+
+    it('passes the literal pathspec that matched to onMatch', async () => {
+      const index = await useFiles();
+      const onMatch = vi.fn();
+      index.addAll(['b', '[d]'], { disablePathspecMatch: true, onMatch });
+      expect(onMatch.mock.calls).toEqual([[{ path: '[d]/f', pathspec: '[d]' }], [{ path: 'b', pathspec: 'b' }]]);
+    });
+
+    it('takes a literal name with a trailing slash for a submodule', async () => {
+      const p = await useFixture('empty');
+      await fs.cp(await useFixture('commits'), path.join(p, 'child'), { recursive: true });
+      const index = (await openRepository(p)).index();
+      index.addPath('child');
+      const id = await commitFiles(await openRepository(path.join(p, 'child')), { third: 'third' });
+
+      index.addAll(['child/'], { disablePathspecMatch: true });
+
+      expect(index.getByPath('child')?.id).toBe(id);
+    });
+
+    it('checks literal pathspecs for ignored files', async () => {
+      const index = await useFiles();
+      const options = { disablePathspecMatch: true, checkPathspec: true };
+      expect(() => index.addAll(['a', '[x].log'], options)).toThrow(
+        expect.objectContaining({ code: 'InvalidSpec', message: "pathspec contains ignored file '[x].log'" })
+      );
+      expect(index.count()).toBe(0);
+
+      index.addPath('[x].log');
+      index.addPath('d/x.log');
+      index.addAll(['[x].log', 'd/./x.log', '!x.log', 'a'], options);
+      expect([...index.entries()].map(entryPath)).toEqual(['[x].log', 'a', 'd/x.log']);
+    });
+
+    it('keeps a literal path that has the skip-worktree bit', { skip: !hasGit }, async () => {
+      const p = await useFixture('commits');
+      execFileSync('git', ['update-index', '--skip-worktree', 'first'], { cwd: p });
+      await fs.rm(path.join(p, 'first'));
+      await fs.rm(path.join(p, 'second'));
+      const index = (await openRepository(p)).index();
+      index.addAll(['first', 'second'], { disablePathspecMatch: true });
+      expect([...index.entries()].map(entryPath)).toEqual(['first']);
+    });
+
+    it('skips an ignored file without force', async () => {
+      const index = await useFiles();
+      index.addAll(['x.log'], {});
+      expect(index.count()).toBe(0);
+    });
+
+    it.each([
+      {},
+      { checkPathspec: true },
+      { disablePathspecMatch: true },
+    ])('adds ignored files with force and %o', async options => {
+      const index = await useFiles();
+      index.addAll(['x.log'], { ...options, force: true });
+      expect([...index.entries()].map(entryPath)).toEqual(['x.log']);
+    });
   });
 
   it('rethrows an error thrown from onMatch', async () => {
