@@ -2833,7 +2833,7 @@ export declare class Remote {
    *     refspecs: string[],
    *     options?: FetchRemoteOptions | null | undefined,
    *     signal?: AbortSignal | null | undefined,
-   *   ): Promise<void>;
+   *   ): Promise<FetchResult>;
    * }
    * ```
    *
@@ -2841,10 +2841,15 @@ export declare class Remote {
    * @param {FetchRemoteOptions} [options] - Options for fetch remote.
    * @param {AbortSignal} [signal] Abort signal.
    *
+   * @returns The local references the fetch created, moved or deleted, including tags. `references` is empty if
+   * nothing changed, or if the fetch only wrote `FETCH_HEAD`. References whose name is not valid UTF-8 are left out.
+   *
    * @throws Throws an `InvalidArg` error if `options.fetch.credential` is missing a field required by its `type`
    * (`privateKeyPath` for `SSHKeyFromPath`, `privateKey` for `SSHKey`, `password` for `Plain`,
    * `username` for `Username`),
-   * even if the remote does not require authentication. Throws an error if the fetch fails.
+   * even if the remote does not require authentication. Throws an error if the fetch fails. With an
+   * `updateTips` callback, that includes a change of a reference whose name is not valid UTF-8. References updated before
+   * the error stay updated.
    *
    * @example
    * ```ts
@@ -2858,6 +2863,14 @@ export declare class Remote {
    *
    * // Providing an empty array fetches data using the default Refspec configured for the remote
    * await remote.fetch([]);
+   * ```
+   *
+   * Find out what the fetch changed.
+   *
+   * ```ts
+   * const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+   * const created = references.filter(({ oldId }) => oldId == null);
+   * const deleted = references.filter(({ newId }) => newId == null);
    * ```
    *
    * Pick a credential when the remote asks for one.
@@ -2876,7 +2889,7 @@ export declare class Remote {
    * });
    * ```
    */
-  fetch(refspecs: Array<string>, options?: FetchRemoteOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<void>
+  fetch(refspecs: Array<string>, options?: FetchRemoteOptions | undefined | null, signal?: AbortSignal | undefined | null): Promise<FetchResult>
   /**
    * Perform a push.
    *
@@ -3338,19 +3351,17 @@ export declare class Repository {
    *   cherrypickCommit(
    *     cherrypickCommit: Commit,
    *     ourCommit: Commit,
-   *     mainline: number,
-   *     mergeOptions?: MergeOptions | undefined | null,
+   *     options?: CherrypickCommitOptions | undefined | null,
    *   ): Index;
    * }
    * ```
    *
    * @param {Commit} cherrypickCommit - The commit to cherrypick.
    * @param {Commit} ourCommit - The commit to cherrypick against (usually HEAD).
-   * @param {number} mainline - The parent of the cherrypick commit, if it is a merge (1-based).
-   * @param {MergeOptions} [mergeOptions] - Options for merge conflict resolution.
+   * @param {CherrypickCommitOptions} [options] - Options for the cherrypick.
    * @returns The index result.
-   * @throws {Error} If the cherrypick commit is a merge and mainline is 0.
-   * @throws {Error} If there are conflicts and failOnConflict is true (default).
+   * @throws {Error} If the cherrypick commit is a merge and `mainline` is not set.
+   * @throws {Error} If there are conflicts and `mergeOptions.failOnConflict` is `true`. Otherwise the returned index has the conflicts.
    *
    * @example
    * ```ts
@@ -3363,15 +3374,16 @@ export declare class Repository {
    *
    * // Returns the Index resulting from the cherrypick in memory,
    * // without affecting HEAD or the working tree.
-   * // The mainline parameter indicates which parent to use as the baseline,
-   * // For merge commits, mainline specifies which parent to use as baseline (1 or 2).
-   * // For normal (non-merge) commits, use mainline 0.
-   * const idx = repo.cherrypickCommit(cherry, target, 0);
+   * const idx = repo.cherrypickCommit(cherry, target);
+   *
+   * // For a merge commit, `mainline` says which parent to use as the baseline (1 or 2).
+   * const merge = repo.getCommit("merge-commit");
+   * const mergeIdx = repo.cherrypickCommit(merge, target, { mainline: 1 });
    *
    * // You can check for conflicts with idx.hasConflicts()
    * ```
    */
-  cherrypickCommit(cherrypickCommit: Commit, ourCommit: Commit, mainline: number, mergeOptions?: MergeOptions | undefined | null): Index
+  cherrypickCommit(cherrypickCommit: Commit, ourCommit: Commit, options?: CherrypickCommitOptions | undefined | null): Index
   /**
    * Lookup a reference to one of the commits in a repository.
    *
@@ -4872,17 +4884,16 @@ export declare class Repository {
    *   revertCommit(
    *     revertCommit: Commit,
    *     ourCommit: Commit,
-   *     mainline: number,
-   *     mergeOptions?: MergeOptions | undefined | null,
+   *     options?: RevertCommitOptions | undefined | null,
    *   ): Index;
    * }
    * ```
    *
    * @param {Commit} revertCommit - The commit to revert.
    * @param {Commit} ourCommit - The commit to revert against (usually HEAD).
-   * @param {number} mainline - The parent of the revert commit, if it is a merge (1-based).
-   * @param {MergeOptions} [mergeOptions] - Options for merge conflict resolution.
+   * @param {RevertCommitOptions} [options] - Options for the revert.
    * @returns The index result.
+   * @throws {Error} If the revert commit is a merge and `mainline` is not set.
    *
    * @example
    * ```ts
@@ -4894,11 +4905,11 @@ export declare class Repository {
    * const target = repo.getCommit(head);
    *
    * // Compute a revert index and apply to working tree
-   * const idx = repo.revertCommit(target, our, 0);
+   * const idx = repo.revertCommit(target, our);
    * repo.checkoutIndex(idx);
    * ```
    */
-  revertCommit(revertCommit: Commit, ourCommit: Commit, mainline: number, mergeOptions?: MergeOptions | undefined | null): Index
+  revertCommit(revertCommit: Commit, ourCommit: Commit, options?: RevertCommitOptions | undefined | null): Index
   /**
    * Execute a rev-parse operation against the `spec` listed.
    *
@@ -5676,21 +5687,21 @@ export declare class Repository {
    */
   worktree(name: string, path: string, options?: WorktreeAddOptions | undefined | null): Worktree
   /**
-   * List all worktrees in the repository.
+   * List the names of all worktrees in the repository.
    *
    * @category Repository/Methods
    *
    * @signature
    * ```ts
    * class Repository {
-   *   worktrees(): string[];
+   *   worktreeNames(): string[];
    * }
    * ```
    *
    * @returns Array of worktree names.
    * @throws Throws error if listing worktrees fails (e.g., filesystem errors or repository corruption).
    */
-  worktrees(): Array<string>
+  worktreeNames(): Array<string>
   /**
    * Tests whether this repository is a worktree.
    *
@@ -7520,13 +7531,26 @@ export interface CheckoutOptions {
   theirLabel?: string
 }
 
+/** Options for `Repository.cherrypickCommit()`. */
+export interface CherrypickCommitOptions {
+  /**
+   * Parent number for merge commits (1-based).
+   *
+   * The changes to apply are the ones the merge made relative to this parent. For a
+   * branch merged into main, `1` is main, so `1` applies the changes of the branch.
+   */
+  mainline?: number
+  /** Options for merge conflict resolution. */
+  mergeOptions?: MergeOptions
+}
+
 /** Options for cherrypick behavior. */
 export interface CherrypickOptions {
   /**
    * Parent number for merge commits (1-based).
    *
-   * When cherrypicking a merge commit, the mainline parent is the one you want to
-   * cherrypick from. The mainline is the branch from which the merge was made.
+   * The changes to apply are the ones the merge made relative to this parent. For a
+   * branch merged into main, `1` is main, so `1` applies the changes of the branch.
    */
   mainline?: number
   /** Options for merge resolution when cherrypicking a merge commit. */
@@ -8446,10 +8470,29 @@ export type FetchPrune =  'Unspecified'|
 'On'|
 'Off';
 
+/** How a fetch changed one local reference. */
+export interface FetchReferenceResult {
+  /** Name of the local reference, such as `refs/remotes/origin/main` or `refs/tags/v1.0.0`. */
+  refname: string
+  /** Id the reference pointed to before the fetch, or `null` if the fetch created it. */
+  oldId: string | null
+  /** Id the reference points to after the fetch, or `null` if the fetch deleted it (see `FetchOptions.prune`). */
+  newId: string | null
+}
+
 export interface FetchRemoteOptions {
   /** Options which can be specified to various fetch operations. */
   fetch?: FetchOptions
   reflogMsg?: string
+}
+
+/** Result of `Remote.fetch()`. */
+export interface FetchResult {
+  /**
+   * One entry for each local reference the fetch created, moved or deleted. Empty if it changed none. References whose
+   * name is not valid UTF-8 are left out.
+   */
+  references: Array<FetchReferenceResult>
 }
 
 export type FileFavor = /**
@@ -9521,11 +9564,11 @@ export interface PullOptions {
   /** Options for the fetch (credentials, proxy, depth, callbacks, ...). */
   fetch?: FetchOptions
   /**
-   * Signature used for the merge commit or as the committer of rebased commits.
+   * Author and committer of the merge commit, or committer of the rebased commits.
    *
    * Defaults to the repository's default signature (`user.name` / `user.email`).
    */
-  signature?: SignaturePayload
+  committer?: SignaturePayload
   /**
    * Options for the merge, or for each step of the rebase.
    *
@@ -10066,6 +10109,19 @@ export type RepositoryState =  'Clean'|
 'ApplyMailbox'|
 'ApplyMailboxOrRebase';
 
+/** Options for `Repository.revertCommit()`. */
+export interface RevertCommitOptions {
+  /**
+   * Parent number for merge commits (1-based).
+   *
+   * The changes to undo are the ones the merge made relative to this parent. For a
+   * branch merged into main, `1` is main, so `1` undoes the changes of the branch.
+   */
+  mainline?: number
+  /** Options for merge conflict resolution. */
+  mergeOptions?: MergeOptions
+}
+
 /**
  * Options for revert behavior.
  *
@@ -10096,8 +10152,8 @@ export interface RevertOptions {
   /**
    * Parent number for merge commits (1-based).
    *
-   * When reverting a merge commit, the mainline parent is the one you want to
-   * revert to. The mainline is the branch into which the merge was made.
+   * The changes to undo are the ones the merge made relative to this parent. For a
+   * branch merged into main, `1` is main, so `1` undoes the changes of the branch.
    */
   mainline?: number
   /** Options for merge conflict resolution. */

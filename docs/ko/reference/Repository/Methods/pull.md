@@ -43,6 +43,33 @@ class Repository {
         <p class="param-description">가져와서 반영할 리모트 브랜치예요. <code>main</code>이나 <code>refs/heads/main</code>처럼 써요. <code>remote</code>를 넘기지 않았거나 현재 브랜치에 설정된 리모트와 같으면 현재 브랜치의 <code>branch.&lt;name&gt;.merge</code>를 기본값으로 사용해요.</p>
       </li>
       <li class="param-li">
+        <span class="param-name">committer</span><span class="param-type">SignaturePayload</span>
+        <br>
+        <p class="param-description">머지 커밋의 작성자와 커미터, 또는 리베이스된 커밋의 커미터예요. 기본값은 리포지토리의 기본 서명(<code>user.name</code> / <code>user.email</code>)이에요.</p>
+        <ul class="param-ul">
+          <li class="param-li">
+            <span class="param-name">email</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+            <br>
+            <p class="param-description">서명의 이메일.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">name</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+            <br>
+            <p class="param-description">서명의 이름.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">offset</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">UTC 기준 동쪽으로 앞선 시간대 오프셋(분 단위)이에요. 예를 들어 <code>+09:00</code>은 <code>540</code>, <code>-05:00</code>은 <code>-300</code>이에요. <code>-899</code>부터 <code>899</code>(<code>-14:59</code>부터 <code>+14:59</code>)까지의 정수여야 해요. <code>timestamp</code>도 생략하면 로컬 시간대의 오프셋을, 그렇지 않으면 <code>0</code>을 기본값으로 써요.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Unix epoch(UTC) 기준 초 단위 시간이에요. <code>0</code>부터 <code>4294967295</code>까지의 정수여야 해요. 기본값은 현재 시각이에요.</p>
+          </li>
+        </ul>
+      </li>
+      <li class="param-li">
         <span class="param-name">fetch</span><span class="param-type">FetchOptions</span>
         <br>
         <p class="param-description">fetch에 사용할 옵션이에요. (인증 정보, 프록시, depth, 콜백 등)</p>
@@ -261,33 +288,6 @@ class Repository {
         <span class="param-name">remote</span><span class="param-type">string</span>
         <br>
         <p class="param-description">데이터를 가져올 리모트 이름이에요. 기본값은 현재 브랜치의 <code>branch.&lt;name&gt;.remote</code>예요.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">signature</span><span class="param-type">SignaturePayload</span>
-        <br>
-        <p class="param-description">머지 커밋, 또는 리베이스된 커밋의 커미터에 사용할 서명이에요. 기본값은 리포지토리의 기본 서명(<code>user.name</code> / <code>user.email</code>)이에요.</p>
-        <ul class="param-ul">
-          <li class="param-li">
-            <span class="param-name">email</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">string</span>
-            <br>
-            <p class="param-description">서명의 이메일.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">name</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">string</span>
-            <br>
-            <p class="param-description">서명의 이름.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">offset</span><span class="param-type">number</span>
-            <br>
-            <p class="param-description">UTC 기준 동쪽으로 앞선 시간대 오프셋(분 단위)이에요. 예를 들어 <code>+09:00</code>은 <code>540</code>, <code>-05:00</code>은 <code>-300</code>이에요. <code>-899</code>부터 <code>899</code>(<code>-14:59</code>부터 <code>+14:59</code>)까지의 정수여야 해요. <code>timestamp</code>도 생략하면 로컬 시간대의 오프셋을, 그렇지 않으면 <code>0</code>을 기본값으로 써요.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">timestamp</span><span class="param-type">number</span>
-            <br>
-            <p class="param-description">Unix epoch(UTC) 기준 초 단위 시간이에요. <code>0</code>부터 <code>4294967295</code>까지의 정수여야 해요. 기본값은 현재 시각이에요.</p>
-          </li>
-        </ul>
       </li>
       <li class="param-li">
         <span class="param-name">strategy</span><span class="param-type">PullStrategy</span>

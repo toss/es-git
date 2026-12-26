@@ -161,7 +161,7 @@ class Repository {
       <li class="param-li">
         <span class="param-name">mainline</span><span class="param-type">number</span>
         <br>
-        <p class="param-description">병합 커밋의 부모 번호(1부터 시작). 병합 커밋을 되돌릴 때, mainline 부모는 되돌리려는 대상이에요. mainline은 병합이 이루어진 브랜치예요.</p>
+        <p class="param-description">병합 커밋의 부모 번호(1부터 시작). 병합이 이 부모를 기준으로 만든 변경사항을 되돌려요. main에 병합한 브랜치라면 <code>1</code>이 main이므로, <code>1</code>을 넘기면 브랜치의 변경사항을 되돌려요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">mergeOptions</span><span class="param-type">MergeOptions</span>

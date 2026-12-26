@@ -16,7 +16,7 @@ class Remote {
     refspecs: string[],
     options?: FetchRemoteOptions | null | undefined,
     signal?: AbortSignal | null | undefined,
-  ): Promise<void>;
+  ): Promise<FetchResult>;
 }
 ```
 
@@ -175,13 +175,30 @@ class Remote {
   </li>
 </ul>
 
+### 반환 값
+
+<ul class="param-ul">
+  <li class="param-li param-li-root">
+    <span class="param-type">Promise&lt;FetchResult&gt;</span>
+    <br>
+    <p class="param-description">fetch가 만들거나 옮기거나 삭제한 로컬 레퍼런스를 반환해요. 태그도 포함돼요. 바뀐 것이 없거나 <code>FETCH_HEAD</code>만 썼다면 <code>references</code>는 빈 배열이에요. 이름이 올바른 UTF-8이 아닌 레퍼런스는 들어 있지 않아요.</p>
+    <ul class="param-ul">
+      <li class="param-li">
+        <span class="param-name">references</span><span class="param-required">필수</span>&nbsp;·&nbsp;<span class="param-type">FetchReferenceResult[]</span>
+        <br>
+        <p class="param-description">변경된 레퍼런스마다 하나씩 들어 있어요. <code>refname</code>은 로컬 레퍼런스 이름이에요. <code>oldId</code>는 fetch 이전에 가리키던 ID이고, 새로 만들었으면 <code>null</code>이에요. <code>newId</code>는 fetch 이후에 가리키는 ID이고, 삭제했으면 <code>null</code>이에요.</p>
+      </li>
+    </ul>
+  </li>
+</ul>
+
 ### 에러
 
 <ul class="param-ul">
   <li class="param-li param-li-root">
     <span class="param-type">Error</span>
     <br>
-    <p class="param-description"><code>options.fetch.credential</code>에 <code>type</code>별 필수 필드(<code>SSHKeyFromPath</code>의 <code>privateKeyPath</code>, <code>SSHKey</code>의 <code>privateKey</code>, <code>Plain</code>의 <code>password</code>, <code>Username</code>의 <code>username</code>)가 없으면 <code>InvalidArg</code> 오류가 발생해요. 인증이 필요 없는 리모트에도 적용돼요. fetch 작업이 실패해도 오류가 발생해요.</p>
+    <p class="param-description"><code>options.fetch.credential</code>에 <code>type</code>별 필수 필드(<code>SSHKeyFromPath</code>의 <code>privateKeyPath</code>, <code>SSHKey</code>의 <code>privateKey</code>, <code>Plain</code>의 <code>password</code>, <code>Username</code>의 <code>username</code>)가 없으면 <code>InvalidArg</code> 오류가 발생해요. 인증이 필요 없는 리모트에도 적용돼요. fetch 작업이 실패해도 오류가 발생해요. <code>updateTips</code> 콜백을 넘기면 이름이 올바른 UTF-8이 아닌 레퍼런스가 바뀔 때도 실패해요. 오류가 나기 전에 업데이트된 레퍼런스는 그대로 남아요.</p>
   </li>
 </ul>
 
@@ -198,6 +215,14 @@ await remote.fetch(['main']);
 
 // 빈 배열을 전달하면, 리모트에 설정된 기본 refspec을 사용해 데이터를 가져와요.
 await remote.fetch([]);
+```
+
+fetch가 무엇을 바꿨는지 확인해요.
+
+```ts
+const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+const created = references.filter(({ oldId }) => oldId == null);
+const deleted = references.filter(({ newId }) => newId == null);
 ```
 
 리모트가 인증을 요청할 때 credential을 골라요.

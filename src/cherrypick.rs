@@ -4,6 +4,8 @@ use crate::handle::Shared;
 use crate::index::Index;
 use crate::merge::MergeOptions;
 use crate::repository::Repository;
+use crate::util::options_with_mainline;
+use napi::bindgen_prelude::{Env, Unknown};
 use napi_derive::napi;
 
 /// Options for cherrypick behavior.
@@ -11,8 +13,8 @@ use napi_derive::napi;
 pub struct CherrypickOptions {
   /// Parent number for merge commits (1-based).
   ///
-  /// When cherrypicking a merge commit, the mainline parent is the one you want to
-  /// cherrypick from. The mainline is the branch from which the merge was made.
+  /// The changes to apply are the ones the merge made relative to this parent. For a
+  /// branch merged into main, `1` is main, so `1` applies the changes of the branch.
   pub mainline: Option<u32>,
   /// Options for merge resolution when cherrypicking a merge commit.
   pub merge_options: Option<MergeOptions>,
@@ -37,6 +39,19 @@ impl TryFrom<CherrypickOptions> for git2::CherrypickOptions<'static> {
     }
     Ok(git2_cherrypick_options)
   }
+}
+
+#[napi(object)]
+#[derive(Default)]
+/// Options for `Repository.cherrypickCommit()`.
+pub struct CherrypickCommitOptions {
+  /// Parent number for merge commits (1-based).
+  ///
+  /// The changes to apply are the ones the merge made relative to this parent. For a
+  /// branch merged into main, `1` is main, so `1` applies the changes of the branch.
+  pub mainline: Option<u32>,
+  /// Options for merge conflict resolution.
+  pub merge_options: Option<MergeOptions>,
 }
 
 #[napi]
@@ -107,19 +122,17 @@ impl Repository {
   ///   cherrypickCommit(
   ///     cherrypickCommit: Commit,
   ///     ourCommit: Commit,
-  ///     mainline: number,
-  ///     mergeOptions?: MergeOptions | undefined | null,
+  ///     options?: CherrypickCommitOptions | undefined | null,
   ///   ): Index;
   /// }
   /// ```
   ///
   /// @param {Commit} cherrypickCommit - The commit to cherrypick.
   /// @param {Commit} ourCommit - The commit to cherrypick against (usually HEAD).
-  /// @param {number} mainline - The parent of the cherrypick commit, if it is a merge (1-based).
-  /// @param {MergeOptions} [mergeOptions] - Options for merge conflict resolution.
+  /// @param {CherrypickCommitOptions} [options] - Options for the cherrypick.
   /// @returns The index result.
-  /// @throws {Error} If the cherrypick commit is a merge and mainline is 0.
-  /// @throws {Error} If there are conflicts and failOnConflict is true (default).
+  /// @throws {Error} If the cherrypick commit is a merge and `mainline` is not set.
+  /// @throws {Error} If there are conflicts and `mergeOptions.failOnConflict` is `true`. Otherwise the returned index has the conflicts.
   ///
   /// @example
   /// ```ts
@@ -132,28 +145,30 @@ impl Repository {
   ///
   /// // Returns the Index resulting from the cherrypick in memory,
   /// // without affecting HEAD or the working tree.
-  /// // The mainline parameter indicates which parent to use as the baseline,
-  /// // For merge commits, mainline specifies which parent to use as baseline (1 or 2).
-  /// // For normal (non-merge) commits, use mainline 0.
-  /// const idx = repo.cherrypickCommit(cherry, target, 0);
+  /// const idx = repo.cherrypickCommit(cherry, target);
+  ///
+  /// // For a merge commit, `mainline` says which parent to use as the baseline (1 or 2).
+  /// const merge = repo.getCommit("merge-commit");
+  /// const mergeIdx = repo.cherrypickCommit(merge, target, { mainline: 1 });
   ///
   /// // You can check for conflicts with idx.hasConflicts()
   /// ```
   pub fn cherrypick_commit(
     &self,
+    env: Env,
     cherrypick_commit: &Commit,
     our_commit: &Commit,
-    mainline: u32,
-    merge_options: Option<MergeOptions>,
+    #[napi(ts_arg_type = "CherrypickCommitOptions | undefined | null")] options: Option<Unknown>,
   ) -> crate::Result<Index> {
-    let git2_merge_options = merge_options.map(Into::into);
+    let options = options_with_mainline::<CherrypickCommitOptions>(env, "cherrypickCommit", options)?;
+    let git2_merge_options = options.merge_options.map(Into::into);
     let git2_index = self
       .inner
       .get()?
       .cherrypick_commit(
         &*cherrypick_commit.inner.get()?,
         &*our_commit.inner.get()?,
-        mainline,
+        options.mainline.unwrap_or(0),
         git2_merge_options.as_ref(),
       )
       .map_err(crate::Error::from)?;

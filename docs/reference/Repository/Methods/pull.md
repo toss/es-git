@@ -49,6 +49,33 @@ class Repository {
         <p class="param-description">Remote branch to fetch and integrate, such as <code>main</code> or <code>refs/heads/main</code>.  Defaults to <code>branch.&lt;name&gt;.merge</code> of the current branch when <code>remote</code> is not given or is the configured remote of the current branch.</p>
       </li>
       <li class="param-li">
+        <span class="param-name">committer</span><span class="param-type">SignaturePayload</span>
+        <br>
+        <p class="param-description">Author and committer of the merge commit, or committer of the rebased commits.  Defaults to the repository&#39;s default signature (<code>user.name</code> / <code>user.email</code>).</p>
+        <ul class="param-ul">
+          <li class="param-li">
+            <span class="param-name">email</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+            <br>
+            <p class="param-description">Email on the signature.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">name</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
+            <br>
+            <p class="param-description">Name on the signature.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">offset</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to the local timezone offset when <code>timestamp</code> is omitted too, and to <code>0</code> otherwise.</p>
+          </li>
+          <li class="param-li">
+            <span class="param-name">timestamp</span><span class="param-type">number</span>
+            <br>
+            <p class="param-description">Seconds since the Unix epoch (UTC). Must be an integer from <code>0</code> to <code>4294967295</code>. Defaults to the current time.</p>
+          </li>
+        </ul>
+      </li>
+      <li class="param-li">
         <span class="param-name">fetch</span><span class="param-type">FetchOptions</span>
         <br>
         <p class="param-description">Options for the fetch (credentials, proxy, depth, callbacks, ...).</p>
@@ -248,33 +275,6 @@ class Repository {
         <span class="param-name">remote</span><span class="param-type">string</span>
         <br>
         <p class="param-description">Name of the remote to fetch from.  Defaults to <code>branch.&lt;name&gt;.remote</code> of the current branch.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">signature</span><span class="param-type">SignaturePayload</span>
-        <br>
-        <p class="param-description">Signature used for the merge commit or as the committer of rebased commits.  Defaults to the repository&#39;s default signature (<code>user.name</code> / <code>user.email</code>).</p>
-        <ul class="param-ul">
-          <li class="param-li">
-            <span class="param-name">email</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
-            <br>
-            <p class="param-description">Email on the signature.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">name</span><span class="param-required">required</span>&nbsp;·&nbsp;<span class="param-type">string</span>
-            <br>
-            <p class="param-description">Name on the signature.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">offset</span><span class="param-type">number</span>
-            <br>
-            <p class="param-description">Timezone offset in minutes east of UTC, e.g. <code>540</code> for <code>+09:00</code> and <code>-300</code> for <code>-05:00</code>. Must be an integer from <code>-899</code> to <code>899</code> (<code>-14:59</code> to <code>+14:59</code>). Defaults to the local timezone offset when <code>timestamp</code> is omitted too, and to <code>0</code> otherwise.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">timestamp</span><span class="param-type">number</span>
-            <br>
-            <p class="param-description">Seconds since the Unix epoch (UTC). Must be an integer from <code>0</code> to <code>4294967295</code>. Defaults to the current time.</p>
-          </li>
-        </ul>
       </li>
       <li class="param-li">
         <span class="param-name">strategy</span><span class="param-type">PullStrategy</span>

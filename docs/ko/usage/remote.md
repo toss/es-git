@@ -55,6 +55,16 @@ const branch = await remote.defaultBranch();
 console.log(branch); // "refs/heads/main"
 ```
 
+`fetch()`는 변경한 로컬 레퍼런스 목록을 반환해요. 태그도 포함돼요. 새로 만든 레퍼런스는 `oldId`가 `null`이고, 삭제한 레퍼런스는
+`newId`가 `null`이에요. 삭제는 prune할 때만 일어나요. 바뀐 것이 없으면 `references`는 빈 배열이에요.
+
+```ts
+const { references } = await remote.fetch([], { fetch: { prune: 'On' } });
+for (const { refname, oldId, newId } of references) {
+  console.log(refname, oldId ?? '(생성)', newId ?? '(삭제)'); // refs/remotes/origin/main 9bb9b8a… 5f4c1d2…
+}
+```
+
 ::: warning
 리모트에서 `fetch()`, `push()`, `prune()`, `defaultBranch()`가 실행되는 동안에는 그 리포지토리의 설정을 바꾸지 마세요. 반환된
 Promise가 끝난 뒤에 바꾸세요. 이 메서드들은 다른 스레드에서 설정을 읽기 때문에, 동시에 설정을 바꾸면 프로세스가 비정상 종료될 수
@@ -88,12 +98,12 @@ await repo.pull({ remote: 'origin', branch: 'main', strategy: 'Rebase' });
 ```
 
 머지 커밋과 리베이스된 커밋의 커미터에는 리포지토리의 기본 서명(`user.name`, `user.email`)을 사용해요.
-다른 서명을 쓰려면 `signature`를 넘겨요. 인증 정보 같은 fetch 옵션은 `fetch`에 넣어요.
+다른 서명을 쓰려면 `committer`를 넘겨요. 인증 정보 같은 fetch 옵션은 `fetch`에 넣어요.
 
 ```ts
 await repo.pull({
   strategy: 'Merge',
-  signature: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
+  committer: { name: 'Seokju Na', email: 'seokju.me@toss.im' },
   fetch: {
     credential: {
       type: 'Plain',
