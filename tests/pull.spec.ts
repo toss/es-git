@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -17,7 +18,7 @@ import {
 } from '../index';
 import { isTarget } from './env';
 import { commitFiles, signature as sig } from './fixtures';
-import { createGitHttpServer, hasGit } from './http-server';
+import { cleanGitEnv, createGitHttpServer, hasGit } from './http-server';
 import { makeTmpDir } from './tmp';
 
 // Pull behaviour depends on git config, so keep the user's global config (pull.rebase, user.*) out.
@@ -105,6 +106,15 @@ function contents(repo: Repository) {
     index: [...repo.index().entries()].map(entry => [entry.path.toString(), entry.id, entry.mode]),
     files: files.map(name => [name, readFileSync(path.join(workdir, name), 'utf8')]),
   };
+}
+
+/** Pulls with git in a copy of `repo`, and returns the copy. */
+async function pullWithGit(repo: Repository, option: '--ff-only' | '--rebase') {
+  const copy = await makeTmpDir('pull-git');
+  await fs.cp(repo.workdir()!, copy, { recursive: true });
+  const identity = ['-c', `user.name=${sig.name}`, '-c', `user.email=${sig.email}`];
+  execFileSync('git', [...identity, 'pull', '--quiet', option], { cwd: copy, env: cleanGitEnv(copy), stdio: 'pipe' });
+  return openRepository(copy);
 }
 
 describe('pull', () => {
@@ -744,6 +754,21 @@ describe('pull', () => {
     expect(await fs.readFile(linked, 'utf8')).toBe('personal\n');
   });
 
+  it('replaces a directory that has directories with a file', async () => {
+    const { author, local, publish } = await setup();
+    const entry = path.join(author.workdir()!, 'entry');
+    await fs.mkdir(path.join(entry, 'nested'), { recursive: true });
+    await publish({ 'entry/nested/tracked.txt': 'tracked\n' }, 'tracked');
+    await local.pull({ strategy: 'FfOnly' });
+    author.index().removePath('entry/nested/tracked.txt');
+    await fs.rm(entry, { recursive: true });
+    await publish({ entry: 'remote\n' }, 'remote');
+
+    await local.pull({ strategy: 'FfOnly' });
+
+    expect(await readFile(local, 'entry')).toBe('remote\n');
+  });
+
   it('removes a tracked file from a directory and keeps an empty directory next to it', async () => {
     const { author, local, localPath, publish } = await setup();
     await fs.mkdir(path.join(author.workdir()!, 'entry'));
@@ -835,6 +860,21 @@ describe('pull', () => {
         expect(local.index().hasConflicts()).toBe(true);
       }
     }
+  });
+
+  it('deletes a read-only file that upstream deleted, as git does', { skip: !hasGit }, async () => {
+    const { author, local: cloned, localPath, publish } = await setup();
+    cloned.config().setBool('core.ignorecase', false);
+    const local = await openRepository(localPath);
+    author.index().removePath('base.txt');
+    await publish({ 'a.txt': 'a\n' }, 'remote');
+    await fs.chmod(path.join(localPath, 'base.txt'), 0o444);
+    const expected = contents(await pullWithGit(local, '--ff-only'));
+
+    await local.pull({ strategy: 'FfOnly' });
+
+    expect(contents(local)).toEqual(expected);
+    expect(await readFile(local, 'base.txt')).toBeNull();
   });
 
   // File modes do not stop root, and Windows has no such modes.
@@ -1406,6 +1446,31 @@ describe('pull', () => {
     }
   });
 
+  it('replays a commit that upstream dropped if the tracking branch never pointed to it, as git does', {
+    skip: !hasGit,
+  }, async () => {
+    const { author, base, local, publish } = await setup();
+    const dropped = await commitFiles(author, { 'dropped.txt': 'dropped\n' }, 'dropped');
+    await publish({ 'tip.txt': 'tip\n' }, 'tip');
+    await local.getRemote('origin').fetch([]);
+    local.setHeadDetached(local.getCommit(dropped));
+    local.createBranch('main', local.getCommit(dropped), { force: true });
+    local.setHead('refs/heads/main');
+    local.checkoutHead({ force: true });
+    await commitFiles(local, { 'l.txt': 'l\n' }, 'local');
+    author.index().removePath('dropped.txt');
+    const rewritten = await commitFiles(author, { 'r.txt': 'r\n' }, 'rewritten', { parents: [base] });
+    await forcePushCommit(author, rewritten);
+
+    const expected = contents(await pullWithGit(local, '--rebase'));
+
+    const { head } = await local.pull({ strategy: 'Rebase', committer: sig });
+
+    expect(local.revparseSingle(`${head}~2`)).toBe(rewritten);
+    expect(contents(local)).toEqual({ ...expected, head: expect.anything() });
+    expect(await readFile(local, 'dropped.txt')).toBe('dropped\n');
+  });
+
   it('does not replay local commits the upstream already has', async () => {
     const { author, local, remotePath } = await setup();
     // Publish a local commit without moving `refs/remotes/origin/main`, so the fork point stays behind it.
@@ -1425,11 +1490,14 @@ describe('pull', () => {
     expect(await readFile(local, 'a.txt')).toBe('changed\n');
   });
 
-  it('leaves out local commits whose change the upstream has in another commit', async () => {
+  it.each<{ name: string; files: Record<string, string> }>([
+    { name: 'a file', files: {} },
+    { name: 'a file that has a lock file next to it', files: { 'a.txt.lock': 'lock\n' } },
+  ])('leaves out local commits whose change of $name the upstream has in another commit', async ({ files }) => {
     const { local, publish } = await setup();
-    await commitFiles(local, { 'a.txt': 'a\n' }, 'local a');
+    await commitFiles(local, { 'a.txt': 'a\n', ...files }, 'local a');
     await commitFiles(local, { 'l.txt': 'l\n' }, 'local l');
-    const fetched = await publish({ 'a.txt': 'a\n' }, 'upstream a');
+    const fetched = await publish({ 'a.txt': 'a\n', ...files }, 'upstream a');
 
     const result = await local.pull({ strategy: 'Rebase', committer: sig });
 

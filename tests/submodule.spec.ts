@@ -16,6 +16,7 @@ import {
   submoduleStatusContains,
 } from '../index';
 import { commitFiles, useFixture } from './fixtures';
+import { hasGit, serveGitRepositories } from './http-server';
 import { makeTmpDir } from './tmp';
 
 describe('submodule', () => {
@@ -391,6 +392,18 @@ describe('submodule', () => {
       expect((await fs.readFile(file, 'utf8')).trimEnd()).toBe('first');
     });
 
+    it('leaves out tags of other commits with a depth', { skip: !hasGit }, async () => {
+      const { childPath, tip } = await createSource();
+      const parent = await createParent(`${await serveGitRepositories(childPath)}/.git`, tip);
+      const submodule = parent.getSubmodule('child');
+
+      await submodule.update({ init: true, fetch: { depth: 1 } });
+
+      const repo = await submodule.open();
+      expect(repo.isShallow()).toBe(true);
+      expect(repo.tagNames()).toEqual([]);
+    });
+
     it('needs init before update, or the init option', async () => {
       const { childPath, tip } = await createSource();
       const submodule = (await createParent(pathToFileURL(childPath).toString(), tip)).getSubmodule('child');
@@ -418,6 +431,18 @@ describe('submodule', () => {
       await submodule.update();
 
       expect(submodule.workdirId()).toBe(tip);
+    });
+
+    it('keeps a link to a repository that it cannot open', async () => {
+      const { childPath, tip } = await createSource();
+      const parent = await createParent(pathToFileURL(childPath).toString(), tip);
+      const link = path.join(parent.workdir()!, 'child/.git');
+      await fs.mkdir(path.dirname(link), { recursive: true });
+      await fs.writeFile(link, 'gitdir: ../elsewhere\n');
+
+      await expect(parent.getSubmodule('child').update({ init: true })).rejects.toThrowError();
+
+      expect(await fs.readFile(link, 'utf8')).toBe('gitdir: ../elsewhere\n');
     });
 
     it('keeps an ignored file with force if overwriteIgnored is false', async () => {
@@ -562,6 +587,42 @@ describe('submodule', () => {
 
         expect(submodule.workdirId()).toBe(tip);
         expect(repo.statuses().isEmpty()).toBe(true);
+      });
+
+      describe('clone with an existing branch of the name that the remote has as its default', () => {
+        async function createWithBranch(pickTarget: (repo: Repository, tip: string) => string) {
+          const { childPath, branch, tip } = await createSource();
+          const parent = await openRepository(await useFixture('commits'));
+          const submodule = parent.submodule(pathToFileURL(childPath).toString(), 'child', true);
+          const repo = await submodule.open();
+          await repo.createRemote('other', childPath).fetch([]);
+          repo.setHead('refs/heads/unborn');
+          const target = pickTarget(repo, tip);
+          repo.createBranch(branch, repo.getCommit(target));
+          return { submodule, repo, name: `refs/heads/${branch}`, target, tip };
+        }
+
+        it('keeps the commits that only the branch has', async () => {
+          const { submodule, repo, name, target } = await createWithBranch((x, tip) =>
+            x.commit(x.getCommit(tip).tree(), 'local', { author, committer: author, parents: [tip] })
+          );
+
+          await expect(submodule.clone()).rejects.toThrowError(/already exists and has commits/);
+
+          expect(repo.getReference(name).target()).toBe(target);
+        });
+
+        it.each([
+          ['is the same', (_: Repository, tip: string) => tip],
+          ['is behind', (repo: Repository, tip: string) => repo.revparseSingle(`${tip}~1`)],
+        ])('uses a branch that %s', async (_, pickTarget) => {
+          const { submodule, name, tip } = await createWithBranch(pickTarget);
+
+          const cloned = await submodule.clone();
+
+          expect(cloned.head().name()).toBe(name);
+          expect(cloned.head().target()).toBe(tip);
+        });
       });
 
       it('fetches a missing commit from the URL of its own origin', async () => {
