@@ -991,31 +991,6 @@ blameFile(path: string, options?: BlameOptions): Blame;
         <p class="param-description">고려할 가장 오래된 커밋의 oid. blame 알고리즘은 이 커밋에 도달하면 중단해요.</p>
       </li>
       <li class="param-li">
-        <span class="param-name">path</span><span class="param-type">string</span>
-        <br>
-        <p class="param-description">작업 중인 파일의 경로. 경로는 리포지토리 루트에 상대적이어야 해요.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">trackCopiesAnyCommitCopies</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">어떤 커밋에든 존재하는 다른 파일에서 복사된 줄을 추적해요.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">trackCopiesSameCommitCopies</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">같은 커밋에 존재하는 다른 파일에서 복사된 줄을 추적해요.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">trackCopiesSameCommitMoves</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">같은 커밋에서 파일 간에 이동한 줄을 추적해요.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">trackLinesMovement</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">파일 내에서 이동한 줄을 추적해요. 이것은 git-blame -M 옵션이에요.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">useMailmap</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">mailmap 파일을 사용하여 작성자와 커미터의 이름과 이메일 주소를 정식 실명과 이메일 주소로 매핑해요.</p>
@@ -1831,11 +1806,6 @@ cherrypick(
             <p class="param-description">단순화된 diff 파일을 위해 영숫자가 아닌 구간을 축약할지 여부</p>
           </li>
           <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않을지 여부. 지금은 효과가 없어요.</p>
-          </li>
-          <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">표준 충돌 병합 파일을 생성할지 여부</p>
@@ -2003,11 +1973,6 @@ cherrypickCommit(
             <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">간소화된 diff 파일을 위해 영숫자가 아닌 영역 압축 여부.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않을지 여부. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -6422,11 +6387,6 @@ merge(
         <p class="param-description">단순화된 diff 파일을 위해 비영숫자 영역 압축</p>
       </li>
       <li class="param-li">
-        <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않음. 지금은 효과가 없어요.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">표준 충돌 병합 파일 생성</p>
@@ -6679,11 +6639,6 @@ mergeCommits(
         <p class="param-description">단순화된 diff 파일을 위해 영숫자가 아닌 영역 압축</p>
       </li>
       <li class="param-li">
-        <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">생성된 인덱스에 REUC 확장을 작성하지 않음. 지금은 효과가 없어요.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">표준 충돌 병합 파일 생성</p>
@@ -6808,11 +6763,6 @@ mergeTrees(
         <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">단순화된 diff 파일을 위해 영숫자가 아닌 영역 압축</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않음. 지금은 효과가 없어요.</p>
       </li>
       <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7241,11 +7191,6 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
             <p class="param-description">단순화된 차이 파일을 위해 비알파벳 문자 영역을 압축합니다.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장자를 기록하지 않습니다. 지금은 효과가 없어요.</p>
-          </li>
-          <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">표준 충돌된 병합 파일을 만듭니다.</p>
@@ -7579,11 +7524,6 @@ pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined 
             <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">단순화된 diff 파일을 위해 영숫자가 아닌 구간을 축약할지 여부</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않을지 여부. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7935,11 +7875,6 @@ rebase(
             <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">간소화된 차이 파일을 위해 비 알파벳-숫자 영역을 축소해요.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 기록하지 않아요. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -8365,11 +8300,6 @@ revert(
             <p class="param-description">단순화된 diff 파일을 위해 영숫자가 아닌 영역 압축.</p>
           </li>
           <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 작성하지 않아요. 지금은 효과가 없어요.</p>
-          </li>
-          <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">표준 충돌 병합 파일 생성.</p>
@@ -8529,11 +8459,6 @@ revertCommit(
             <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">간소화된 diff 파일을 위해 영숫자가 아닌 영역 압축 여부.</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">생성된 인덱스에 REUC 확장을 쓰지 않을지 여부. 지금은 효과가 없어요.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>

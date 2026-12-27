@@ -52,10 +52,6 @@ pub struct MergeOptions {
   /// If a conflict occurs, exit immediately instead of attempting to continue
   /// resolving conflicts
   pub fail_on_conflict: Option<bool>,
-  /// Do not write the REUC extension on the generated index.
-  ///
-  /// This has no effect at the moment.
-  pub skip_reuc: Option<bool>,
   /// If the commits being merged have multiple merge bases, do not build a
   /// recursive merge base (by merging the multiple merge bases), instead
   /// simply use the first base.

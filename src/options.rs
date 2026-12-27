@@ -112,7 +112,6 @@ const MERGE: Level = Level {
   names: &[
     "findRenames",
     "failOnConflict",
-    "skipReuc",
     "noRecursive",
     "renameThreshold",
     "targetLimit",
