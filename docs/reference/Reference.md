@@ -62,7 +62,7 @@ the name according to the following rules:
    `refs/`, but consisting of a single word without `/` separators)
    become valid. For example, "main" would be accepted.
 3. If `ReferenceFormat.RefspecPattern` is given, the name may
-   contain a single `*` in place of a full pathname component (e.g.
+   contain a single `*`, for a pathname component or a part of one (e.g.
    `foo/*/bar`, `foo/bar*`).
 4. Names prefixed with "refs/" can be almost anything. You must avoid
    the characters '~', '^', ':', '\\', '?', '[', and '*', and the

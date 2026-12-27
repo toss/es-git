@@ -46,22 +46,10 @@ pub struct BlameOptions {
   /// The oid of the oldest commit to consider. The blame algorithm will
   /// stop when this commit is reached.
   pub oldest_commit: Option<String>,
-  /// The path to the file being worked on. Path has to be relative to the
-  /// repo root.
-  pub path: Option<String>,
-  /// Track lines that have moved within a file. This is the git-blame -M
-  /// option.
-  pub track_lines_movement: Option<bool>,
   /// Restrict search to commits reachable following only first parents.
   pub first_parent: Option<bool>,
   /// Ignore whitespace differences.
   pub ignore_whitespace: Option<bool>,
-  /// Track lines that have been copied from another file that exists in any commit.
-  pub track_copies_any_commit_copies: Option<bool>,
-  /// Track lines that have been copied from another file that exists in the same commit.
-  pub track_copies_same_commit_copies: Option<bool>,
-  /// Track lines that have moved across files in the same commit.
-  pub track_copies_same_commit_moves: Option<bool>,
   /// Use mailmap file to map author and committer names and email addresses to canonical real names and email addresses.
   pub use_mailmap: Option<bool>,
 }
@@ -101,28 +89,12 @@ impl TryFrom<&BlameOptions> for git2::BlameOptions {
       git_opts.oldest_commit(git2::Oid::from_str(oldest_commit)?);
     }
 
-    if let Some(track_lines_movement) = options.track_lines_movement {
-      git_opts.track_copies_same_file(track_lines_movement);
-    }
-
     if let Some(first_parent) = options.first_parent {
       git_opts.first_parent(first_parent);
     }
 
     if let Some(ignore_whitespace) = options.ignore_whitespace {
       git_opts.ignore_whitespace(ignore_whitespace);
-    }
-
-    if let Some(track_copies_any_commit_copies) = options.track_copies_any_commit_copies {
-      git_opts.track_copies_any_commit_copies(track_copies_any_commit_copies);
-    }
-
-    if let Some(track_copies_same_commit_copies) = options.track_copies_same_commit_copies {
-      git_opts.track_copies_same_commit_copies(track_copies_same_commit_copies);
-    }
-
-    if let Some(track_copies_same_commit_moves) = options.track_copies_same_commit_moves {
-      git_opts.track_copies_same_commit_moves(track_copies_same_commit_moves);
     }
 
     if let Some(use_mailmap) = options.use_mailmap {

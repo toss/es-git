@@ -110,7 +110,6 @@ const checkoutOptions: Record<keyof CheckoutOptions, true> = {
 const mergeOptions: Record<keyof MergeOptions, true> = {
   findRenames: true,
   failOnConflict: true,
-  skipReuc: true,
   noRecursive: true,
   renameThreshold: true,
   targetLimit: true,

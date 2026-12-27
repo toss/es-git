@@ -51,14 +51,14 @@ describe('merge', () => {
     expect(analyze(head)).toMatchObject({ fastForward: false, upToDate: true });
   });
 
-  it('skipReuc does not change failOnConflict', async () => {
+  it('mergeCommits throws on a conflict only with failOnConflict', async () => {
     const repo = await openRepository(await useFixture('commits'));
     const base = repo.head().target()!;
     const ours = repo.getCommit(await commitFiles(repo, { first: 'ours' }, 'ours', { parents: [base] }));
     const theirs = repo.getCommit(await commitFiles(repo, { first: 'theirs' }, 'theirs', { parents: [base] }));
 
-    expect(repo.mergeCommits(ours, theirs, { skipReuc: true }).hasConflicts()).toBe(true);
-    expect(() => repo.mergeCommits(ours, theirs, { failOnConflict: true, skipReuc: false })).toThrowError(
+    expect(repo.mergeCommits(ours, theirs).hasConflicts()).toBe(true);
+    expect(() => repo.mergeCommits(ours, theirs, { failOnConflict: true })).toThrowError(
       expect.objectContaining({ code: 'MergeConflict' })
     );
   });

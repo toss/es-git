@@ -933,31 +933,6 @@ blameFile(path: string, options?: BlameOptions): Blame;
         <p class="param-description">The oid of the oldest commit to consider. The blame algorithm will stop when this commit is reached.</p>
       </li>
       <li class="param-li">
-        <span class="param-name">path</span><span class="param-type">string</span>
-        <br>
-        <p class="param-description">The path to the file being worked on. Path has to be relative to the repo root.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">trackCopiesAnyCommitCopies</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">Track lines that have been copied from another file that exists in any commit.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">trackCopiesSameCommitCopies</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">Track lines that have been copied from another file that exists in the same commit.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">trackCopiesSameCommitMoves</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">Track lines that have moved across files in the same commit.</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">trackLinesMovement</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">Track lines that have moved within a file. This is the git-blame -M option.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">useMailmap</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">Use mailmap file to map author and committer names and email addresses to canonical real names and email addresses.</p>
@@ -1777,11 +1752,6 @@ cherrypick(
             <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
           </li>
           <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
-          </li>
-          <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">Create standard conflicted merge files</p>
@@ -1949,11 +1919,6 @@ cherrypickCommit(
             <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -5895,11 +5860,6 @@ merge(
         <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
       </li>
       <li class="param-li">
-        <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">Create standard conflicted merge files</p>
@@ -6157,11 +6117,6 @@ mergeCommits(
         <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
       </li>
       <li class="param-li">
-        <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
-      </li>
-      <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">Create standard conflicted merge files</p>
@@ -6291,11 +6246,6 @@ mergeTrees(
         <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
         <br>
         <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
-      </li>
-      <li class="param-li">
-        <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-        <br>
-        <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
       </li>
       <li class="param-li">
         <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -6725,11 +6675,6 @@ openRebase(options?: RebaseOptions | undefined | null): Rebase;
             <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
           </li>
           <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
-          </li>
-          <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">Create standard conflicted merge files</p>
@@ -7051,11 +6996,6 @@ pull(options?: PullOptions | undefined | null, signal?: AbortSignal | undefined 
             <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7407,11 +7347,6 @@ rebase(
             <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
@@ -7838,11 +7773,6 @@ revert(
             <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
           </li>
           <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
-          </li>
-          <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">Create standard conflicted merge files</p>
@@ -8003,11 +7933,6 @@ revertCommit(
             <span class="param-name">simplifyAlnum</span><span class="param-type">boolean</span>
             <br>
             <p class="param-description">Condense non-alphanumeric regions for simplified diff file</p>
-          </li>
-          <li class="param-li">
-            <span class="param-name">skipReuc</span><span class="param-type">boolean</span>
-            <br>
-            <p class="param-description">Do not write the REUC extension on the generated index.  This has no effect at the moment.</p>
           </li>
           <li class="param-li">
             <span class="param-name">standardStyle</span><span class="param-type">boolean</span>

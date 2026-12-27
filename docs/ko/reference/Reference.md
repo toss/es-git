@@ -63,7 +63,7 @@ console.assert(!isValidReferenceName("foo//bar"));
    - 단, `refs/` 접두사가 없고, `/`가 포함되지 않아야 해요.
 
 3. `ReferenceFormat.RefspecPattern`이 주어진 경우
-   - 전체 경로 요소를 대신하는 `*`가 한 번 포함될 수 있어요.
+   - 경로 요소 전체나 일부를 대신하는 `*`가 한 번 포함될 수 있어요.
    - 예: `"foo/*/bar"`, `"foo/bar*"`
 
 4. `"refs/"`로 시작하는 이름은 대부분 허용돼요.

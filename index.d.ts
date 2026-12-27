@@ -7599,26 +7599,10 @@ export interface BlameOptions {
    * stop when this commit is reached.
    */
   oldestCommit?: string
-  /**
-   * The path to the file being worked on. Path has to be relative to the
-   * repo root.
-   */
-  path?: string
-  /**
-   * Track lines that have moved within a file. This is the git-blame -M
-   * option.
-   */
-  trackLinesMovement?: boolean
   /** Restrict search to commits reachable following only first parents. */
   firstParent?: boolean
   /** Ignore whitespace differences. */
   ignoreWhitespace?: boolean
-  /** Track lines that have been copied from another file that exists in any commit. */
-  trackCopiesAnyCommitCopies?: boolean
-  /** Track lines that have been copied from another file that exists in the same commit. */
-  trackCopiesSameCommitCopies?: boolean
-  /** Track lines that have moved across files in the same commit. */
-  trackCopiesSameCommitMoves?: boolean
   /** Use mailmap file to map author and committer names and email addresses to canonical real names and email addresses. */
   useMailmap?: boolean
 }
@@ -9482,12 +9466,6 @@ export interface MergeOptions {
    */
   failOnConflict?: boolean
   /**
-   * Do not write the REUC extension on the generated index.
-   *
-   * This has no effect at the moment.
-   */
-  skipReuc?: boolean
-  /**
    * If the commits being merged have multiple merge bases, do not build a
    * recursive merge base (by merging the multiple merge bases), instead
    * simply use the first base.
@@ -9563,7 +9541,7 @@ export interface MergePreference {
  *    `refs/`, but consisting of a single word without `/` separators)
  *    become valid. For example, "main" would be accepted.
  * 3. If `ReferenceFormat.RefspecPattern` is given, the name may
- *    contain a single `*` in place of a full pathname component (e.g.
+ *    contain a single `*`, for a pathname component or a part of one (e.g.
  *    `foo/*\/bar`, `foo/bar*`).
  * 4. Names prefixed with "refs/" can be almost anything. You must avoid
  *    the characters '~', '^', ':', '\\', '?', '[', and '*', and the
