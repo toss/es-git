@@ -4,9 +4,9 @@
 
 Released on December 27, 2026.
 
-This is the first stable release. From now on, a change that breaks the documented behavior needs a new major version. [Compatibility](https://es-git.slash.page/usage/compatibility.html) says what you can rely on, and lists the exceptions, such as experimental features.
+This is the first stable release. From now on, a change that breaks the documented behavior needs a new major version. [Compatibility](https://es-git.dev/usage/compatibility.html) says what you can rely on, and lists the exceptions, such as experimental features.
 
-1.0 changes how errors, signatures, options and some return values work, so please read this section before you upgrade. The [migration guide](https://es-git.slash.page/migration/1.0.html) has the details, with examples.
+1.0 changes how errors, signatures, options and some return values work, so please read this section before you upgrade. The [migration guide](https://es-git.dev/migration/1.0.html) has the details, with examples.
 
 ### Breaking changes
 
