@@ -1,5 +1,54 @@
 # Changelog
 
+## Version v1.0.0
+
+Released on December 27, 2026.
+
+- doc: add missing changes to the migration guide (#311)
+- test: cover merges, checkouts and rebases (#310)
+- fix: report when merge.ff suggests no preference (#309)
+- test: cover branches, revwalks, notes, blame and describe (#308)
+- feat: remove options that did not do what they said (#307)
+- test: cover submodule clone and pull edge cases (#306)
+- fix: select the files that git selects for a pathspec (#305)
+- fix: make options do what they say, such as dryRun of checkouts (#304)
+- fix: report the type of nistp521 host keys, cover remotes (#303)
+- test: cover tree, stash and worktree behavior (#302)
+- fix: write the update rule and URL of a submodule like git (#301)
+- test: cover commit, tag and reference behavior (#300)
+- fix: follow relative includes in openConfig() on Windows, cover config, status and diff (#298)
+- fix: correct reference sentences that contradict the code (#299)
+- fix: match every stage with the index stage Any (#297)
+- test: cover index, repository and sparse checkout behavior (#296)
+- fix: honor force and disablePathspecMatch of Index.addAll() (#295)
+- fix: skip submodules with update = none in a recursive clone (#294)
+- test: cover remote, credential, submodule and tracing behavior (#293)
+- test: add mutation tests (#291)
+- feat: remove Blame.iterByLine() (#292)
+- fix: throw for invalid blame commits and unreadable trees (#290)
+- chore: remove unneeded code and comments from src (#289)
+- test: repair hollow tests and merge duplicates (#288)
+- docs: put the reference of each class on one page (#287)
+- docs: explain what stays compatible from 1.0 on (#286)
+- feat: add experimental sparse checkout (#281)
+- feat!: wait for the promises of remote callbacks (#285)
+- feat!: return null from find methods only when nothing is found (#283)
+- feat!: take options before the signal and reject misplaced arguments (#282)
+- feat!: return the changed references from fetch and rename the last 1.0 names (#284)
+- docs: add a guide for migrating to 1.0 (#280)
+- fix: list diffs that contain an unknown file mode (#279)
+- feat: stop running calls when their signal is aborted (#278)
+- feat: add close and using support to Repository (#277)
+- fix: throw when describe is called on a tree or a blob (#276)
+- chore: let every object share ownership of its repository (#275)
+- fix: keep overlapping calls on a submodule from ending the process (#274)
+- feat!: remove the names deprecated in 0.8.0 (#273)
+- feat!: return numbers, strings and null where they fit (#272)
+- feat: add references and conflicts to the errors of push and pull (#271)
+- feat!: report references rejected by push and accept options in defaultBranch (#270)
+- feat!: throw a typed GitError with a code and an error class (#269)
+- feat!: carry the timezone offset on signatures (#246)
+
 ## Version v0.8.0
 
 Released on December 25, 2026.
