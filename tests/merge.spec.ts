@@ -51,6 +51,20 @@ describe('merge', () => {
     expect(analyze(head)).toMatchObject({ fastForward: false, upToDate: true });
   });
 
+  it.each([
+    [undefined, { none: true, noFastForward: false, fastForwardOnly: false }],
+    ['true', { none: true, noFastForward: false, fastForwardOnly: false }],
+    ['false', { none: false, noFastForward: true, fastForwardOnly: false }],
+    ['only', { none: false, noFastForward: false, fastForwardOnly: true }],
+  ])('analyzes the preference with merge.ff %s', async (ff, preference) => {
+    const repo = await openRepository(await useFixture('commits'));
+    if (ff != null) {
+      repo.config().setString('merge.ff', ff);
+    }
+    const head = repo.getAnnotatedCommit(repo.getCommit(repo.head().target()!));
+    expect(repo.analyzeMerge([head]).preference).toEqual(preference);
+  });
+
   it('mergeCommits throws on a conflict only with failOnConflict', async () => {
     const repo = await openRepository(await useFixture('commits'));
     const base = repo.head().target()!;

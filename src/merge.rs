@@ -164,7 +164,8 @@ pub struct MergeAnalysis {
 
 impl From<git2::MergeAnalysis> for MergeAnalysis {
   fn from(value: git2::MergeAnalysis) -> Self {
-    let none = value.is_none();
+    // git2's `is_none()` tests for a flag that is 0, so it is always false.
+    let none = value.is_empty();
     let normal = value.is_normal();
     let up_to_date = value.is_up_to_date();
     let fast_forward = value.is_fast_forward();
@@ -194,7 +195,8 @@ pub struct MergePreference {
 
 impl From<git2::MergePreference> for MergePreference {
   fn from(value: git2::MergePreference) -> Self {
-    let none = value.is_none();
+    // git2's `is_none()` tests for a flag that is 0, so it is always false.
+    let none = value.is_empty();
     let no_fast_forward = value.is_no_fast_forward();
     let fast_forward_only = value.is_fastforward_only();
     Self {
