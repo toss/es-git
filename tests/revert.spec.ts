@@ -1,3 +1,4 @@
+import './no-git-config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -94,11 +95,12 @@ describe('revert', () => {
   });
 
   it('throws on a conflict with failOnConflict', async () => {
-    const { repo, middle } = await createConflict();
+    const { repo, middle, last } = await createConflict();
 
-    expect(() => repo.revert(middle, { mergeOptions: { failOnConflict: true } })).toThrow(
-      expect.objectContaining({ code: 'MergeConflict', errorClass: 'Merge' })
-    );
+    const options = { mergeOptions: { failOnConflict: true } };
+    const mergeConflict = expect.objectContaining({ code: 'MergeConflict', errorClass: 'Merge' });
+    expect(() => repo.revert(middle, options)).toThrow(mergeConflict);
+    expect(() => repo.revertCommit(middle, last, options)).toThrow(mergeConflict);
   });
 
   it('leaves conflicts in the index without failOnConflict', async () => {
