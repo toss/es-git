@@ -11,6 +11,12 @@ import { makeTmpDir } from './tmp';
 
 const RULES = ['Checkout', 'Rebase', 'Merge', 'None'] as const;
 
+/** `git submodule` before 2.51 uses `origin` even if another remote is the only one. */
+function gitUsesOnlyRemote() {
+  const [, major, minor] = /(\d+)\.(\d+)/.exec(execFileSync('git', ['--version'], { encoding: 'utf8' }))!;
+  return Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 51);
+}
+
 /** Creates a repository with the submodule `sub`, which has a commit, and returns the URLs of both. */
 async function createParent(rule: SubmoduleUpdate) {
   const url = pathToFileURL(await useFixture('commits')).href;
@@ -120,7 +126,13 @@ describe('initializing a submodule', () => {
     await fs.writeFile(file, content.replace(/url = .*/, `url = ${url}`));
   }
 
-  it.each<{ name: string; url?: string; expected: string; configure: (config: Config, branch: string) => void }>([
+  it.each<{
+    name: string;
+    url?: string;
+    expected: string;
+    configure: (config: Config, branch: string) => void;
+    differsInGit?: boolean;
+  }>([
     ...[
       { origin: 'https://example.com/a/repo.git', url: '../lib.git', expected: 'https://example.com/a/lib.git' },
       { origin: 'https://example.com/a/repo.git', url: './lib/', expected: 'https://example.com/a/repo.git/lib' },
@@ -166,8 +178,14 @@ describe('initializing a submodule', () => {
         config.remove(`branch.${branch}.remote`);
         config.setString('remote.fork.url', 'https://example.com/fork/repo.git');
       },
+      differsInGit: hasGit && !gitUsesOnlyRemote(),
     },
-  ])('init() resolves a relative URL like git: $name', async ({ url = '../lib.git', expected, configure }) => {
+  ])('init() resolves a relative URL like git: $name', async ({
+    url = '../lib.git',
+    expected,
+    configure,
+    differsInGit = false,
+  }) => {
     const { written, byGit } = await initBoth(async repo => {
       await setUrl(repo, url);
       configure(repo.config(), repo.head().shorthand());
@@ -175,7 +193,9 @@ describe('initializing a submodule', () => {
     });
 
     expect(written).toEqual(expectedEntries(expected, 'Rebase'));
-    expect(byGit).toEqual(written);
+    if (!differsInGit) {
+      expect(byGit).toEqual(written);
+    }
   });
 
   it('init() resolves a relative URL against a linked worktree if there is no remote', async () => {
