@@ -1,6 +1,9 @@
+import './no-git-config';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type Blame, type BlameOptions, openRepository } from '../index';
-import { useFixture } from './fixtures';
+import { type Blame, type BlameOptions, openRepository, type Repository } from '../index';
+import { commitFiles, signature, useFixture } from './fixtures';
 
 const FIRST = '31592cf12bf62547f7650d494a21ef13ec948726';
 const SECOND = 'a4187e439680498bd49c7d1623b345853b315d24';
@@ -130,5 +133,68 @@ describe('blame', () => {
     const blame = (await openFixture()).blameFile('blame', options);
     expect(summarize(blame.iter())).toEqual(hunks);
     expect(() => blame.getHunkByLine(4)).toThrow('No blame hunk found for line 4');
+  });
+
+  it.each<{ options: BlameOptions; hunks: ReturnType<typeof summarize> }>([
+    {
+      options: { newestCommit: SECOND },
+      hunks: [
+        [FIRST, 1, 1],
+        [SECOND, 2, 1],
+        [FIRST, 3, 3],
+      ],
+    },
+    {
+      options: { oldestCommit: SECOND, maxLine: 6 },
+      hunks: [
+        [SECOND, 1, 5],
+        [THIRD, 6, 1],
+      ],
+    },
+  ])('blames only the history in $options', async ({ options, hunks }) => {
+    const blame = (await openFixture()).blameFile('blame', options);
+    expect(summarize(blame.iter())).toEqual(hunks);
+  });
+
+  async function openEmpty() {
+    const p = await useFixture('empty');
+    const repo = await openRepository(p);
+    repo.config().setBool('core.autocrlf', false);
+    return { p, repo };
+  }
+
+  const blamedCommits = (repo: Repository, options?: BlameOptions) =>
+    summarize(repo.blameFile('file', options).iter()).map(([commit]) => commit);
+
+  it('gives a line whose whitespace changed to the older commit with ignoreWhitespace', async () => {
+    const { repo } = await openEmpty();
+    const older = await commitFiles(repo, { file: 'a b\n' });
+    const newer = await commitFiles(repo, { file: 'a    b\n' });
+    expect(blamedCommits(repo)).toEqual([newer]);
+    expect(blamedCommits(repo, { ignoreWhitespace: true })).toEqual([older]);
+  });
+
+  it('gives a merged line to the merge commit with firstParent', async () => {
+    const { repo } = await openEmpty();
+    const base = await commitFiles(repo, { file: 'base\n' });
+    const side = await commitFiles(repo, { file: 'side\nbase\n' }, 'side', { parents: [base] });
+    const merge = await commitFiles(repo, { file: 'side\nbase\n' }, 'merge', {
+      updateRef: 'HEAD',
+      parents: [base, side],
+    });
+    expect(blamedCommits(repo)).toEqual([side, base]);
+    expect(blamedCommits(repo, { firstParent: true })).toEqual([merge, base]);
+  });
+
+  it('maps the signatures with useMailmap', async () => {
+    const { p, repo } = await openEmpty();
+    await commitFiles(repo, { file: 'line\n' });
+    await writeFile(path.join(p, '.mailmap'), `Mapped <mapped@example.com> ${signature.name} <${signature.email}>\n`);
+    const signaturesOf = (options?: BlameOptions) => {
+      const { finalSignature, origSignature } = repo.blameFile('file', options).getHunkByIndex(0);
+      return [finalSignature, origSignature].map(x => `${x!.name} <${x!.email}>`);
+    };
+    expect(signaturesOf()).toEqual(Array(2).fill('Test User <test@example.com>'));
+    expect(signaturesOf({ useMailmap: true })).toEqual(Array(2).fill('Mapped <mapped@example.com>'));
   });
 });
