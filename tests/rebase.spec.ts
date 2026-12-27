@@ -1,3 +1,4 @@
+import './no-git-config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -19,6 +20,7 @@ async function createBranches(options: {
 }) {
   const p = await useFixture('empty');
   const repo = await openRepository(p);
+  repo.config().setBool('core.autocrlf', false);
   const base = await commitFiles(repo, options.base ?? {}, 'base');
   const main = await commitFiles(repo, options.main, 'main');
   switchBranch(repo, 'feature', base);
@@ -164,5 +166,79 @@ describe('rebase', () => {
     expect(() => repo.openRebase({ ...options, inMemory: true })).toThrowError(invalid);
     expect(repo.state()).toBe('Clean');
     expect(repo.rebase(head, head, undefined, { ...options, inMemory: true }).len()).toBe(0);
+  });
+
+  it('rebases in memory without touching the branch or the working directory', async () => {
+    const { p, repo, main, feature } = await createBranches({ main: { A: 'A' }, feature: [{ B: 'B' }, { C: 'C' }] });
+    await fs.writeFile(path.join(p, 'B'), 'not committed');
+    const author: Signature = { name: 'Author', email: 'author@example.com', timestamp: 1678886400, offset: 0 };
+
+    const rebase = startRebase(repo, { inMemory: true });
+    const paths: string[][] = [];
+    const rebased: string[] = [];
+    for (const _ of rebase) {
+      paths.push([...rebase.inMemoryIndex().entries()].map(entry => entry.path));
+      rebased.push(rebase.commit({ committer: signature, author, message: `rebased ${rebased.length}` }));
+    }
+    rebase.finish(signature);
+
+    expect(paths).toEqual([
+      ['A', 'B'],
+      ['A', 'B', 'C'],
+    ]);
+    const last = repo.getCommit(rebased[1]!);
+    expect([last.message(), last.author()]).toEqual(['rebased 1', author]);
+    expect(repo.revparseSingle(`${last.id()}~2`)).toBe(main);
+    expect(branchTip(repo, 'feature')).toBe(feature[1]);
+    expect(repo.state()).toBe('Clean');
+    expect((await fs.readdir(p)).sort()).toEqual(['.git', 'B', 'C']);
+    expect(await fs.readFile(path.join(p, 'B'), 'utf8')).toBe('not committed');
+  });
+
+  it('moves only the commits after upstream when onto is given', async () => {
+    const { p, repo, main, feature } = await createBranches({ main: { A: 'A' }, feature: [{ B: 'B' }, { C: 'C' }] });
+    const annotated = (branch: string) =>
+      repo.getAnnotatedCommitFromReference(repo.getReference(`refs/heads/${branch}`));
+
+    const upstream = repo.getAnnotatedCommit(repo.getCommit(feature[0]!));
+    const rebase = repo.rebase(annotated('feature'), upstream, annotated('main'));
+    expect([rebase.len(), rebase.originHeadName(), rebase.originHeadId()]).toEqual([
+      1,
+      'refs/heads/feature',
+      feature[1],
+    ]);
+    for (const _ of rebase) {
+      rebase.commit({ committer: signature });
+    }
+    rebase.finish(signature);
+
+    expect(repo.revparseSingle('feature^')).toBe(main);
+    expect((await fs.readdir(p)).sort()).toEqual(['.git', 'A', 'C']);
+  });
+
+  it('copies the notes of rebased commits with rewriteNotesRef', async () => {
+    const { repo, feature } = await createBranches({ main: { A: 'A' }, feature: [{ B: 'B' }] });
+    repo.note(feature[0]!, 'reviewed', { author: signature, committer: signature });
+    const rebase = startRebase(repo, { rewriteNotesRef: 'refs/notes/commits' });
+    rebase.next();
+    const rebased = rebase.commit({ committer: signature });
+    rebase.finish(signature);
+    expect(repo.findNote(rebased)?.message()).toBe('reviewed');
+  });
+
+  it('merges with mergeOptions and writes conflicts with checkoutOptions', async () => {
+    const branches = {
+      base: { file: 'base\n' },
+      main: { file: 'main\n' },
+      feature: [{ file: 'feature\n' }],
+    };
+    const resolved = await createBranches(branches);
+    startRebase(resolved.repo, { mergeOptions: { fileFavor: 'Theirs' } }).next();
+    expect(await fs.readFile(path.join(resolved.p, 'file'), 'utf8')).toBe('feature\n');
+    expect(resolved.repo.index().hasConflicts()).toBe(false);
+
+    const conflicted = await createBranches(branches);
+    startRebase(conflicted.repo, { checkoutOptions: { ourLabel: 'our label' } }).next();
+    expect(await fs.readFile(path.join(conflicted.p, 'file'), 'utf8')).toContain('<<<<<<< our label\n');
   });
 });

@@ -1,3 +1,4 @@
+import './no-git-config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -77,6 +78,14 @@ describe('cherrypick', () => {
 
     expect(repo.state()).toBe('CherryPick');
     expect(repo.index().hasConflicts()).toBe(true);
+  });
+
+  it.each(['cherrypick', 'cherrypickCommit'] as const)('%s throws on a conflict with failOnConflict', async method => {
+    const { repo, picked, feature } = await createConflictingBranches();
+    const options = { mergeOptions: { failOnConflict: true } };
+    expect(() =>
+      method === 'cherrypick' ? repo.cherrypick(picked, options) : repo.cherrypickCommit(picked, feature, options)
+    ).toThrow(expect.objectContaining({ code: 'MergeConflict' }));
   });
 
   it('does not change the working directory with checkoutOptions.dryRun', async () => {
