@@ -1,5 +1,143 @@
 # Changelog
 
+## Version v1.0.0
+
+Released on December 27, 2026.
+
+This is the first stable release. From now on, a change that breaks the documented behavior needs a new major version. [Compatibility](https://es-git.dev/usage/compatibility.html) says what you can rely on, and lists the exceptions, such as experimental features.
+
+1.0 changes how errors, signatures, options and some return values work, so please read this section before you upgrade. The [migration guide](https://es-git.dev/migration/1.0.html) has the details, with examples.
+
+### Breaking changes
+
+**Changes in behavior that TypeScript may not report**
+
+- `push()` rejects when the remote rejects a reference. Before, it resolved, and only the `pushUpdateReference` callback told you. With `allowRejected: true` it resolves, and the result has the status of every reference.
+- `find*` methods return `null` only when what you look for does not exist. For other failures, such as an invalid id or a corrupt object, they throw. Before, they returned `null` for almost any failure.
+- `Tree.getPath()` also returns `null` only for a path that is not in the tree, and throws if it cannot read a subtree on the way.
+- `blameFile()` throws if `newestCommit` or `oldestCommit` is not an object ID. Before, it ignored the option.
+- `worktree.isLocked()` returns a boolean. Before, it returned an object, so `if (worktree.isLocked())` was always true. Use `lockStatus()` for the reason.
+- Errors from libgit2 no longer have `class=…; code=…` in their message. Use `code` instead of parsing `message`. Some errors of `pull()` still quote that text.
+- Tags, notes, stashes, `Rebase.commit()`, `Commit.amend()` and `Reflog.append()` write the time zone offset of the signature you pass. Before, they wrote `+0000`, so the ids of new objects can differ.
+- A signature that you read and pass on, such as `commit.author()`, keeps its time and offset. Before, most methods ignored its `timestamp` and used the current time.
+- Passing `timeOptions`, or a `timestamp` or `offset` out of range, throws an `InvalidArg` error, in JavaScript too. `pull()` checks `committer` before it fetches.
+- Remote operations wait for the promise that a callback such as `transferProgress` or `pushNegotiation` returns, and fail if it rejects. Before, the promise was ignored. The callbacks for credentials and certificates already worked like this.
+- Async functions throw for most known options at the wrong level, such as `credential` next to `fetch` instead of inside it. Before, it was ignored. Names that es-git does not know are still ignored.
+- `Index.addAll()` takes names literally with `disablePathspecMatch`. `force` adds ignored files also next to `checkPathspec` or `disablePathspecMatch`. Before, these combinations did not work.
+- `index.addAll(['#a'])` stages the file `#a`. Before, it staged every file. Pathspecs that start with `./`, end in whitespace or a backslash, have a line break, or are `!` or `.` also select what they select in git now. This holds for `addAll()`, `updateAll()`, `removeAll()`, diffs, `statuses()` and checkouts. The migration guide lists the remaining differences. A pathspec without a name, such as `''` or `'/'`, selects nothing.
+- `cloneRepository()` with `recursive` does not clone a submodule whose `update` setting is `none`, like git. Before, it ignored the setting.
+- Initializing a submodule writes an update rule such as `rebase` to `submodule.<name>.update` and keeps an existing rule by default. Before, es-git could write it to a section with a wrong name, such as `[submodule "sub.urlsubmodule.sub"]`. It does not remove such sections from existing repositories; you can delete them. A URL relative to a remote like `git@host:repo.git` keeps the host.
+- With `dryRun`, merges, cherry-picks, reverts, checkouts and submodule updates change no files that are checked out. Before, they wrote conflict markers, and removed files with `force`, `removeUntracked` or `removeIgnored`. They can still change the index and the state of the repository, and a submodule update still creates a missing repository.
+- `openRebase()`, and `rebase()` without `inMemory`, throw an `InvalidArg` error for `checkoutOptions.dryRun`. Such a rebase could fail before it finished, and could still change files.
+- `Config.entries()`, `Config.multivar()`, `Repository.branches()`, `Repository.notes()` and `Index.entries()` throw at an item they cannot return. Before, they ended early without an error.
+- `Index.getByPath()` throws for an entry it cannot convert, for example because of an invalid time. Before, it returned `null`.
+- A call that is cancelled while it waits in the queue rejects with the reason of its signal, not with an error with the code `Cancelled`.
+- Some errors that had the code `GenericFailure` have their own code, such as `InvalidUtf8` or `SignatureNotFound`.
+- In a sparse checkout, also one that the git CLI set up, `merge()`, `pull()` and some other methods throw, and checkouts throw with `force` or `recreateMissing`, or if they would change files outside it. The migration guide has the full list.
+- `addAll()`, `updateAll()` and `removeAll()` skip files with the skip-worktree bit, and `statuses()` does not report them as deleted. Before, `addAll(['*'])` staged their deletion.
+
+**Changes that TypeScript reports**
+
+- A `Signature` also has an `offset`. To write one, put `timestamp` and `offset` directly on it instead of in `timeOptions`. `createSignature()` takes one object.
+- Every async function takes options before the `AbortSignal`: `submodule.open(signal)` becomes `submodule.open(null, signal)`. The boolean arguments of the `Submodule` methods are now options. The old order throws in JavaScript too.
+- `cherrypickCommit()` and `revertCommit()` take `mainline` and `mergeOptions` in an options object.
+- `len()`, `size()` and the counts of `DiffStats` are numbers, not bigints.
+- `IndexEntry.path` is a string. The raw bytes are in `pathBytes`. Bytes that es-git takes or returns are typed as `Uint8Array`.
+- `findWorktree()` returns `null` when there is no such worktree.
+- The stages of `packProgress` are `'AddingObjects'` and `'Deltafication'`.
+- The functions in `callbacks` of remote operations, except `certificateCheck`, must return nothing or a `Promise<void>`: `data => calls.push(data)` needs braces.
+- Classes other than `GitError` have private constructors. Calling them always threw. Use `Repository` instead of `InstanceType<typeof Repository>`.
+- `Repository.worktrees()` is now `worktreeNames()`, and `PullOptions.signature` is now `committer`.
+- `Blame.iterByLine()` and its class `BlameHunksByLine` are gone. It returned the same hunks as `iter()`.
+- The options `path`, `trackLinesMovement` and `trackCopies*` of `blameFile()` are gone. They had no effect.
+- `skipReuc` of `MergeOptions` is gone. It set `failOnConflict` instead, even if you passed both.
+- The names deprecated in 0.8.0 are gone.
+
+### Features
+
+- Errors from libgit2 are thrown as `GitError`, with a `code` such as `'NotFound'` and an `errorClass`. `isGitError()` checks for one.
+- When the remote rejects references of a push, the error lists them as `references`. When local changes or conflicts that are already in the index stop a pull, the error lists them as `conflicts`. Check for them with `isPushRejectedError()` and `isPullConflictError()`.
+- `fetch()` returns the references it changed, and `push()` returns the status of each reference.
+- An `AbortSignal` stops `cloneRepository()`, `fetch()`, `push()`, `pull()`, `Submodule.update()` and `Submodule.clone()` while they run, at the next point where they can stop. Before, it only cancelled calls that had not started. A push that has sent everything can still succeed.
+- `Repository.close()` releases the files of a repository once its running operations have finished, also through a `using` declaration. Objects that depend on the repository cannot be used afterwards.
+- Sparse checkout in cone mode, through `sparseCheckoutSet()` and related methods, and the `sparseCheckout` option of `cloneRepository()`. `statuses()` and `addAll()`, `updateAll()` and `removeAll()` respect it. This is experimental and can change in a minor version.
+- `discoverRepository()` can limit its search, and `defaultBranch()` accepts credentials and proxy options.
+- `findTree()` and `getTree()` accept a short id.
+
+### Fixes
+
+- Overlapping calls on one submodule no longer end the process.
+- `describe()` throws on a tree or a blob. Before, it could crash.
+- Diffs that contain a file mode git does not know are listed. Before, reading them failed.
+- `analyzeMerge()` sets `preference.none` when `merge.ff` suggests no preference. Before, it was always `false`.
+- `initRepository()` uses `description` also with a template folder.
+- `lock()` on a locked worktree says so in the error message.
+- On Windows, `openConfig()` reads files that the config includes with a relative path. Before, it left them out without an error if the path had backslashes.
+- The index stage `'Any'` matches every stage. `Index.getByPath(path, 'Any')` returns the first entry of the path; before, it found only the "theirs" side of a conflict. `Index.removePath(path, { stage: 'Any' })` removes all stages and does not throw for a path that is not in the index; before, it removed one side of a conflict.
+- Diffs with `ignoreFilemode` can be read when a file and a symbolic link replaced each other. `DiffFile.mode()` returns `'Link'` or `'Blob'`. Before, reading them failed.
+- On Windows, diffs with paths that are not valid UTF-8 can be read.
+- `getMergeBases()` and `getMergeBasesMany()` return an empty array when there is no merge base.
+- The certificate check callback gets `hostKeyType: 'Ecdsa521'` for an `ecdsa-sha2-nistp521` host key. Before, it was `'Unknown'`.
+
+### Documentation
+
+- The reference has one page per class instead of one page per method. Old links lead to the new ones.
+
+### All changes
+
+- doc: add missing changes to the migration guide (#311)
+- test: cover merges, checkouts and rebases (#310)
+- fix: report when merge.ff suggests no preference (#309)
+- test: cover branches, revwalks, notes, blame and describe (#308)
+- feat: remove options that did not do what they said (#307)
+- test: cover submodule clone and pull edge cases (#306)
+- fix: select the files that git selects for a pathspec (#305)
+- fix: make options do what they say, such as dryRun of checkouts (#304)
+- fix: report the type of nistp521 host keys, cover remotes (#303)
+- test: cover tree, stash and worktree behavior (#302)
+- fix: write the update rule and URL of a submodule like git (#301)
+- test: cover commit, tag and reference behavior (#300)
+- fix: follow relative includes in openConfig() on Windows, cover config, status and diff (#298)
+- fix: correct reference sentences that contradict the code (#299)
+- fix: match every stage with the index stage Any (#297)
+- test: cover index, repository and sparse checkout behavior (#296)
+- fix: honor force and disablePathspecMatch of Index.addAll() (#295)
+- fix: skip submodules with update = none in a recursive clone (#294)
+- test: cover remote, credential, submodule and tracing behavior (#293)
+- test: add mutation tests (#291)
+- feat: remove Blame.iterByLine() (#292)
+- fix: throw for invalid blame commits and unreadable trees (#290)
+- chore: remove unneeded code and comments from src (#289)
+- test: repair hollow tests and merge duplicates (#288)
+- docs: put the reference of each class on one page (#287)
+- docs: explain what stays compatible from 1.0 on (#286)
+- feat: add experimental sparse checkout (#281)
+- feat!: wait for the promises of remote callbacks (#285)
+- feat!: return null from find methods only when nothing is found (#283)
+- feat!: take options before the signal and reject misplaced arguments (#282)
+- feat!: return the changed references from fetch and rename the last 1.0 names (#284)
+- docs: add a guide for migrating to 1.0 (#280)
+- fix: list diffs that contain an unknown file mode (#279)
+- feat: stop running calls when their signal is aborted (#278)
+- feat: add close and using support to Repository (#277)
+- fix: throw when describe is called on a tree or a blob (#276)
+- chore: let every object share ownership of its repository (#275)
+- fix: keep overlapping calls on a submodule from ending the process (#274)
+- feat!: remove the names deprecated in 0.8.0 (#273)
+- feat!: return numbers, strings and null where they fit (#272)
+- feat: add references and conflicts to the errors of push and pull (#271)
+- feat!: report references rejected by push and accept options in defaultBranch (#270)
+- feat!: throw a typed GitError with a code and an error class (#269)
+- feat!: carry the timezone offset on signatures (#246)
+
+## Version v0.8.1
+
+Released on December 31, 2026.
+
+- Fixed the x64 Linux binding (`es-git-linux-x64-gnu`) failing to load on glibc older than 2.38, such as Debian 12 (bookworm), with `undefined symbol: __isoc23_strtoul`. 0.7.0 and 0.8.0 are affected. ([#313](https://github.com/toss/es-git/issues/313))
+
+There are no API changes. We sincerely thank @bboydflo for the report!
+
 ## Version v0.8.0
 
 Released on December 25, 2026.
