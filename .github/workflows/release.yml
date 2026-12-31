@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - 'main'
+      - '0.8.x'
 concurrency:
   # One release run at a time: two pushes in flight would both see the tag missing and both publish.
   # queue: max keeps every waiting run, because the default cancels a pending run when a newer one
@@ -112,7 +113,8 @@ jobs:
             ~/.cargo/git/db/
             .cargo-cache
             target/
-          key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}
+          # openssl-sys does not rebuild when CC changes, so the compiler has to be part of the key.
+          key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}-cross-cc
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # 2.2.1
         if: ${{ contains(matrix.settings.target, 'musl') }}
         with:
@@ -126,8 +128,22 @@ jobs:
           tool: cargo-zigbuild
       - name: Install dependencies
         run: yarn install --immutable
+      # cc ignores the TARGET_CC that --use-napi-cross sets when host and target are the same triple,
+      # and the runner's own gcc emits references to symbols older glibc versions do not have.
+      - name: Use the cross toolchain's C compiler
+        if: ${{ matrix.settings.target == 'x86_64-unknown-linux-gnu' }}
+        run: |
+          version="$(node -p "require('@napi-rs/cross-toolchain/package.json').version")"
+          bin="$HOME/.napi-rs/cross-toolchain/$version/x86_64-unknown-linux-gnu/bin"
+          echo "CC_x86_64_unknown_linux_gnu=$bin/x86_64-unknown-linux-gnu-gcc" >> "$GITHUB_ENV"
+          echo "CXX_x86_64_unknown_linux_gnu=$bin/x86_64-unknown-linux-gnu-g++" >> "$GITHUB_ENV"
+        shell: bash
       - name: Build
         run: ${{ matrix.settings.build }}
+        shell: bash
+      - name: Check the binding loads on Debian bookworm
+        if: ${{ matrix.settings.target == 'x86_64-unknown-linux-gnu' }}
+        run: docker run --rm -v "$PWD:/work:ro" -w /work node:24-bookworm-slim node -e "require('./es-git.linux-x64-gnu.node')"
         shell: bash
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -92,13 +92,13 @@ jobs:
           - host: windows-2022
             target: aarch64-pc-windows-msvc
             build: yarn build --target aarch64-pc-windows-msvc
-          - host: ubuntu-22.04
+          - host: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             build: yarn build --target x86_64-unknown-linux-gnu --use-napi-cross
           - host: ubuntu-latest
             target: x86_64-unknown-linux-musl
             build: yarn build --target x86_64-unknown-linux-musl -x
-          - host: ubuntu-22.04
+          - host: ubuntu-latest
             target: aarch64-unknown-linux-gnu
             build: yarn build --target aarch64-unknown-linux-gnu --use-napi-cross
           - host: ubuntu-latest
@@ -134,7 +134,8 @@ jobs:
             ~/.cargo/git/db/
             .cargo-cache
             target/
-          key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}
+          # openssl-sys does not rebuild when CC changes, so the compiler has to be part of the key.
+          key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}-cross-cc
       - name: Setup zig
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # 2.2.1
         if: ${{ contains(matrix.settings.target, 'musl') }}
@@ -149,6 +150,16 @@ jobs:
           tool: cargo-zigbuild
       - name: Install dependencies
         run: yarn install --immutable
+      # cc ignores the TARGET_CC that --use-napi-cross sets when host and target are the same triple,
+      # and the runner's own gcc emits references to symbols older glibc versions do not have.
+      - name: Use the cross toolchain's C compiler
+        if: ${{ matrix.settings.target == 'x86_64-unknown-linux-gnu' }}
+        run: |
+          version="$(node -p "require('@napi-rs/cross-toolchain/package.json').version")"
+          bin="$HOME/.napi-rs/cross-toolchain/$version/x86_64-unknown-linux-gnu/bin"
+          echo "CC_x86_64_unknown_linux_gnu=$bin/x86_64-unknown-linux-gnu-gcc" >> "$GITHUB_ENV"
+          echo "CXX_x86_64_unknown_linux_gnu=$bin/x86_64-unknown-linux-gnu-g++" >> "$GITHUB_ENV"
+        shell: bash
       - name: Build
         run: ${{ matrix.settings.build }}
         shell: bash
@@ -290,7 +301,7 @@ jobs:
             if ('${{ matrix.target }}'.endsWith('-musl')) {
               console.log('IMAGE=node:${{ matrix.node }}-alpine')
             } else {
-              console.log('IMAGE=node:${{ matrix.node }}-slim')
+              console.log('IMAGE=node:${{ matrix.node }}-bookworm-slim')
             }
           " >> $GITHUB_OUTPUT
       - name: Install dependencies

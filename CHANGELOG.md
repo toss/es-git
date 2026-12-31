@@ -1,5 +1,13 @@
 # Changelog
 
+## Version v0.8.1
+
+Released on December 31, 2026.
+
+- Fixed the x64 Linux binding (`es-git-linux-x64-gnu`) failing to load on glibc older than 2.38, such as Debian 12 (bookworm), with `undefined symbol: __isoc23_strtoul`. 0.7.0 and 0.8.0 are affected. ([#313](https://github.com/toss/es-git/issues/313))
+
+There are no API changes. We sincerely thank @bboydflo for the report!
+
 ## Version v0.8.0
 
 Released on December 25, 2026.
